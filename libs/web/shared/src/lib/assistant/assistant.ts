@@ -282,7 +282,7 @@ export class AssistantStore {
 
         <form
           aioInputGroup
-          class="border-input bg-card mt-2 h-auto! min-w-0 flex-col items-stretch rounded-[1.25rem] px-0 shadow-none has-[[data-slot=input-group-control]:focus-visible]:ring-0 has-[[data-slot=input-group-control]:focus-visible]:outline-2 has-[[data-slot=input-group-control]:focus-visible]:-outline-offset-2 has-[[data-slot=input-group-control]:focus-visible]:outline-solid has-[[data-slot=input-group-control]:focus-visible]:outline-ring"
+          class="border-input! bg-card mt-2 h-auto! min-w-0 flex-col items-stretch rounded-[1.25rem] px-0 shadow-none has-[[data-slot=input-group-control]:focus-visible]:ring-0 has-[[data-slot=input-group-control]:focus-visible]:outline-2 has-[[data-slot=input-group-control]:focus-visible]:-outline-offset-2 has-[[data-slot=input-group-control]:focus-visible]:outline-solid has-[[data-slot=input-group-control]:focus-visible]:outline-ring"
           (submit)="$event.preventDefault(); send(draft())"
         >
           <textarea
