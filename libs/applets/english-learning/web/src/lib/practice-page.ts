@@ -97,6 +97,8 @@ const MODE_KIND: Record<Mode, PracticeKind> = {
 };
 const MODES: Mode[] = ['writing', 'speaking', 'listening', 'shadowing'];
 const DECK_KEY = 'aio.english.practice.deck';
+/** The last practice mode chosen on this device. */
+const MODE_KEY = 'aio.english.practice.mode';
 const LIBRARY_LEVEL_KEY = 'aio.english.shadowing.level';
 const MAX_RECORDING = 1500 * 1024;
 
@@ -159,8 +161,14 @@ const freshTask = (): TaskState => ({
     }),
   ],
   template: `
-    <div class="flex flex-col gap-6">
+    <div
+      class="flex flex-col"
+      [class.gap-6]="mode() !== 'shadowing'"
+      [class.gap-3]="mode() === 'shadowing'"
+    >
+      <!-- The Exercise tab and the mode buttons already name the page; its height pushed the ready list down. -->
       <header
+        class="sr-only"
         aioSectionHeading
         [title]="'Conversation practice' | aioTranslate"
         [description]="
@@ -168,8 +176,6 @@ const freshTask = (): TaskState => ({
         "
         [level]="1"
         titleClass="text-2xl font-bold"
-        descriptionClass="text-muted-foreground text-sm"
-        textClass="flex flex-col gap-1"
       ></header>
 
       <div
@@ -193,60 +199,65 @@ const freshTask = (): TaskState => ({
         }
       </div>
 
-      <section
-        class="flex flex-col gap-3"
-        [attr.aria-label]="'My progress' | aioTranslate"
-      >
-        <button
-          aioBtn
-          variant="outline"
-          class="self-start"
-          [attr.aria-expanded]="showProgress()"
-          (click)="toggleProgress()"
+      <ng-template #progress>
+        <section
+          class="flex flex-col gap-3"
+          [attr.aria-label]="'My progress' | aioTranslate"
         >
-          <aio-icon name="lucideChartLine" size="sm" />
-          {{
-            (showProgress() ? 'Hide my progress' : 'Show my progress')
-              | aioTranslate
-          }}
-        </button>
-        @if (showProgress()) {
-          @if (modeHistory(); as history) {
-            @if (history.length) {
-              <tanstack-chart aioChart [options]="progressChart()" />
-              <ul class="flex flex-col gap-1 text-sm">
-                @for (h of history.slice(-5).reverse(); track h.id) {
-                  <li class="flex items-center justify-between gap-3">
-                    <span class="text-muted-foreground">{{
-                      h.createdAt
-                        | aioDate
-                          : {
-                              day: 'numeric',
-                              month: 'long',
-                              year: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            }
-                    }}</span>
-                    <strong>{{ number(h.score) }}/{{ number(100) }}</strong>
-                  </li>
-                }
-              </ul>
+          <button
+            aioBtn
+            variant="outline"
+            class="self-start"
+            [attr.aria-expanded]="showProgress()"
+            (click)="toggleProgress()"
+          >
+            <aio-icon name="lucideChartLine" size="sm" />
+            {{
+              (showProgress() ? 'Hide my progress' : 'Show my progress')
+                | aioTranslate
+            }}
+          </button>
+          @if (showProgress()) {
+            @if (modeHistory(); as history) {
+              @if (history.length) {
+                <tanstack-chart aioChart [options]="progressChart()" />
+                <ul class="flex flex-col gap-1 text-sm">
+                  @for (h of history.slice(-5).reverse(); track h.id) {
+                    <li class="flex items-center justify-between gap-3">
+                      <span class="text-muted-foreground">{{
+                        h.createdAt
+                          | aioDate
+                            : {
+                                day: 'numeric',
+                                month: 'long',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              }
+                      }}</span>
+                      <strong>{{ number(h.score) }}/{{ number(100) }}</strong>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <p class="text-muted-foreground text-sm">
+                  {{
+                    'No scores yet. Finish an exercise to get your first one.'
+                      | aioTranslate
+                  }}
+                </p>
+              }
             } @else {
               <p class="text-muted-foreground text-sm">
-                {{
-                  'No scores yet. Finish an exercise to get your first one.'
-                    | aioTranslate
-                }}
+                {{ 'Loading' | aioTranslate }}…
               </p>
             }
-          } @else {
-            <p class="text-muted-foreground text-sm">
-              {{ 'Loading' | aioTranslate }}…
-            </p>
           }
-        }
-      </section>
+        </section>
+      </ng-template>
+      @if (mode() !== 'shadowing') {
+        <ng-container [ngTemplateOutlet]="progress" />
+      }
 
       <ng-template #aiOptions>
         <div class="grid grid-cols-2 gap-3">
@@ -287,15 +298,10 @@ const freshTask = (): TaskState => ({
           class="lx-glass flex flex-col gap-4 rounded-2xl p-4"
           aria-labelledby="shadowing-title"
         >
-          <h2 id="shadowing-title" class="text-lg font-bold">
+          <!-- Kept short at the top: the ready list has to start on a phone's first screen. -->
+          <h2 id="shadowing-title" class="sr-only">
             {{ 'Shadowing' | aioTranslate }}
           </h2>
-          <p class="text-muted-foreground text-sm leading-7">
-            {{
-              'Listen to the sentence first. Play it again and repeat just behind the speaker, matching their rhythm and intonation. Use headphones and record yourself to hear the difference.'
-                | aioTranslate
-            }}
-          </p>
           <div class="flex flex-col gap-3">
             <h3 id="ready-dialogues-title" class="font-semibold">
               {{ 'Ready conversations' | aioTranslate }}
@@ -344,6 +350,12 @@ const freshTask = (): TaskState => ({
                 </li>
               }
             </ul>
+            <p class="text-muted-foreground text-sm leading-6">
+              {{
+                'Listen, then repeat just behind the speaker. Headphones help.'
+                  | aioTranslate
+              }}
+            </p>
           </div>
           <div class="border-border flex flex-col gap-3 border-t pt-4">
             <ng-container [ngTemplateOutlet]="aiOptions" />
@@ -734,6 +746,7 @@ const freshTask = (): TaskState => ({
             </div>
           </section>
         }
+        <ng-container [ngTemplateOutlet]="progress" />
       } @else if (mode() === 'listening') {
         <button
           size="lg"
@@ -1373,8 +1386,15 @@ export class PracticePage {
   private run = 0;
 
   constructor() {
-    const mode = this.route.snapshot.queryParamMap.get('mode');
-    if (MODES.includes(mode as Mode)) this.mode.set(mode as Mode);
+    // A mode in the address wins (the «Ready conversation» links); otherwise the last one chosen.
+    const asked = this.route.snapshot.queryParamMap.get('mode');
+    const mode = [asked, remember(MODE_KEY)].find((m) =>
+      MODES.includes(m as Mode),
+    );
+    if (mode) {
+      this.mode.set(mode as Mode);
+      remember(MODE_KEY, mode);
+    }
     inject(DestroyRef).onDestroy(() => {
       this.run++;
       this.stop();
@@ -1408,6 +1428,7 @@ export class PracticePage {
       this.librarySlug.set(null);
     }
     this.mode.set(value as Mode);
+    remember(MODE_KEY, value as Mode);
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: { mode: value },

@@ -314,13 +314,26 @@ const POINTS: Record<Rating, number> = {
               </div>
             }
           </div>
-          <a
-            aioBtn
-            size="lg"
-            class="mt-auto h-14 w-full rounded-2xl"
-            routerLink=".."
-            >{{ 'Continue' | aioTranslate }}</a
-          >
+          <div class="mt-auto flex w-full flex-col gap-3">
+            <a
+              aioBtn
+              size="lg"
+              class="h-14 w-full rounded-2xl"
+              routerLink=".."
+              >{{ 'Continue' | aioTranslate }}</a
+            >
+            <a
+              aioBtn
+              size="lg"
+              variant="outline"
+              class="min-h-11 w-full rounded-2xl"
+              routerLink="../../../practice"
+              [queryParams]="{ mode: 'shadowing' }"
+            >
+              <aio-icon name="lucideVolume2" size="sm" />
+              {{ 'Ready conversation' | aioTranslate }}
+            </a>
+          </div>
         </section>
       } @else {
         <div
