@@ -39,6 +39,7 @@ import {
   lucidePlay,
   lucidePlus,
   lucideSearch,
+  lucideVolume2,
 } from '@ng-icons/lucide';
 import { DECK_TONE } from './deck-colors';
 import { EnglishApi } from './english-api';
@@ -73,6 +74,7 @@ import { EnglishApi } from './english-api';
       lucidePlay,
       lucidePlus,
       lucideSearch,
+      lucideVolume2,
     }),
   ],
   template: `
@@ -216,6 +218,17 @@ import { EnglishApi } from './english-api';
             {{ 'Add cards' | aioTranslate }}
           </button>
         }
+        <!-- Inside the first card, so it is on a phone's first screen. -->
+        <a
+          aioBtn
+          variant="outline"
+          class="min-h-11 w-full rounded-2xl"
+          routerLink="practice"
+          [queryParams]="{ mode: 'shadowing' }"
+        >
+          <aio-icon name="lucideVolume2" size="sm" />
+          {{ 'Ready conversation' | aioTranslate }}
+        </a>
         <ul
           class="flex min-h-9 flex-wrap gap-2"
           [attr.aria-label]="'Statistics' | aioTranslate"

@@ -4305,9 +4305,10 @@ export const MESSAGES: readonly (readonly [string, string])[] = [
   ['حالت تمرین', 'Practice mode'],
   ['موقعیت', 'Situation'],
   [
-    'اول به جمله گوش کن. بعد دوباره پخشش کن و درست پشت سر گوینده، با همان ریتم و لحن تکرار کن. با هدفون و ضبط صدای خودت تفاوت را بهتر می‌شنوی.',
-    'Listen to the sentence first. Play it again and repeat just behind the speaker, matching their rhythm and intonation. Use headphones and record yourself to hear the difference.',
+    'گوش کن، بعد درست پشت سر گوینده تکرار کن. هدفون کمک می‌کند.',
+    'Listen, then repeat just behind the speaker. Headphones help.',
   ],
+  ['گفتگوی آماده', 'Ready conversation'],
   ['تمرین تازه', 'New exercise'],
   ['گفتگوهای آماده', 'Ready conversations'],
   ['{0} جمله', '{0} sentences'],
