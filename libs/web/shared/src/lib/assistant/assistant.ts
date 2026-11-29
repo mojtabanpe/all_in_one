@@ -282,15 +282,15 @@ export class AssistantStore {
 
         <form
           aioInputGroup
-          class="mt-2 h-auto! min-w-0 flex-col items-stretch"
+          class="border-input bg-card mt-2 h-auto! min-w-0 flex-col items-stretch rounded-[1.25rem] px-0 shadow-none has-[[data-slot=input-group-control]:focus-visible]:ring-0 has-[[data-slot=input-group-control]:focus-visible]:outline-2 has-[[data-slot=input-group-control]:focus-visible]:-outline-offset-2 has-[[data-slot=input-group-control]:focus-visible]:outline-solid has-[[data-slot=input-group-control]:focus-visible]:outline-ring"
           (submit)="$event.preventDefault(); send(draft())"
         >
           <textarea
             aioInputGroupTextarea
             id="assistant-message"
             name="assistant-message"
-            class="min-h-16 max-h-48 w-full min-w-0 resize-none overflow-x-hidden overflow-y-auto whitespace-pre-wrap wrap-anywhere [field-sizing:content]"
-            rows="3"
+            class="min-h-16 max-h-48 w-full min-w-0 resize-none overflow-x-hidden overflow-y-auto px-3.5 pt-3 pb-2 leading-relaxed whitespace-pre-wrap wrap-anywhere [field-sizing:content]"
+            rows="2"
             wrap="soft"
             autocomplete="off"
             enterkeyhint="enter"
@@ -306,13 +306,16 @@ export class AssistantStore {
             (input)="draft.set($any($event.target).value)"
             (focus)="keepLatestVisible()"
           ></textarea>
-          <aio-input-group-addon align="block-end" class="justify-end">
+          <aio-input-group-addon
+            align="block-end"
+            class="cursor-default justify-end gap-1.5 px-2 pb-2"
+          >
             @if (status.hasValue() && status.value().stt) {
               <button
                 aioInputGroupButton
                 type="button"
                 size="icon-sm"
-                class="size-11"
+                class="size-11 rounded-xl"
                 [attr.aria-label]="
                   (recording()
                     ? copy('پایان ضبط', 'Stop recording')
@@ -334,7 +337,8 @@ export class AssistantStore {
               aioInputGroupButton
               type="submit"
               size="icon-sm"
-              class="size-11"
+              variant="default"
+              class="size-11 rounded-xl"
               [attr.aria-label]="copy('فرستادن', 'Send') | aioTranslate"
               [disabled]="busy() || !draft().trim()"
             >
