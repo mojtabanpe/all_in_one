@@ -3858,6 +3858,10 @@ export const MESSAGES: readonly (readonly [string, string])[] = [
   ['محتوای اپلت‌ها', 'Content of Applets'],
   ['دسته‌های آماده انگلیسی', 'English ready categories'],
   ['گفتگوهای آماده شدوینگ', 'Ready shadowing dialogues'],
+  [
+    'گزارش گفتگوهای آمادهٔ شدوینگ دریافت نشد.',
+    'Unable to load the ready shadowing dialogue report.',
+  ],
   ['{0} دسته', '{0} category'],
   ['سالگرد', 'anniversary'],
   ['تولد', 'birthday'],

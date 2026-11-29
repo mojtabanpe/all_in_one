@@ -3,8 +3,15 @@ import type { PrismaService } from '@all-in-one/api/db';
 import { DIALOGUE_LIBRARY } from '@all-in-one/applets/english-learning/contracts';
 import { DialogueEventsService } from './dialogue-events.service';
 
-function setup() {
+function setup(
+  customers: {
+    id: string;
+    email: string | null;
+    signupSource: string | null;
+  }[] = [],
+) {
   const prisma = {
+    user: { findMany: vi.fn(async () => customers) },
     englishDialogueEvent: {
       create: vi.fn(async () => ({})),
       groupBy: vi.fn(),
@@ -77,7 +84,38 @@ describe('DialogueEventsService', () => {
       finishes: 0,
       avgScore: null,
     });
+    expect(prisma.englishDialogueEvent.groupBy).toHaveBeenCalledTimes(3);
+    for (const call of prisma.englishDialogueEvent.groupBy.mock.calls) {
+      expect(call[0].where.user).toEqual({ role: 'CUSTOMER' });
+      expect(call[0].where.userId).toEqual({ notIn: [] });
+    }
+  });
+
+  it('leaves out reserved-email and QA-source accounts, keeping normal customers', async () => {
+    const { service, prisma } = setup([
+      { id: 'normal', email: 'sara@gmail.com', signupSource: 'instagram' },
+      { id: 'phone-only', email: null, signupSource: null },
+      { id: 'lookalike', email: 'a@myexample.com', signupSource: 'direct' },
+      { id: 'reserved', email: 'qa@Mail.Example.COM', signupSource: null },
+      { id: 'reserved-tld', email: 'a@load.test', signupSource: 'direct' },
+      { id: 'qa', email: 'b@gmail.com', signupSource: 'qa' },
+      { id: 'test', email: null, signupSource: 'TEST' },
+      { id: 'check', email: null, signupSource: 'roadmap_check' },
+    ]);
+    prisma.englishDialogueEvent.groupBy.mockResolvedValue([]);
+    await service.usage();
+    // Admins never reach the filter: only customers are looked up and counted.
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      where: { role: 'CUSTOMER', englishDialogueEvents: { some: {} } },
+      select: { id: true, email: true, signupSource: true },
+    });
+    expect(prisma.englishDialogueEvent.groupBy).toHaveBeenCalledTimes(3);
     for (const call of prisma.englishDialogueEvent.groupBy.mock.calls)
-      expect(call[0].where.user).toEqual({ role: { not: 'ADMIN' } });
+      expect(call[0].where).toMatchObject({
+        user: { role: 'CUSTOMER' },
+        userId: {
+          notIn: ['reserved', 'reserved-tld', 'qa', 'test', 'check'],
+        },
+      });
   });
 });

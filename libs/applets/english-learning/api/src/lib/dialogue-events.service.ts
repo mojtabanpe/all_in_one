@@ -6,6 +6,10 @@ import {
   type DialogueUsage,
   libraryDialogue,
 } from '@all-in-one/applets/english-learning/contracts';
+import {
+  GROWTH_QA_SOURCES,
+  isReservedTestEmail,
+} from '@all-in-one/shared/schemas';
 
 const DAY_MS = 86_400_000;
 
@@ -30,24 +34,27 @@ export class DialogueEventsService {
     });
   }
 
-  /** One row per library dialogue, staff accounts excluded, most opened first. */
+  /** One row per library dialogue, staff and test accounts excluded, most opened first. */
   async usage(now = new Date()): Promise<DialogueUsage[]> {
-    const notStaff = { user: { role: { not: 'ADMIN' as const } } };
+    const counted = {
+      user: { role: 'CUSTOMER' as const },
+      userId: { notIn: await this.testAccountIds() },
+    };
     const [byKind, users, recent] = await Promise.all([
       this.prisma.englishDialogueEvent.groupBy({
         by: ['slug', 'kind'],
-        where: notStaff,
+        where: counted,
         _count: { _all: true },
         _avg: { score: true },
       }),
       this.prisma.englishDialogueEvent.groupBy({
         by: ['slug', 'userId'],
-        where: { ...notStaff, kind: 'OPEN' },
+        where: { ...counted, kind: 'OPEN' },
       }),
       this.prisma.englishDialogueEvent.groupBy({
         by: ['slug'],
         where: {
-          ...notStaff,
+          ...counted,
           kind: 'OPEN',
           createdAt: { gte: new Date(now.getTime() - 7 * DAY_MS) },
         },
@@ -74,5 +81,24 @@ export class DialogueEventsService {
     return rows.sort(
       (a, b) => b.opens - a.opens || a.slug.localeCompare(b.slug),
     );
+  }
+
+  /**
+   * Customers with dialogue events that the growth reports treat as test accounts (QA signup source
+   * or reserved test email). Prisma filters have no regex, so the shared rule runs here.
+   */
+  private async testAccountIds(): Promise<string[]> {
+    const qaSources: readonly string[] = GROWTH_QA_SOURCES;
+    const customers = await this.prisma.user.findMany({
+      where: { role: 'CUSTOMER', englishDialogueEvents: { some: {} } },
+      select: { id: true, email: true, signupSource: true },
+    });
+    return customers
+      .filter(
+        (u) =>
+          isReservedTestEmail(u.email) ||
+          qaSources.includes(u.signupSource?.toLowerCase() ?? ''),
+      )
+      .map((u) => u.id);
   }
 }
