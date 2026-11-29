@@ -11,7 +11,7 @@ with usage events so the levels and topics people actually use get more dialogue
 | D2  | Static Kokoro audio for both voices, no AI cost (`assets/dialogue-tts`)       | DONE  | 166 clips (4.3 MB) voiced on Colab 2026-11-21; local api answered `X-TTS-Cache: STATIC` for both voices; `speech.service.spec.ts` |
 | D3  | Shadowing tab: level picker + ready list above «New exercise with AI»         | DONE  | Local mobile browser 2026-11-21: list, play, finish; `OPEN`/`FINISH` rows written, unknown slug 404                               |
 | D4  | Events `OPEN` / `FINISH` (+ score) in `english_dialogue_events`               | DONE  | Migration `20261121160000_english_dialogue_events` (additive); `POST /api/english/dialogues/:slug/events`                         |
-| D5  | Admin report in `/admin/content` («گفتگوهای آماده شدوینگ»), staff excluded    | DONE  | `GET /api/english/dialogues/usage` (ADMIN)                                                                                        |
+| D5  | Admin report in `/admin/content` («گفتگوهای آماده شدوینگ»); no staff/test     | DONE  | `GET /api/english/dialogues/usage` (ADMIN)                                                                                        |
 | D6  | Release                                                                       | TODO  | Not pushed (directive 124)                                                                                                        |
 | D7  | After two weeks: read the report, write more dialogues for the most used ones | TODO  | —                                                                                                                                 |
 
