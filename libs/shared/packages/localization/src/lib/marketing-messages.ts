@@ -740,6 +740,8 @@ export const MARKETING_MESSAGES: readonly (readonly [string, string])[] = [
   ],
   // Public exercise pages (directive 182).
   ['حرکات ورزشی', 'Exercises'],
+  ['راهنمای ورزش در خانه', 'Home workout guide'],
+  ['راهنمای عادت‌سازی', 'Habit-building guide'],
   ['مسیر', 'Breadcrumb'],
   ['آموزش {0}', 'How to do: {0}'],
   ['دیدن ویدیوی حرکت', 'Watch the video'],

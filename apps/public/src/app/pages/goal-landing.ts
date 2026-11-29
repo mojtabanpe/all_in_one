@@ -12,6 +12,10 @@ import {
 import { GrowthAnalytics } from '@all-in-one/web/shared';
 import { injectCustomerLinks } from '../customer-url';
 import { GOAL_LANDINGS } from './goal-landing-data';
+import { EXERCISE_PAGES, exercisePath } from './exercise-data';
+
+/** Core moves the home-workout guide links to directly (PG-004). */
+const CORE_EXERCISE_SLUGS = ['body-squat', 'pushup', 'plank'];
 
 @Component({
   selector: 'public-goal-landing',
@@ -75,6 +79,19 @@ import { GOAL_LANDINGS } from './goal-landing-data';
               | aioTranslate
           }}</a
         >
+      }
+      @if (page().slug === 'home-workout') {
+        <ul class="flex flex-wrap gap-x-6 gap-y-2">
+          @for (exercise of coreExercises; track exercise.slug) {
+            <li>
+              <a
+                class="text-primary inline-flex min-h-11 items-center underline"
+                [routerLink]="'/' + exercisePath(exercise.slug)"
+                >{{ exercise.name | aioTranslate }}</a
+              >
+            </li>
+          }
+        </ul>
       }
       @if (page().image === 'english') {
         <a
@@ -187,6 +204,12 @@ export class GoalLanding {
     () =>
       `/product/${this.page().image}-${this.locale.english() ? 'en' : 'fa'}.${this.page().image === 'english' ? 'webp' : 'jpg'}`,
   );
+  protected readonly exercisePath = exercisePath;
+  protected readonly coreExercises = CORE_EXERCISE_SLUGS.map((slug) => {
+    const exercise = EXERCISE_PAGES.find((e) => e.slug === slug);
+    if (!exercise) throw new Error(`Exercise ${slug} missing`);
+    return exercise;
+  });
   protected readonly related = computed(() =>
     GOAL_LANDINGS.filter((guide) => guide.slug !== this.page().slug),
   );
