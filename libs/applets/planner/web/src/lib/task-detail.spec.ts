@@ -211,4 +211,52 @@ describe('TaskDetail', () => {
     const second = await setup(makeTask({ durationMin: 30 }));
     expect(second.el.textContent).toContain('شروع تمرکز');
   });
+  describe("Won't do closes the panel (PG-023)", () => {
+    const button = (el: HTMLElement, label: string) =>
+      [...el.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes(label),
+      ) as HTMLButtonElement;
+
+    it('asks the host to close after a successful save', async () => {
+      const task = makeTask();
+      const { fixture, http, el } = await setup(task);
+      let closed = 0;
+      const changed: PlannerTask[] = [];
+      fixture.componentInstance.closeRequested.subscribe(() => closed++);
+      fixture.componentInstance.changed.subscribe((t) => changed.push(t));
+      button(el, 'انجامش نمی‌دهم').click();
+      const req = http.expectOne(`/api/planner/tasks/${task.id}`);
+      expect(req.request.body).toEqual({ wontDo: true });
+      req.flush({ ...task, wontDo: true });
+      await fixture.whenStable();
+      expect(changed.map((t) => t.wontDo)).toEqual([true]);
+      expect(closed).toBe(1);
+    });
+
+    it('stays open when the save fails', async () => {
+      const task = makeTask();
+      const { fixture, http, el } = await setup(task);
+      let closed = 0;
+      fixture.componentInstance.closeRequested.subscribe(() => closed++);
+      button(el, 'انجامش نمی‌دهم').click();
+      http
+        .expectOne(`/api/planner/tasks/${task.id}`)
+        .flush({ message: 'x' }, { status: 500, statusText: 'Error' });
+      await fixture.whenStable();
+      expect(closed).toBe(0);
+    });
+
+    it('keeps the panel open when reopening', async () => {
+      const task = makeTask({ wontDo: true });
+      const { fixture, http, el } = await setup(task);
+      let closed = 0;
+      fixture.componentInstance.closeRequested.subscribe(() => closed++);
+      button(el, 'بازکردن').click();
+      http
+        .expectOne(`/api/planner/tasks/${task.id}`)
+        .flush({ ...task, wontDo: false });
+      await fixture.whenStable();
+      expect(closed).toBe(0);
+    });
+  });
 });

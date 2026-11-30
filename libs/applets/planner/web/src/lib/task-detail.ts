@@ -1110,6 +1110,8 @@ export class TaskDetail {
   readonly toggled = output<boolean>();
   readonly trashed = output<PlannerTask>();
   readonly focusRequested = output<PlannerTask>();
+  /** Asks the host to close the panel (after "Won't do" saves). */
+  readonly closeRequested = output<void>();
 
   private readonly taskId = computed(() => this.task().id);
   private readonly textSource = computed(
@@ -1451,15 +1453,22 @@ export class TaskDetail {
   }
 
   /** TickTick's "Won't Do": closed, not done, kept in history; false reopens. */
-  protected setWontDo(wontDo: boolean) {
-    void this.run(() => this.api.updateTask(this.task().id, { wontDo }));
+  protected async setWontDo(wontDo: boolean) {
+    const saved = await this.run(() =>
+      this.api.updateTask(this.task().id, { wontDo }),
+    );
+    // Marking "Won't do" finishes with the task, so the panel closes (PG-023).
+    // Reopening keeps it open; on error it stays open with the error shown.
+    if (saved && wontDo) this.closeRequested.emit();
   }
 
-  private async run(call: () => Promise<PlannerTask>) {
+  private async run(call: () => Promise<PlannerTask>): Promise<boolean> {
     try {
       this.changed.emit(await call());
+      return true;
     } catch (error) {
       this.notifications.error(apiErrorMessage(error));
+      return false;
     }
   }
 }
