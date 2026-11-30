@@ -481,6 +481,7 @@ const DONE_DAYS = 30;
             (toggled)="toggle(task, $event)"
             (trashed)="trashTask($event)"
             (focusRequested)="startFocus($event)"
+            (closeRequested)="selectedId.set(null)"
           />
         }
       </ng-template>
