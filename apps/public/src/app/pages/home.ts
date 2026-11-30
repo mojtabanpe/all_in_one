@@ -209,6 +209,20 @@ export const STORE_LINKS = {
               | aioTranslate
           }}
         </p>
+        <p class="flex flex-wrap gap-x-6 gap-y-2 text-sm leading-7">
+          <a
+            class="text-primary inline-flex min-h-11 items-center underline"
+            routerLink="/home-workout"
+            [queryParams]="customerLinks.campaign()"
+            >{{ 'راهنمای ورزش در خانه' | aioTranslate }}</a
+          >
+          <a
+            class="text-primary inline-flex min-h-11 items-center underline"
+            routerLink="/habit-building"
+            [queryParams]="customerLinks.campaign()"
+            >{{ 'راهنمای عادت‌سازی' | aioTranslate }}</a
+          >
+        </p>
       </section>
 
       <section
