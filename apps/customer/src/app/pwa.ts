@@ -34,6 +34,8 @@ interface InstallPromptEvent extends Event {
 
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 const UPDATE_CHECK_TIMEOUT_MS = 4_000;
+/** Wait before re-checking when the API is newer but the service worker saw nothing new. */
+const STUCK_RECHECK_MS = 30_000;
 
 /** Service-worker updates, the install prompt and connectivity (from Recall). */
 @Injectable({ providedIn: 'root' })
@@ -44,10 +46,21 @@ export class Pwa {
   private readonly versionState = inject(AppVersionState);
   private installEvent: InstallPromptEvent | null = null;
   private readonly swUpdateReady = signal(false);
+  /** A service worker controls this page, so a reload serves its cached version. */
+  private readonly swControlled = signal(false);
+  /** The API is newer but the service worker cannot fetch that version. */
+  private readonly swStuck = signal(false);
 
-  /** A new version is ready from the service worker or announced by the API header. */
+  /**
+   * A new version is ready. Under a service worker only VERSION_READY counts:
+   * the API header alone would reload into the same cached version and show
+   * the bar again. The header is a fallback without a worker or when it is stuck.
+   */
   readonly updateReady = computed(
-    () => this.swUpdateReady() || this.versionState.updateAvailable(),
+    () =>
+      this.swUpdateReady() ||
+      (this.versionState.updateAvailable() &&
+        (!this.swControlled() || this.swStuck())),
   );
   /** The cached version is broken (files evicted); only a reload helps. */
   readonly broken = signal(false);
@@ -107,8 +120,24 @@ export class Pwa {
       void this.growth.track('pwa_installed');
     });
     if (!this.updates.isEnabled) return;
+    this.swControlled.set(!!win.navigator.serviceWorker?.controller);
+    let misses = 0;
+    let recheck: ReturnType<typeof setTimeout> | undefined;
+    destroy.onDestroy(() => clearTimeout(recheck));
     const ready = this.updates.versionUpdates.subscribe((event) => {
-      if (event.type === 'VERSION_READY') this.swUpdateReady.set(true);
+      if (event.type === 'VERSION_READY') {
+        this.swUpdateReady.set(true);
+        this.swStuck.set(false);
+        return;
+      }
+      if (!this.versionState.detectedVersion()) return;
+      if (event.type === 'VERSION_INSTALLATION_FAILED') {
+        this.swStuck.set(true);
+      } else if (event.type === 'NO_NEW_VERSION_DETECTED') {
+        // The new files may not be live yet; give up only after a second miss.
+        if (++misses >= 2) this.swStuck.set(true);
+        else recheck ??= setTimeout(check, STUCK_RECHECK_MS);
+      }
     });
     const broken = this.updates.unrecoverable.subscribe(() =>
       this.broken.set(true),

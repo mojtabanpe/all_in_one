@@ -207,4 +207,137 @@ describe('PWA installation', () => {
     expect(activateUpdate).toHaveBeenCalledTimes(2);
     expect(reload).toHaveBeenCalledTimes(2);
   });
+
+  it('under a controlling service worker waits for VERSION_READY instead of reloading into the cached version', async () => {
+    vi.useFakeTimers();
+    const store = new Map<string, string>();
+    const reload = vi.fn();
+    const versionUpdates = new Subject<VersionEvent>();
+    const checkForUpdate = vi.fn().mockResolvedValue(false);
+    const activateUpdate = vi.fn().mockResolvedValue(true);
+    const win = Object.assign(new EventTarget(), {
+      navigator: {
+        userAgent: 'Chrome/140',
+        maxTouchPoints: 0,
+        onLine: true,
+        serviceWorker: { controller: {} },
+      },
+      matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
+      setInterval: vi.fn().mockReturnValue(1),
+      clearInterval: vi.fn(),
+      sessionStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+      },
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: APP_VERSION_TOKEN, useValue: '0.1.5' },
+        {
+          provide: DOCUMENT,
+          useValue: {
+            defaultView: win,
+            location: { reload },
+            visibilityState: 'visible',
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          },
+        },
+        {
+          provide: SwUpdate,
+          useValue: {
+            isEnabled: true,
+            versionUpdates,
+            unrecoverable: new Subject<unknown>(),
+            checkForUpdate,
+            activateUpdate,
+          },
+        },
+        { provide: GrowthAnalytics, useValue: { track: vi.fn() } },
+      ],
+    });
+    try {
+      const pwa = TestBed.inject(Pwa);
+      const versionState = TestBed.inject(AppVersionState);
+
+      // The API is newer while the worker is still downloading: no bar yet.
+      versionState.observe('0.1.6');
+      TestBed.tick();
+      expect(checkForUpdate).toHaveBeenCalledTimes(1);
+      expect(pwa.updateReady()).toBe(false);
+
+      // One miss (files not live yet) re-checks later but still shows no bar.
+      versionUpdates.next({
+        type: 'NO_NEW_VERSION_DETECTED',
+        version: { hash: 'old' },
+      });
+      expect(pwa.updateReady()).toBe(false);
+      vi.advanceTimersByTime(30_000);
+      expect(checkForUpdate).toHaveBeenCalledTimes(2);
+
+      // The download finished: the bar appears and reload activates it first.
+      versionUpdates.next({
+        type: 'VERSION_READY',
+        currentVersion: { hash: 'old' },
+        latestVersion: { hash: 'new' },
+      });
+      expect(pwa.updateReady()).toBe(true);
+      await pwa.reload();
+      expect(activateUpdate).toHaveBeenCalledTimes(1);
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('falls back to the API header when the service worker stays stuck', () => {
+    const versionUpdates = new Subject<VersionEvent>();
+    const win = Object.assign(new EventTarget(), {
+      navigator: {
+        userAgent: 'Chrome/140',
+        maxTouchPoints: 0,
+        onLine: true,
+        serviceWorker: { controller: {} },
+      },
+      matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
+      setInterval: vi.fn().mockReturnValue(1),
+      clearInterval: vi.fn(),
+      sessionStorage: { getItem: () => null, setItem: vi.fn() },
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: APP_VERSION_TOKEN, useValue: '0.1.5' },
+        {
+          provide: DOCUMENT,
+          useValue: {
+            defaultView: win,
+            location: { reload: vi.fn() },
+            visibilityState: 'visible',
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          },
+        },
+        {
+          provide: SwUpdate,
+          useValue: {
+            isEnabled: true,
+            versionUpdates,
+            unrecoverable: new Subject<unknown>(),
+            checkForUpdate: vi.fn().mockResolvedValue(false),
+            activateUpdate: vi.fn().mockResolvedValue(false),
+          },
+        },
+        { provide: GrowthAnalytics, useValue: { track: vi.fn() } },
+      ],
+    });
+    const pwa = TestBed.inject(Pwa);
+    TestBed.inject(AppVersionState).observe('0.1.6');
+    expect(pwa.updateReady()).toBe(false);
+    versionUpdates.next({
+      type: 'VERSION_INSTALLATION_FAILED',
+      version: { hash: 'new' },
+      error: 'failed',
+    });
+    expect(pwa.updateReady()).toBe(true);
+  });
 });
