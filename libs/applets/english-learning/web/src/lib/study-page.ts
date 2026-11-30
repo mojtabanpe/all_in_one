@@ -101,8 +101,12 @@ const POINTS: Record<Rating, number> = {
   ],
   template: `
     <div
-      class="applet-english lx-stage mx-auto flex min-w-0 min-h-[calc(100dvh-var(--bottom-nav-space)-6rem)] w-full max-w-lg flex-col gap-6"
+      class="applet-english lx-stage mx-auto flex min-w-0 min-h-[calc(100dvh-var(--bottom-nav-space)-6rem)] w-full max-w-lg flex-col gap-6 md:min-h-[calc(100dvh-80px-4rem)] [@media(max-height:800px)]:gap-4"
     >
+      <!-- md+: the shell header (80px) and top padding (2.5rem) sit above this
+           stage, so it leaves 1.5rem under the bottom buttons instead of
+           pushing them past the fold. Short screens get a smaller card and
+           gaps so the rating buttons on the back fit too (PG-022). -->
       <header class="flex items-center gap-3">
         <a
           aioBtn
@@ -159,7 +163,7 @@ const POINTS: Record<Rating, number> = {
         </h1>
         <button
           type="button"
-          class="lx-glass flex min-h-64 flex-col items-center justify-center gap-4 rounded-3xl p-6 text-center"
+          class="lx-glass flex min-h-64 flex-col items-center justify-center gap-4 rounded-3xl p-6 text-center [@media(max-height:800px)]:min-h-40"
           (click)="toggle()"
           [attr.aria-label]="
             (flipped() ? 'Show front' : 'Show answer') | aioTranslate
