@@ -551,6 +551,12 @@ import { API_BASE_URL, ApiStatus } from '@all-in-one/web/shared';
             <div aioSkeletonRows [count]="4" itemClass="h-10"></div>
           } @else if (cohorts.hasValue()) {
             @if (cohorts.value().length) {
+              <p class="text-xs text-muted-foreground">
+                {{
+                  'زیر هر درصد: تعداد حساب‌های بازگشته از حساب‌های واجد شرایط.'
+                    | aioTranslate
+                }}
+              </p>
               <div
                 aioTableContainer
                 class="max-w-full overflow-x-auto"
@@ -568,9 +574,15 @@ import { API_BASE_URL, ApiStatus } from '@all-in-one/web/shared';
                       <th aioTh scope="col">
                         {{ 'ثبت‌نام‌ها' | aioTranslate }}
                       </th>
-                      <th aioTh scope="col">D1</th>
-                      <th aioTh scope="col">D7</th>
-                      <th aioTh scope="col">D30</th>
+                      <th aioTh scope="col">
+                        {{ 'بازگشت روز ۱ (D1)' | aioTranslate }}
+                      </th>
+                      <th aioTh scope="col">
+                        {{ 'بازگشت روز ۷ (D7)' | aioTranslate }}
+                      </th>
+                      <th aioTh scope="col">
+                        {{ 'بازگشت روز ۳۰ (D30)' | aioTranslate }}
+                      </th>
                     </tr>
                   </thead>
                   <tbody aioTBody>
@@ -581,16 +593,21 @@ import { API_BASE_URL, ApiStatus } from '@all-in-one/web/shared';
                         </th>
                         <td aioTd>{{ fa(cohort.signups) }}</td>
                         @for (day of cohort.days; track day.day) {
-                          <td aioTd>
+                          <td aioTd class="align-top">
                             @if (day.eligible) {
-                              <bdi>{{
-                                retentionRate(day.returned, day.eligible)
-                              }}</bdi>
-                              <bdi class="text-muted-foreground"
-                                >({{ fa(day.returned) }}/{{
-                                  fa(day.eligible)
-                                }})</bdi
-                              >
+                              <!-- Percent with its counts as one unit (PG-024). -->
+                              <span class="flex flex-col items-start gap-0.5">
+                                <bdi class="font-medium">{{
+                                  retentionRate(day.returned, day.eligible)
+                                }}</bdi>
+                                <span class="text-xs text-muted-foreground">
+                                  {{
+                                    '{0} از {1}'
+                                      | aioTranslate
+                                        : [fa(day.returned), fa(day.eligible)]
+                                  }}
+                                </span>
+                              </span>
                             } @else {
                               —
                             }

@@ -99,6 +99,11 @@ export const MESSAGES: readonly (readonly [string, string])[] = [
   ['اولین اقدام', 'First action'],
   ['بازگشت روز ۱ (D1)', 'Day 1 retention (D1)'],
   ['بازگشت روز ۷ (D7)', 'Day 7 retention (D7)'],
+  ['بازگشت روز ۳۰ (D30)', 'Day 30 retention (D30)'],
+  [
+    'زیر هر درصد: تعداد حساب‌های بازگشته از حساب‌های واجد شرایط.',
+    'Under each percent: returned accounts out of eligible accounts.',
+  ],
   ['میانه تا اولین اقدام', 'Median time to first action'],
   ['حساب واجد شرایط ندارد', 'No eligible accounts'],
   ['غیرقابل محاسبه', 'Cannot be calculated'],
