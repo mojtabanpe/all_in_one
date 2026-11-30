@@ -21,6 +21,7 @@ import {
   VISITOR_COOKIE,
   visitorCookie,
 } from './growth-inject';
+import { canonicalRedirect } from './canonical-redirect';
 
 const serverDistFolder = dirname(fileURLToPath(import.meta.url));
 const browserDistFolder = resolve(serverDistFolder, '../browser');
@@ -39,6 +40,14 @@ const angularApp = new AngularNodeAppEngine();
  * });
  * ```
  */
+
+/** One address per page: `/page/` and `/page/index.html` answer with a permanent redirect to `/page`. */
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const target = canonicalRedirect(req.originalUrl);
+  if (!target) return next();
+  res.redirect(301, target);
+});
 
 /**
  * Serve static files from /browser
