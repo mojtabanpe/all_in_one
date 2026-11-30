@@ -202,18 +202,25 @@ function sourceLabel(source: GrowthAccountActivationSource | null): {
             "
           ></div>
         } @else {
-          <p class="text-sm text-muted-foreground">
-            {{
-              'هر نرخ همراه تعداد حساب‌های موفق از حساب‌های واجد شرایط است.'
-                | aioTranslate
-            }}
-          </p>
           @for (group of groups(); track group.title) {
             <section aioCard size="sm">
-              <div aioCardContent>
+              <div aioCardContent class="flex flex-col gap-3">
+                <!-- Title and legend sit above each table (PG-024): the table's
+                     caption is caption-bottom, so it stays for screen readers only. -->
+                <div class="flex flex-col gap-1">
+                  <h3 class="font-semibold">
+                    {{ group.title | aioTranslate }}
+                  </h3>
+                  <p class="text-xs text-muted-foreground">
+                    {{
+                      'هر نرخ همراه تعداد حساب‌های موفق از حساب‌های واجد شرایط است.'
+                        | aioTranslate
+                    }}
+                  </p>
+                </div>
                 <div class="overflow-x-auto">
                   <table aioTable>
-                    <caption class="mb-3 text-start font-semibold">
+                    <caption class="sr-only">
                       {{
                         group.title | aioTranslate
                       }}
@@ -248,25 +255,33 @@ function sourceLabel(source: GrowthAccountActivationSource | null): {
                           </th>
                           @for (column of rateColumns; track column.key) {
                             @let rate = row.metrics[column.key];
-                            <td aioTd>
-                              @if (rate.eligible === 0) {
-                                {{ 'حساب واجد شرایط ندارد' | aioTranslate }}
-                              } @else if (rate.percent === null) {
-                                {{ 'غیرقابل محاسبه' | aioTranslate }}
-                              } @else {
-                                {{ percent(rate.percent) }}
-                              }
-                              <bdi
-                                dir="ltr"
-                                class="block text-xs text-muted-foreground"
-                              >
-                                {{ locale.number(rate.successful) }}/{{
-                                  locale.number(rate.eligible)
-                                }}
-                              </bdi>
+                            <td aioTd class="align-top">
+                              <!-- Percent and its counts read as one unit,
+                                   both aligned to the cell start (PG-024). -->
+                              <span class="flex flex-col items-start gap-0.5">
+                                <span class="font-medium">
+                                  @if (rate.eligible === 0) {
+                                    {{ 'حساب واجد شرایط ندارد' | aioTranslate }}
+                                  } @else if (rate.percent === null) {
+                                    {{ 'غیرقابل محاسبه' | aioTranslate }}
+                                  } @else {
+                                    <bdi>{{ percent(rate.percent) }}</bdi>
+                                  }
+                                </span>
+                                <span class="text-xs text-muted-foreground">
+                                  {{
+                                    '{0} از {1}'
+                                      | aioTranslate
+                                        : [
+                                            locale.number(rate.successful),
+                                            locale.number(rate.eligible),
+                                          ]
+                                  }}
+                                </span>
+                              </span>
                             </td>
                           }
-                          <td aioTd>
+                          <td aioTd class="align-top">
                             @let median = row.metrics.medianFirstActionMinutes;
                             @if (median === null) {
                               {{ 'غیرقابل محاسبه' | aioTranslate }}

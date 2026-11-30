@@ -176,16 +176,29 @@ describe('Account activation report', () => {
 
     const [total, source, platform] = element.querySelectorAll('table');
     expect(total.caption?.textContent).toContain('کل حساب‌ها در بازه');
+    // PG-024: each table has a visible title and legend above it.
+    for (const table of [total, source, platform]) {
+      const card = table.closest('section') as HTMLElement;
+      const heading = card.querySelector('h3') as HTMLElement;
+      expect(heading.textContent?.trim()).toBe(
+        table.caption?.textContent?.trim(),
+      );
+      expect(
+        heading.compareDocumentPosition(table) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(card.textContent).toContain('موفق از حساب‌های واجد شرایط');
+    }
     const cells = [...total.querySelectorAll('tbody td')].map((cell) =>
       cell.textContent?.trim(),
     );
     expect(cells).toHaveLength(4);
     expect(cells[0]).toContain('۷۵٪');
-    expect(cells[0]).toContain('۳/۴');
+    expect(cells[0]).toContain('۳ از ۴');
     expect(cells[1]).toContain('۰٪');
-    expect(cells[1]).toContain('۰/۳');
+    expect(cells[1]).toContain('۰ از ۳');
     expect(cells[2]).toContain('حساب واجد شرایط ندارد');
-    expect(cells[2]).toContain('۰/۰');
+    expect(cells[2]).toContain('۰ از ۰');
     expect(cells[3]).toBe('۱۲٫۵ دقیقه');
 
     expect(source.caption?.textContent).toContain('منبع جذب');
@@ -214,7 +227,7 @@ describe('Account activation report', () => {
     expect(source.tBodies[0].rows[1].cells[1].textContent).toContain(
       'غیرقابل محاسبه',
     );
-    expect(source.tBodies[0].rows[1].cells[1].textContent).toContain('۰/۱');
+    expect(source.tBodies[0].rows[1].cells[1].textContent).toContain('۰ از ۱');
     expect(source.tBodies[0].rows[1].cells[4].textContent).toContain(
       'غیرقابل محاسبه',
     );
