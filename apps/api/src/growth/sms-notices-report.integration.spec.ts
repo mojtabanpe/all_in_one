@@ -61,6 +61,18 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
       const back = await account();
       await notice(back, 'ACCOUNT_READY', 72);
       await review(back, 62);
+      // Reviewed 10 hours after the SMS, but the day's last review fell after the 48-hour window: a return.
+      const spanned = await account();
+      await notice(spanned, 'ACCOUNT_READY', 70);
+      await prisma.englishReviewDay.create({
+        data: {
+          userId: spanned,
+          date: at(60),
+          reviews: 2,
+          firstReviewAt: at(60),
+          lastReviewAt: at(20),
+        },
+      });
       // Acted only before the SMS: not a return.
       const before = await account();
       await notice(before, 'ACCOUNT_READY', 60);
@@ -85,9 +97,9 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
       expect(report.rows).toEqual([
         {
           kind: 'ACCOUNT_READY',
-          sent: 2,
-          mature: 2,
-          returned: 1,
+          sent: 3,
+          mature: 3,
+          returned: 2,
           lastSentAt: at(60).toISOString(),
         },
         {
@@ -99,13 +111,13 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
         },
       ]);
       expect(report.totals).toEqual({
-        sent: 4,
-        mature: 3,
-        returned: 1,
+        sent: 5,
+        mature: 4,
+        returned: 2,
         lastSentAt: at(5).toISOString(),
       });
-      // Five customers with a verified phone and no push device signed up 3 days ago (the QA source is left out).
-      expect(report.reachableNow).toBe(5);
+      // Six customers with a verified phone and no push device signed up 3 days ago (the QA source is left out).
+      expect(report.reachableNow).toBe(6);
     });
   },
 );

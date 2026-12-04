@@ -347,7 +347,8 @@ export class GrowthService {
             OR EXISTS (SELECT 1 FROM workout_logs w WHERE w."userId" = n."userId"
               AND w."createdAt" >= n.at AND w."createdAt" < n.until_at)
             OR EXISTS (SELECT 1 FROM english_review_days r WHERE r."userId" = n."userId"
-              AND r."lastReviewAt" >= n.at AND r."lastReviewAt" < n.until_at)) AS acted
+              AND ((r."firstReviewAt" >= n.at AND r."firstReviewAt" < n.until_at)
+                OR (r."lastReviewAt" >= n.at AND r."lastReviewAt" < n.until_at)))) AS acted
         FROM notices n
       )
       SELECT kind, COUNT(*) AS sent,
