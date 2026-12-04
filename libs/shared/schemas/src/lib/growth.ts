@@ -235,6 +235,9 @@ export interface GrowthCampaignReport {
 
 /** Days without activity after which a signed-up browser counts as churned. */
 export const GROWTH_CHURN_DAYS = 14;
+/** SMS notice report window and how long after an SMS an action counts as a return. */
+export const GROWTH_SMS_DAYS = 30;
+export const GROWTH_SMS_RETURN_HOURS = 48;
 
 export interface GrowthChurnMetrics {
   /** Browsers that completed signup in the retained 90 days. */
@@ -261,6 +264,28 @@ export interface GrowthChurnReport {
   totals: GrowthChurnMetrics;
   /** Top 20 channels by signups. */
   rows: GrowthChurnRow[];
+}
+
+/** One informational SMS kind (ACCOUNT_READY, FIRST_STEP, DAILY_SUMMARY, TRIAL_ENDING). */
+export interface GrowthSmsNoticeRow {
+  kind: string;
+  /** SMS the provider accepted in the window (a refused one is not kept, so it is retried). */
+  sent: number;
+  /** Of those, sent at least GROWTH_SMS_RETURN_HOURS ago, so old enough to judge. */
+  mature: number;
+  /** Mature sends whose account recorded an action within GROWTH_SMS_RETURN_HOURS after the SMS. */
+  returned: number;
+  /** Latest accepted send, ISO; null when none. */
+  lastSentAt: string | null;
+}
+
+export interface GrowthSmsNoticeReport {
+  days: number;
+  returnHours: number;
+  rows: GrowthSmsNoticeRow[];
+  totals: Omit<GrowthSmsNoticeRow, 'kind'>;
+  /** Accounts that may get a notice now: verified phone, no push device, notices on, signed up in 10 days. */
+  reachableNow: number;
 }
 
 export interface GrowthRetentionCohort {
