@@ -134,4 +134,48 @@ describe('Dashboard churn by channel', () => {
       .expectOne((request) => request.url.endsWith('/growth/retention-cohorts'))
       .flush([]);
   });
+
+  it('groups reports into tabs so only one section is visible at a time', async () => {
+    TestBed.configureTestingModule({
+      imports: [Dashboard],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(Dashboard);
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    for (let round = 0; round < 3; round++) {
+      for (const request of http.match(() => true))
+        request.flush(null, { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const triggers = [
+      ...el.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+    ];
+    expect(triggers.map((b) => b.textContent?.trim())).toEqual([
+      'خلاصه و جذب',
+      'شروع و اعلان',
+      'فعال‌سازی و بازگشت',
+      'کانال‌ها و کمپین‌ها',
+      'نسخه‌ها و دستگاه‌ها',
+    ]);
+
+    const visiblePanels = () =>
+      [...el.querySelectorAll<HTMLElement>('[role="tabpanel"]')].filter(
+        (panel) => !panel.hidden,
+      );
+    expect(visiblePanels()).toHaveLength(1);
+    expect(visiblePanels()[0].textContent).toContain('جذب و ثبت‌نام');
+
+    triggers[4].click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(visiblePanels()).toHaveLength(1);
+    expect(visiblePanels()[0].textContent).toContain(
+      'استفاده به تفکیک نسخهٔ برنامه',
+    );
+  });
 });
