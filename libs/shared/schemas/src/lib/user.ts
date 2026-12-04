@@ -1,7 +1,11 @@
 import { onboardingGoalSchema } from './onboarding';
 // zod/mini keeps browser bundles small: schemas here ship to every Angular app.
 import * as z from 'zod/mini';
-import { growthAttributionSchema, growthCampaignSchema } from './growth';
+import {
+  GROWTH_CLIENTS,
+  growthAttributionSchema,
+  growthCampaignSchema,
+} from './growth';
 
 // Mirrors the Role enum in apps/api/prisma/schema.prisma.
 export const roleSchema = z.enum(['ADMIN', 'CUSTOMER']);
@@ -72,6 +76,7 @@ const sampleCardsRedirect = z.optional(z.literal(SAMPLE_CARDS_PATH));
 export const registerSchema = z.object({
   redirect: sampleCardsRedirect,
   acquisition: z.optional(growthAttributionSchema),
+  client: z.optional(z.enum(GROWTH_CLIENTS)),
   goal: z.optional(onboardingGoalSchema),
   email: z.email(),
   password: z.string().check(z.minLength(8), z.maxLength(128)),
@@ -174,6 +179,7 @@ export const smsLoginRequestSchema = z.object({ phone: mobile });
 export type SmsLoginRequestInput = z.infer<typeof smsLoginRequestSchema>;
 export const smsLoginSchema = z.object({
   acquisition: z.optional(growthAttributionSchema),
+  client: z.optional(z.enum(GROWTH_CLIENTS)),
   goal: z.optional(onboardingGoalSchema),
   phone: mobile,
   code: smsCode,
