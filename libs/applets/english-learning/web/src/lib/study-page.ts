@@ -159,7 +159,7 @@ const POINTS: Record<Rating, number> = {
         </div>
       } @else if (current(); as card) {
         <h1 class="text-muted-foreground text-sm font-bold">
-          {{ deck()?.name }}
+          {{ currentDeckName() }}
         </h1>
         <button
           type="button"
@@ -288,8 +288,10 @@ const POINTS: Record<Rating, number> = {
             aioSectionHeading
             [title]="'Well done! You did it' | aioTranslate"
             [description]="
-              'You finished reviewing this deck. Come back tomorrow to keep your streak going.'
-                | aioTranslate
+              (isAllDecks()
+                ? 'You finished reviewing all due cards. Come back tomorrow to keep your streak going.'
+                : 'You finished reviewing this deck. Come back tomorrow to keep your streak going.'
+              ) | aioTranslate
             "
             [level]="1"
             titleClass="text-primary text-3xl font-bold"
@@ -331,7 +333,7 @@ const POINTS: Record<Rating, number> = {
               size="lg"
               variant="outline"
               class="min-h-11 w-full rounded-2xl"
-              routerLink="../../../practice"
+              [routerLink]="practiceLink()"
               [queryParams]="{ mode: 'shadowing' }"
             >
               <aio-icon name="lucideVolume2" size="sm" />
@@ -349,7 +351,9 @@ const POINTS: Record<Rating, number> = {
           icon="lucideBookOpen"
           iconClass="text-primary"
         >
-          <a aioBtn routerLink="..">{{ 'Back to deck' | aioTranslate }}</a>
+          <a aioBtn routerLink="..">{{
+            (isAllDecks() ? 'Back to library' : 'Back to deck') | aioTranslate
+          }}</a>
         </div>
       }
     </div>
@@ -372,6 +376,7 @@ export class StudyPage {
   protected readonly labels = RATING_LABELS;
   protected readonly style = RATING_STYLE;
   protected readonly deck = signal<Deck | null>(null);
+  private readonly decksById = signal<ReadonlyMap<string, Deck>>(new Map());
   protected readonly queue = signal<Card[]>([]);
   protected readonly loading = signal(true);
   protected readonly loadError = signal('');
@@ -386,6 +391,18 @@ export class StudyPage {
   protected readonly fa = (n: number) => this.locale.number(n);
   protected readonly parts = cardParts;
   protected readonly current = computed(() => this.queue()[0] ?? null);
+  protected readonly isAllDecks = computed(() => !this.deckId());
+  protected readonly practiceLink = computed(() =>
+    this.isAllDecks() ? '../practice' : '../../../practice',
+  );
+  protected readonly currentDeckName = computed(() => {
+    const card = this.current();
+    return (
+      (card ? this.decksById().get(card.deckId)?.name : undefined) ??
+      this.deck()?.name ??
+      ''
+    );
+  });
   protected readonly examples = computed(() =>
     exampleLines(this.current()?.examples ?? ''),
   );
@@ -437,13 +454,36 @@ export class StudyPage {
     this.loading.set(true);
     this.loadError.set('');
     try {
-      const [deck, due] = await Promise.all([
-        this.api.deck(this.deckId()),
-        this.api.cards(this.deckId(), true),
-      ]);
-      this.deck.set(deck);
-      this.queue.set(due);
-      this.startCount.set(due.length);
+      const deckId = this.deckId();
+      if (deckId) {
+        const [deck, due] = await Promise.all([
+          this.api.deck(deckId),
+          this.api.cards(deckId, true),
+        ]);
+        this.deck.set(deck);
+        this.decksById.set(new Map([[deck.id, deck]]));
+        this.queue.set(due);
+        this.startCount.set(due.length);
+      } else {
+        const [decks, due] = await Promise.all([
+          this.api.decks(),
+          this.api.cards(undefined, true),
+        ]);
+        this.deck.set(null);
+        this.decksById.set(new Map(decks.map((d) => [d.id, d])));
+        const deckOrder = new Map(
+          [...decks]
+            .sort((a, b) => b.due - a.due)
+            .map((d, index) => [d.id, index]),
+        );
+        const ordered = [...due].sort(
+          (a, b) =>
+            (deckOrder.get(a.deckId) ?? Number.MAX_SAFE_INTEGER) -
+            (deckOrder.get(b.deckId) ?? Number.MAX_SAFE_INTEGER),
+        );
+        this.queue.set(ordered);
+        this.startCount.set(ordered.length);
+      }
     } catch (error) {
       this.loadError.set(apiErrorMessage(error));
     } finally {

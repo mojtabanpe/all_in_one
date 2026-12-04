@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { AuthController } from './auth.controller';
+import { AuthController, resolveSignupClient } from './auth.controller';
 import { AuthService } from './auth.service';
 
 // Synthetic fixtures only.
@@ -215,5 +215,107 @@ describe('Opted-out signups that still send attribution', () => {
       );
       expect(t.source()).toBe(expected);
     }
+  });
+});
+
+describe('Signup client recorded at registration (PG-028)', () => {
+  it('prefers the browser-reported client and falls back to User-Agent + X-Aio-Shell headers', () => {
+    expect(
+      resolveSignupClient('pwa', 'Mozilla/5.0 Chrome/131.0', undefined),
+    ).toBe('pwa');
+    expect(
+      resolveSignupClient(
+        undefined,
+        'Mozilla/5.0 (Linux; Android 14; wv)',
+        'PoshtetgarmApp/1.0.8 PoshtetgarmStore/bazaar',
+      ),
+    ).toBe('bazaar');
+    expect(
+      resolveSignupClient(
+        undefined,
+        'Mozilla/5.0 (Linux; Android 14; wv)',
+        'PoshtetgarmApp/1.0.8 PoshtetgarmStore/myket',
+      ),
+    ).toBe('myket');
+    expect(
+      resolveSignupClient(
+        undefined,
+        'Mozilla/5.0 (Linux; Android 14) PoshtetgarmApp/1.0.8',
+        undefined,
+      ),
+    ).toBe('direct_apk');
+    expect(
+      resolveSignupClient(undefined, 'Mozilla/5.0 Chrome/131.0', undefined),
+    ).toBe('web');
+    expect(
+      resolveSignupClient(undefined, undefined, undefined),
+    ).toBeUndefined();
+  });
+
+  it('stores signupClient on email registration from client payload or header fallback', async () => {
+    const explicit = setup();
+    const controllerA = new AuthController(
+      explicit.auth,
+      {} as never,
+      new ConfigService({}),
+      {} as never,
+    );
+    Object.assign(controllerA, { startSession: vi.fn() });
+    await controllerA.register(
+      { ...register(), client: 'pwa' } as never,
+      {},
+      'aio_growth_preference=denied',
+      'Mozilla/5.0 Chrome/131.0',
+      undefined,
+    );
+    expect(explicit.create.mock.calls[0][0].data.signupClient).toBe('pwa');
+
+    const fallback = setup();
+    const controllerB = new AuthController(
+      fallback.auth,
+      {} as never,
+      new ConfigService({}),
+      {} as never,
+    );
+    Object.assign(controllerB, { startSession: vi.fn() });
+    await controllerB.register(
+      register() as never,
+      {},
+      undefined,
+      'Mozilla/5.0 (Linux; Android 14; wv)',
+      'PoshtetgarmApp/1.0.8 PoshtetgarmStore/myket',
+    );
+    expect(fallback.create.mock.calls[0][0].data.signupClient).toBe('myket');
+  });
+
+  it('stores signupClient on new SMS accounts and never updates existing accounts', async () => {
+    const created = setup();
+    const controllerA = new AuthController(
+      created.auth,
+      {} as never,
+      new ConfigService({}),
+      { verifyLogin: vi.fn().mockResolvedValue('+989000000000') } as never,
+    );
+    Object.assign(controllerA, { startSession: vi.fn() });
+    await controllerA.smsLogin(
+      { phone: '+989000000000', code: '000000' } as never,
+      {},
+      undefined,
+      'Mozilla/5.0 (Linux; Android 14; wv)',
+      'PoshtetgarmApp/1.0.8 PoshtetgarmStore/bazaar',
+    );
+    expect(created.create.mock.calls[0][0].data.signupClient).toBe('bazaar');
+
+    const existing = setup({ existingPhone: true });
+    const result = await existing.auth.signInByPhone(
+      '+989000000000',
+      undefined,
+      undefined,
+      'bazaar',
+    );
+    expect(result.created).toBe(false);
+    expect(existing.create).not.toHaveBeenCalled();
+    expect(existing.update).not.toHaveBeenCalled();
+    expect(existing.updateMany).not.toHaveBeenCalled();
   });
 });

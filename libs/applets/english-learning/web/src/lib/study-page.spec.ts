@@ -151,6 +151,102 @@ describe('StudyPage (Recall study)', () => {
     expect(TestBed.inject(AioInAppNotifications).checkRequests()).toBe(0);
     expect(el.textContent).toContain('No cards due right now');
   });
+
+  it('continues across decks in all-decks study mode until every due card is reviewed', async () => {
+    const DECK_A = '0190f5e2-0000-7000-8000-000000000001';
+    const DECK_B = '0190f5e2-0000-7000-8000-000000000002';
+    TestBed.configureTestingModule({
+      providers: [
+        AioInAppNotifications,
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { paramMap: convertToParamMap({}) } },
+        },
+      ],
+    });
+    TestBed.inject(AioLocale).setLanguage('en');
+    const fixture = TestBed.createComponent(StudyPage);
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+      await fixture.whenStable();
+    };
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    await Promise.resolve();
+    http.expectOne('/api/english/decks').flush([
+      {
+        id: DECK_A,
+        name: 'Travel',
+        description: '',
+        color: 'sky',
+        total: 5,
+        due: 1,
+        suspended: 0,
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: DECK_B,
+        name: 'Daily life',
+        description: '',
+        color: 'emerald',
+        total: 5,
+        due: 2,
+        suspended: 0,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ]);
+    http
+      .expectOne('/api/english/cards?due=true')
+      .flush([
+        card('a1', 'airport', 'place for planes', { deckId: DECK_A }),
+        card('b1', 'breakfast', 'morning meal', { deckId: DECK_B }),
+        card('b2', 'commute', 'travel to work', { deckId: DECK_B }),
+      ]);
+    await settle();
+    const el = fixture.nativeElement as HTMLElement;
+    const button = (text: string) =>
+      [...el.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes(text),
+      ) as HTMLButtonElement;
+
+    // Deck B has more due cards (2 vs 1), so its cards come first.
+    expect(el.textContent).toContain('Daily life');
+    expect(el.textContent).toContain('breakfast');
+
+    for (const [id, nextWord, nextDeck] of [
+      ['b1', 'commute', 'Daily life'],
+      ['b2', 'airport', 'Travel'],
+    ] as const) {
+      button('Show answer').click();
+      await fixture.whenStable();
+      button('Good').click();
+      http
+        .expectOne(`/api/english/cards/${id}/review`)
+        .flush(card(id, 'x', 'y', { repetitions: 1 }));
+      await settle();
+      expect(el.textContent).not.toContain('Well done! You did it');
+      expect(el.textContent).toContain(nextDeck);
+      expect(el.textContent).toContain(nextWord);
+    }
+
+    // Reviewing the last card from Deck A ends the combined session.
+    button('Show answer').click();
+    await fixture.whenStable();
+    button('Good').click();
+    http
+      .expectOne('/api/english/cards/a1/review')
+      .flush(card('a1', 'airport', 'place for planes', { repetitions: 1 }));
+    await settle();
+    expect(el.textContent).toContain('Well done! You did it');
+    expect(el.textContent).toContain(
+      'You finished reviewing all due cards. Come back tomorrow to keep your streak going.',
+    );
+  });
 });
 
 afterEach(() => {

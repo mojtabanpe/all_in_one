@@ -197,12 +197,12 @@ import { EnglishApi } from './english-api';
         </div>
         @if (initialLoading()) {
           <div aioSkeleton class="h-13 w-full rounded-2xl"></div>
-        } @else if (recommended(); as next) {
+        } @else if (recommended()) {
           <a
             aioBtn
             size="lg"
             class="h-13 w-full rounded-2xl text-base"
-            [routerLink]="['deck', next.id, 'study']"
+            [routerLink]="['study']"
           >
             <aio-icon name="lucidePlay" size="sm" />
             {{ 'Start review' | aioTranslate }}

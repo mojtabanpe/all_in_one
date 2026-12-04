@@ -66,7 +66,7 @@ import {
 } from '@ng-icons/lucide';
 
 /** A flashcard review session. */
-const STUDY_URL = /^\/english\/deck\/[^/?#]+\/study(?:[?#]|$)/;
+const STUDY_URL = /^\/english\/(?:deck\/[^/?#]+\/)?study(?:[?#]|$)/;
 /** Device-local: the Telegram stand-in for this push prompt was closed here. */
 const TELEGRAM_FALLBACK_HIDDEN = 'aio:telegram-fallback-hidden:';
 

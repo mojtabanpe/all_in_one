@@ -29,14 +29,15 @@ export class CardsService {
 
   async list(
     userId: string,
-    deckId: string,
-    dueOnly: boolean,
+    deckId?: string,
+    dueOnly = false,
   ): Promise<Card[]> {
-    await this.decks.get(userId, deckId);
+    if (deckId) await this.decks.get(userId, deckId);
+    const scope = deckId ? { userId, deckId } : { userId };
     const cards = await this.prisma.englishCard.findMany({
       where: dueOnly
-        ? { userId, deckId, suspended: false, dueAt: { lte: new Date() } }
-        : { userId, deckId },
+        ? { ...scope, suspended: false, dueAt: { lte: new Date() } }
+        : scope,
       orderBy: dueOnly
         ? [{ dueAt: 'asc' }, { id: 'asc' }]
         : [{ createdAt: 'asc' }, { id: 'asc' }],

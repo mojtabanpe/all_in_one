@@ -30,6 +30,11 @@ export const englishLearningRoutes: Routes = [
     ],
   },
   {
+    path: 'study',
+    title: 'Review',
+    loadComponent: () => import('./study-page').then((m) => m.StudyPage),
+  },
+  {
     path: 'deck/:id',
     title: 'deck',
     loadComponent: () => import('./deck-page').then((m) => m.DeckPage),
