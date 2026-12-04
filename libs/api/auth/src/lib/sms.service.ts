@@ -31,12 +31,15 @@ export const SMS_TEMPLATES = {
     code: '5O4Ya9gB3f',
     params: ['plan', 'expiry_date'],
   },
-  /** Informational notices for accounts with a phone and no push device (directives 148 and 150). */
-  ACCOUNT_READY: { code: 'MThe3g4xrU', params: [] },
-  DAILY_SUMMARY: { code: 'Y4Qm4Qf3pv', params: ['count'] },
-  TRIAL_ENDING: { code: 'HAFXaRVsmQ', params: ['days'] },
-  /** Day two for an account that still has nothing of its own (directive 178; ID from the owner, 2026-11-19). */
-  FIRST_STEP: { code: '3Bqys4unKE', params: [] },
+  /**
+   * Informational notices for accounts with a phone and no push device (directives 148, 150, 178). Their Faraz
+   * patterns were deleted on 2026-12-04 (owner) to make room for rewritten texts; empty until the new IDs arrive,
+   * so nothing is sent meanwhile.
+   */
+  ACCOUNT_READY: { code: '', params: [] },
+  DAILY_SUMMARY: { code: '', params: ['count'] },
+  TRIAL_ENDING: { code: '', params: ['days'] },
+  FIRST_STEP: { code: '', params: [] },
 } as const;
 
 /** A template whose Faraz pattern ID is known; one without an ID is never sent. */
