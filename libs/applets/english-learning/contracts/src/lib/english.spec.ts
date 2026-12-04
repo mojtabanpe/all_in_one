@@ -3,6 +3,7 @@ import {
   createCardSchema,
   isBeyondSalvage,
   isLeech,
+  listCardsQuerySchema,
   matchesCard,
   parseReading,
   previewInterval,
@@ -133,5 +134,18 @@ describe('schemas and streaks', () => {
     ).toBe(3);
     expect(streakFrom(['2026-10-28', '2026-10-29'], '2026-10-30')).toBe(2);
     expect(streakFrom(['2026-10-27'], '2026-10-30')).toBe(0);
+  });
+  it('allows listing due cards across all decks without deckId', () => {
+    expect(listCardsQuerySchema.safeParse({ due: 'true' }).success).toBe(true);
+    expect(
+      listCardsQuerySchema.safeParse({
+        deckId: '0190f5e2-0000-7000-8000-000000000000',
+        due: 'true',
+      }).success,
+    ).toBe(true);
+    expect(
+      listCardsQuerySchema.safeParse({ deckId: 'not-a-uuid', due: 'true' })
+        .success,
+    ).toBe(false);
   });
 });

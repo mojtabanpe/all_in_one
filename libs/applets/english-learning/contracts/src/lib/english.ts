@@ -107,7 +107,7 @@ export type UpdateCardInput = z.infer<typeof updateCardSchema>;
 export const moveCardSchema = z.object({ deckId: z.uuid() });
 
 export const listCardsQuerySchema = z.object({
-  deckId: z.uuid(),
+  deckId: z.optional(z.uuid()),
   due: z.optional(z.enum(['true', 'false'])),
 });
 

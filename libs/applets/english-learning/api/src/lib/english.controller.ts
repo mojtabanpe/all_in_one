@@ -193,7 +193,7 @@ export class EnglishCardsController {
   list(
     @CurrentUser() user: AuthUser,
     @Query({ schema: listCardsQuerySchema })
-    query: { deckId: string; due?: 'true' | 'false' },
+    query: { deckId?: string; due?: 'true' | 'false' },
   ): Promise<Card[]> {
     return this.cards.list(user.id, query.deckId, query.due === 'true');
   }
