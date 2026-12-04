@@ -81,7 +81,7 @@ import { API_BASE_URL, ApiStatus } from '@all-in-one/web/shared';
         class="mt-1 flex flex-col gap-4"
       >
         <aio-tabs-list
-          class="flex h-auto w-full flex-wrap gap-1"
+          class="flex h-auto w-full flex-wrap gap-1 group-data-horizontal/tabs:h-auto"
           [attr.aria-label]="'بخش‌های داشبورد' | aioTranslate"
         >
           <button
