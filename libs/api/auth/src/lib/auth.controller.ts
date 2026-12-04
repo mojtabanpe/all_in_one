@@ -13,7 +13,9 @@ import { ConfigService } from '@nestjs/config';
 import { HttpAdapterHost } from '@nestjs/core';
 import { Throttle } from '@nestjs/throttler';
 import {
+  detectGrowthClient,
   growthOptedOut,
+  type GrowthClient,
   type ChangePasswordInput,
   changePasswordSchema,
   type EmailOnlyInput,
@@ -48,6 +50,7 @@ import {
   smsLoginSchema,
   type SmsLoginInput,
   type SmsLoginResult,
+  withShellMarkers,
 } from '@all-in-one/shared/schemas';
 import type { User as DbUser } from '@all-in-one/api/db';
 import { type AuthUser, CurrentUser, Public } from './auth.decorators';
@@ -56,6 +59,26 @@ import { AuthService, toUser } from './auth.service';
 import { PhoneService } from './phone.service';
 
 const SESSION_SECONDS = 60 * 60 * 24 * 7;
+
+/**
+ * Client platform for a new account: prefers the browser-reported value (which can distinguish installed PWA
+ * and native bridges) and falls back to `User-Agent` + `X-Aio-Shell` so store builds and older clients are still
+ * recorded at signup instead of staying null until `/welcome`.
+ */
+export function resolveSignupClient(
+  reported: GrowthClient | undefined,
+  userAgent: string | undefined,
+  shellHeader: string | undefined,
+): GrowthClient | undefined {
+  if (reported) return reported;
+  const combined = withShellMarkers(userAgent, shellHeader);
+  if (!combined) return undefined;
+  return detectGrowthClient({
+    userAgent: combined,
+    nativeBridge: false,
+    standalone: false,
+  });
+}
 
 @Controller('auth')
 export class AuthController {
@@ -124,12 +147,15 @@ export class AuthController {
     @Body({ schema: smsLoginSchema }) input: SmsLoginInput,
     @Res({ passthrough: true }) res: unknown,
     @Headers('cookie') cookie?: string,
+    @Headers('user-agent') userAgent?: string,
+    @Headers('x-aio-shell') shellHeader?: string,
   ): Promise<SmsLoginResult> {
     const phone = await this.phones.verifyLogin(input.phone, input.code);
     const { user, created } = await this.auth.signInByPhone(
       phone,
       growthOptedOut(cookie) ? undefined : input.acquisition,
       input.goal,
+      resolveSignupClient(input.client, userAgent, shellHeader),
     );
     await this.startSession(res, user);
     return { user: toUser(user), created };
@@ -162,11 +188,16 @@ export class AuthController {
     @Body({ schema: registerSchema }) input: RegisterInput,
     @Res({ passthrough: true }) res: unknown,
     @Headers('cookie') cookie?: string,
+    @Headers('user-agent') userAgent?: string,
+    @Headers('x-aio-shell') shellHeader?: string,
   ): Promise<RegisterResult> {
     // An opted-out visitor's attribution is dropped even when a client sends it anyway.
-    const user = await this.auth.register(
-      growthOptedOut(cookie) ? { ...input, acquisition: undefined } : input,
-    );
+    const client = resolveSignupClient(input.client, userAgent, shellHeader);
+    const user = await this.auth.register({
+      ...input,
+      client,
+      acquisition: growthOptedOut(cookie) ? undefined : input.acquisition,
+    });
     if (!user.emailVerifiedAt)
       return { status: 'verify-email', email: user.email ?? input.email };
     await this.startSession(res, user);
