@@ -120,6 +120,7 @@ export class AuthStore {
         phone,
         code,
         goal,
+        client: this.analytics.client(),
         acquisition: this.analytics.context(),
       }),
     );
@@ -133,6 +134,7 @@ export class AuthStore {
     const result = await firstValueFrom(
       this.http.post<RegisterResult>(`${this.api}/auth/register`, {
         ...input,
+        client: input.client ?? this.analytics.client(),
         acquisition: this.analytics.context(),
       }),
     );

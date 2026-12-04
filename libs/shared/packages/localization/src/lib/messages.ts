@@ -431,6 +431,13 @@ export const MESSAGES: readonly (readonly [string, string])[] = [
   ['مدل تصمیم‌گیر هوشمند', 'AI decision model'],
   ['تشخیص کلیدواژه', 'Keyword match'],
   ['دستهٔ پیش‌فرض', 'Default category'],
+  // Admin dashboard: section tabs.
+  ['بخش‌های داشبورد', 'Dashboard sections'],
+  ['خلاصه و جذب', 'Overview & acquisition'],
+  ['شروع و اعلان', 'Onboarding & notifications'],
+  ['فعال‌سازی و بازگشت', 'Activation & retention'],
+  ['کانال‌ها و کمپین‌ها', 'Channels & campaigns'],
+  ['نسخه‌ها و دستگاه‌ها', 'App versions & devices'],
   // Admin dashboard: first-step page and notification offer.
   ['صفحهٔ شروع و پیشنهاد اعلان', 'First-step page and notification offer'],
   [

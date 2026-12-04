@@ -19,6 +19,7 @@ import {
   type GrowthSignupSource,
   type AppApplet,
   type GrowthAttribution,
+  type GrowthClient,
   type LoginInput,
   type RegisterInput,
   type Role,
@@ -111,6 +112,7 @@ export class AuthService {
         role: 'CUSTOMER',
         emailVerifiedAt: verify ? null : new Date(),
         signupSource: attribution?.source ?? null,
+        signupClient: input.client ?? null,
         ...(input.goal
           ? {
               onboardingGoal: input.goal,
@@ -139,6 +141,7 @@ export class AuthService {
     phone: string,
     acquisition?: GrowthAttribution,
     goal?: OnboardingGoal,
+    signupClient?: GrowthClient,
   ): Promise<{ user: DbUser; created: boolean }> {
     const existing = await this.prisma.user.findUnique({ where: { phone } });
     if (existing) return { user: existing, created: false };
@@ -150,6 +153,7 @@ export class AuthService {
           phoneVerifiedAt: new Date(),
           role: 'CUSTOMER',
           signupSource: attribution?.source ?? null,
+          signupClient: signupClient ?? null,
           ...(goal
             ? {
                 onboardingGoal: goal,
