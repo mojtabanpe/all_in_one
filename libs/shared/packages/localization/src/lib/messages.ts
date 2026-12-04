@@ -4222,6 +4222,10 @@ export const MESSAGES: readonly (readonly [string, string])[] = [
     'مرور این مجموعه تمام شد. فردا برگرد تا روزهای پیوسته‌ات ادامه پیدا کند.',
     'You finished reviewing this deck. Come back tomorrow to keep your streak going.',
   ],
+  [
+    'مرور همهٔ کارت‌های امروز تمام شد. فردا برگرد تا روزهای پیوسته‌ات ادامه پیدا کند.',
+    'You finished reviewing all due cards. Come back tomorrow to keep your streak going.',
+  ],
   ['فعلاً کارتی برای مرور نیست', 'No cards due right now'],
   [
     'کارت‌های جدید اضافه کنید یا بعداً برگردید.',

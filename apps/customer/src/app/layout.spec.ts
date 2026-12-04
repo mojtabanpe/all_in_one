@@ -159,5 +159,19 @@ describe('reminders prompt across an iPhone tab and the installed app', () => {
 
       await arrives(tab);
     });
+
+    it('treats all-decks study (/english/study) as a study session too', async () => {
+      const tab = await visit(installed, [], userAgent);
+      const router = TestBed.inject(Router);
+      router.resetConfig([{ path: '**', children: [] }]);
+      await router.navigateByUrl('/english/study');
+      await tab.settle();
+      tab.http.expectNone('/api/in-app-notifications');
+
+      await router.navigateByUrl('/english');
+      await tab.settle();
+
+      await arrives(tab);
+    });
   });
 });

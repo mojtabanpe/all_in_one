@@ -69,8 +69,12 @@ export class EnglishApi {
     return this.post(`/starter-decks/${slug}`);
   }
 
-  cards(deckId: string, dueOnly = false): Promise<Card[]> {
-    return this.get(`/cards?deckId=${deckId}${dueOnly ? '&due=true' : ''}`);
+  cards(deckId?: string, dueOnly = false): Promise<Card[]> {
+    const params = new URLSearchParams();
+    if (deckId) params.set('deckId', deckId);
+    if (dueOnly) params.set('due', 'true');
+    const query = params.toString();
+    return this.get(`/cards${query ? `?${query}` : ''}`);
   }
   createCard(input: CreateCardInput): Promise<Card> {
     return this.post('/cards', input);

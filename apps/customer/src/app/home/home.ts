@@ -302,7 +302,9 @@ import {
                   aioBtn
                   class="min-h-11 self-start"
                   [variant]="english.value()?.due ? 'default' : 'outline'"
-                  routerLink="/english"
+                  [routerLink]="
+                    english.value()?.due ? '/english/study' : '/english'
+                  "
                   >{{
                     (english.value()?.due
                       ? 'شروع مرور'
