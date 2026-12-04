@@ -7,6 +7,7 @@ import type {
   AdminStats,
   GrowthRetentionCohort,
   GrowthChurnReport,
+  GrowthSmsNoticeReport,
   GrowthSummary,
   GrowthMonitoring,
   GrowthClient,
@@ -28,6 +29,15 @@ import {
   AioTabsDirectives,
 } from '@all-in-one/ui';
 import { API_BASE_URL, ApiStatus } from '@all-in-one/web/shared';
+
+/** Informational SMS kinds (apps/api/src/push/sms-notices.ts); translated in the template. */
+const SMS_KIND_LABELS: Record<string, string> = {
+  ACCOUNT_READY: 'حساب آماده است (روز ۱)',
+  FIRST_STEP: 'قدم اول (روز ۲)',
+  DAILY_SUMMARY: 'خلاصهٔ روز (روز ۳)',
+  TRIAL_ENDING: 'پایان دورهٔ آزمایشی',
+  TOTAL: 'جمع همهٔ پیامک‌ها',
+};
 
 @Component({
   selector: 'admin-dashboard',
@@ -861,6 +871,109 @@ import { API_BASE_URL, ApiStatus } from '@all-in-one/web/shared';
               }
             </div>
           </section>
+          <section aioCard>
+            <div
+              aioCardHeading
+              [title]="'پیامک‌های اطلاع‌رسانی و بازگشت' | aioTranslate"
+              [level]="2"
+            ></div>
+            <div aioCardContent class="flex min-w-0 flex-col gap-3">
+              <p class="text-sm text-muted-foreground">
+                {{
+                  'پیامک‌های خودکار ۳۰ روز اخیر به حساب‌های بدون اعلان گوشی. «ارسال» یعنی فراز درخواست را پذیرفته است؛ گزارش تحویل به گوشی دریافت نمی‌شود. «بازگشت» یعنی ثبت کار، وعده، ورزش یا مرور کارت تا ۴۸ ساعت پس از پیامک.'
+                    | aioTranslate
+                }}
+              </p>
+              @if (smsNotices.isLoading()) {
+                <div aioSkeletonRows [count]="4" itemClass="h-10"></div>
+              } @else if (smsNotices.hasValue()) {
+                @let report = smsNotices.value();
+                <p class="text-sm">
+                  {{ 'حساب‌هایی که اکنون در صف پیامک‌اند:' | aioTranslate }}
+                  <bdi>{{ fa(report.reachableNow) }}</bdi>
+                </p>
+                @if (report.totals.sent) {
+                  <div
+                    aioTableContainer
+                    class="max-w-full overflow-x-auto"
+                    tabindex="0"
+                    [attr.aria-label]="
+                      'پیامک‌های اطلاع‌رسانی و بازگشت' | aioTranslate
+                    "
+                  >
+                    <table aioTable>
+                      <thead aioTHead>
+                        <tr aioTr>
+                          <th aioTh scope="col">
+                            {{ 'نوع پیامک' | aioTranslate }}
+                          </th>
+                          <th aioTh scope="col">
+                            {{ 'ارسال' | aioTranslate }}
+                          </th>
+                          <th aioTh scope="col">
+                            {{ 'بازگشت تا ۴۸ ساعت' | aioTranslate }}
+                          </th>
+                          <th aioTh scope="col">
+                            {{ 'آخرین ارسال' | aioTranslate }}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody aioTBody>
+                        @for (row of smsRows(); track row.kind) {
+                          <tr aioTr>
+                            <th aioTh scope="row">
+                              {{ smsKindLabel(row.kind) | aioTranslate }}
+                            </th>
+                            <td aioTd>{{ fa(row.sent) }}</td>
+                            <td aioTd>
+                              @if (row.mature) {
+                                <bdi>{{
+                                  retentionRate(row.returned, row.mature)
+                                }}</bdi>
+                                <bdi class="text-muted-foreground"
+                                  >({{ fa(row.returned) }}/{{
+                                    fa(row.mature)
+                                  }})</bdi
+                                >
+                              } @else {
+                                —
+                              }
+                            </td>
+                            <td aioTd>
+                              @if (row.lastSentAt) {
+                                <bdi>{{
+                                  locale.date(row.lastSentAt, auditDateOptions)
+                                }}</bdi>
+                              } @else {
+                                —
+                              }
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                } @else {
+                  <p>
+                    {{
+                      'در ۳۰ روز اخیر پیامک اطلاع‌رسانی ارسال نشده است.'
+                        | aioTranslate
+                    }}
+                  </p>
+                }
+              } @else {
+                <button
+                  aioBtn
+                  type="button"
+                  variant="outline"
+                  class="self-start"
+                  (click)="smsNotices.reload()"
+                >
+                  {{ 'دریافت دوباره آمار پیامک' | aioTranslate }}
+                </button>
+              }
+            </div>
+          </section>
         </div>
 
         <div
@@ -1220,6 +1333,17 @@ export class Dashboard {
   protected readonly churn = httpResource<GrowthChurnReport>(
     () => `${this.api}/growth/churn`,
   );
+  protected readonly smsNotices = httpResource<GrowthSmsNoticeReport>(
+    () => `${this.api}/growth/sms-notices`,
+  );
+  /** Kinds, then the total row. */
+  protected readonly smsRows = computed(() => {
+    if (!this.smsNotices.hasValue()) return [];
+    const { rows, totals } = this.smsNotices.value();
+    return rows.length > 1 ? [...rows, { ...totals, kind: 'TOTAL' }] : rows;
+  });
+  protected readonly smsKindLabel = (kind: string) =>
+    SMS_KIND_LABELS[kind] ?? kind;
   protected readonly cohortChannel = signal('');
   protected readonly cohortChannels = computed(() =>
     (this.churn.hasValue() ? this.churn.value().rows : []).map(

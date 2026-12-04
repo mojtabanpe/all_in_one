@@ -143,6 +143,14 @@ export class GrowthController {
     return this.auditedView(admin, 'CHURN', this.growth.churn());
   }
 
+  /** Aggregate informational SMS sends and returns; audited as a summary view (no new audit enum value). */
+  @Roles('ADMIN')
+  @Get('sms-notices')
+  smsNotices(@CurrentUser() admin: AuthUser) {
+    this.requireEnabled();
+    return this.auditedView(admin, 'SUMMARY', this.growth.smsNotices());
+  }
+
   @Roles('ADMIN')
   @Get('summary')
   summary(@CurrentUser() admin: AuthUser) {

@@ -21,7 +21,7 @@ import { LOCAL_DEVICE_ACTIVE_DAYS } from './push.service';
 
 const DAY = 86_400_000;
 /** Older accounts are past every notice; this bounds the scan. */
-const WINDOW_DAYS = 10;
+export const SMS_NOTICE_WINDOW_DAYS = 10;
 
 type Notice = Extract<
   SmsTemplate,
@@ -67,7 +67,9 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
           role: 'CUSTOMER',
           phone: { not: null },
           phoneVerifiedAt: { not: null },
-          createdAt: { gte: new Date(now.getTime() - WINDOW_DAYS * DAY) },
+          createdAt: {
+            gte: new Date(now.getTime() - SMS_NOTICE_WINDOW_DAYS * DAY),
+          },
           pushSubscriptions: { none: {} },
           // An Android app with reminders on is reachable without SMS (directive 180).
           localReminderDevices: {

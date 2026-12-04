@@ -17,14 +17,20 @@ import type {
   GrowthAccountActivationFilter,
   GrowthAccountActivationReport,
   GrowthAccountActivationSource,
+  GrowthSmsNoticeReport,
+  GrowthSmsNoticeRow,
 } from '@all-in-one/shared/schemas';
 import {
   GROWTH_CHURN_DAYS,
   GROWTH_CLIENTS,
   GROWTH_QA_SOURCES,
   GROWTH_SIGNUP_SOURCES,
+  GROWTH_SMS_DAYS,
+  GROWTH_SMS_RETURN_HOURS,
   RESERVED_TEST_EMAIL_PATTERN,
 } from '@all-in-one/shared/schemas';
+import { LOCAL_DEVICE_ACTIVE_DAYS } from '../push/push.service';
+import { SMS_NOTICE_WINDOW_DAYS } from '../push/sms-notices';
 
 const WINDOW_DAYS = 30;
 const dayAt = (date: Date) =>
@@ -302,6 +308,87 @@ export class GrowthService {
    * GROWTH_CHURN_DAYS days ago: churned when it had no active day in the last GROWTH_CHURN_DAYS days (today
    * included), never active when it had none at all after signing up. Browsers, not people or accounts.
    */
+  /**
+   * Informational SMS (sms_notices) in the last GROWTH_SMS_DAYS days, by kind. A row is kept only when Faraz
+   * accepted the send (a refusal removes it for a retry), so "sent" means accepted by the provider, not
+   * delivered: Faraz's delivery receipts are not read. "Returned" is the account recording a planner task,
+   * meal, workout or English review within GROWTH_SMS_RETURN_HOURS after the SMS. Test accounts are left out.
+   * Counts only: no number, name or account id leaves the query.
+   */
+  async smsNotices(now = new Date()): Promise<GrowthSmsNoticeReport> {
+    const since = new Date(now.getTime() - GROWTH_SMS_DAYS * 86_400_000);
+    const matureBefore = new Date(
+      now.getTime() - GROWTH_SMS_RETURN_HOURS * 3_600_000,
+    );
+    const hours = GROWTH_SMS_RETURN_HOURS;
+    const rows = await this.prisma.$queryRaw<
+      {
+        kind: string | null;
+        sent: bigint;
+        mature: bigint;
+        returned: bigint;
+        last: Date | null;
+      }[]
+    >`
+      WITH notices AS (
+        SELECT n."userId", n.kind, n."createdAt" AS at,
+          n."createdAt" + make_interval(hours => ${hours}::int) AS until_at
+        FROM sms_notices n JOIN users u ON u.id = n."userId"
+        WHERE n."createdAt" >= ${since} AND n."createdAt" <= ${now}
+          AND u.role = 'CUSTOMER'
+          AND LOWER(COALESCE(u."signupSource", '')) <> ALL(${[...GROWTH_QA_SOURCES]}::text[])
+          AND COALESCE(u.email, '') !~* ${RESERVED_TEST_EMAIL_PATTERN}
+      ), judged AS (
+        SELECT n.kind, n.at, n.at <= ${matureBefore} AS mature,
+          (EXISTS (SELECT 1 FROM planner_tasks t WHERE t."userId" = n."userId"
+              AND t."seriesId" IS NULL AND t."createdAt" >= n.at AND t."createdAt" < n.until_at)
+            OR EXISTS (SELECT 1 FROM meal_logs m WHERE m."userId" = n."userId"
+              AND m."createdAt" >= n.at AND m."createdAt" < n.until_at)
+            OR EXISTS (SELECT 1 FROM workout_logs w WHERE w."userId" = n."userId"
+              AND w."createdAt" >= n.at AND w."createdAt" < n.until_at)
+            OR EXISTS (SELECT 1 FROM english_review_days r WHERE r."userId" = n."userId"
+              AND ((r."firstReviewAt" >= n.at AND r."firstReviewAt" < n.until_at)
+                OR (r."lastReviewAt" >= n.at AND r."lastReviewAt" < n.until_at)))) AS acted
+        FROM notices n
+      )
+      SELECT kind, COUNT(*) AS sent,
+        COUNT(*) FILTER (WHERE mature) AS mature,
+        COUNT(*) FILTER (WHERE mature AND acted) AS returned,
+        MAX(at) AS last
+      FROM judged GROUP BY GROUPING SETS ((kind), ())
+      ORDER BY kind NULLS LAST
+    `;
+    const reach = await this.prisma.$queryRaw<{ n: bigint }[]>`
+      SELECT COUNT(*) AS n FROM users u
+      WHERE u.role = 'CUSTOMER' AND u.phone IS NOT NULL AND u."phoneVerifiedAt" IS NOT NULL
+        AND u."createdAt" >= ${new Date(now.getTime() - SMS_NOTICE_WINDOW_DAYS * 86_400_000)}
+        AND NOT EXISTS (SELECT 1 FROM push_subscriptions p WHERE p."userId" = u.id)
+        AND NOT EXISTS (SELECT 1 FROM local_reminder_devices d WHERE d."userId" = u.id
+          AND d."lastAt" >= ${new Date(now.getTime() - LOCAL_DEVICE_ACTIVE_DAYS * 86_400_000)})
+        AND NOT EXISTS (SELECT 1 FROM progress_notification_settings s
+          WHERE s."userId" = u.id AND NOT s.sms)
+        AND LOWER(COALESCE(u."signupSource", '')) <> ALL(${[...GROWTH_QA_SOURCES]}::text[])
+        AND COALESCE(u.email, '') !~* ${RESERVED_TEST_EMAIL_PATTERN}
+    `;
+    const row = (
+      r?: (typeof rows)[number],
+    ): Omit<GrowthSmsNoticeRow, 'kind'> => ({
+      sent: Number(r?.sent ?? 0),
+      mature: Number(r?.mature ?? 0),
+      returned: Number(r?.returned ?? 0),
+      lastSentAt: r?.last ? r.last.toISOString() : null,
+    });
+    return {
+      days: GROWTH_SMS_DAYS,
+      returnHours: GROWTH_SMS_RETURN_HOURS,
+      rows: rows
+        .filter((r) => r.kind !== null)
+        .map((r) => ({ kind: r.kind as string, ...row(r) })),
+      totals: row(rows.find((r) => r.kind === null)),
+      reachableNow: Number(reach[0]?.n ?? 0),
+    };
+  }
+
   async churn(now = new Date()): Promise<GrowthChurnReport> {
     const today = dayAt(now);
     const since = dayAt(new Date(now.getTime() - 89 * 86_400_000));
