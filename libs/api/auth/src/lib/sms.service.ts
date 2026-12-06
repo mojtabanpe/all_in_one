@@ -11,6 +11,11 @@ import { ConfigService } from '@nestjs/config';
  */
 export const FARAZ_API = 'https://api.iranpayamak.com/ws/v1/sms/pattern';
 /**
+ * Faraz's plain-text SMS (no pattern), as in the Gam project. New informational SMS features use it instead of a
+ * new pattern (directive 210); the pattern flows above (OTP, password, subscription) stay.
+ */
+export const FARAZ_SIMPLE_API = 'https://api.iranpayamak.com/ws/v1/sms/simple';
+/**
  * Faraz's public service line (directive 117). The account's own line 20002178584475 is not a service line, so
  * operators never delivered its codes. `FARAZ_SMS_SENDER` can replace it.
  */
@@ -68,17 +73,42 @@ export function smsDate(date: Date): string {
   return `${part('year')}/${part('month')}/${part('day')}`;
 }
 
-/** Faraz's error text for the log: field names only for validation errors, digits masked so no number or code leaks. */
-function smsFailure(message: unknown): string {
-  const text =
-    message && typeof message === 'object' && !Array.isArray(message)
-      ? Object.keys(message).join(',')
+/** Persian (۰-۹) and Arabic (٠-٩) digits as Latin ones. */
+export function latinDigits(value: string): string {
+  return value
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+}
+
+/**
+ * The local form Faraz wants for a recipient: Latin digits, no spaces or dashes, `+98`/`0098`/`98` → `0`
+ * (`+98 912 123 4567` → `09121234567`, `9121234567` → `09121234567`).
+ */
+export function smsRecipient(to: string): string {
+  const digits = latinDigits(to).replace(/[\s\-().]/g, '');
+  const local = digits.replace(/^(\+98|0098)/, '0');
+  if (/^98\d{10}$/.test(local)) return `0${local.slice(2)}`;
+  if (/^9\d{9}$/.test(local)) return `0${local}`;
+  return local;
+}
+
+/**
+ * Faraz's error text for the log: field names only for validation errors, digits masked so no number or code leaks.
+ * With `fieldsOnly` (plain-text SMS, whose error text could quote the message) free text is dropped too.
+ */
+function smsFailure(message: unknown, fieldsOnly = false): string {
+  const fields =
+    message && typeof message === 'object' && !Array.isArray(message);
+  const text = fields
+    ? Object.keys(message).join(',')
+    : fieldsOnly
+      ? ''
       : String(message ?? '');
   return text.replace(/\d/g, '#').slice(0, 120);
 }
 
 /**
- * Sends pattern SMS through Faraz. Off unless `SMS_ENABLED=true` and `FARAZ_SMS_API_KEY` is set (the key lives
+ * Sends pattern and plain-text SMS through Faraz. Off unless `SMS_ENABLED=true` and `FARAZ_SMS_API_KEY` is set (the key lives
  * only in server secrets). Codes, numbers and the key are never logged.
  */
 @Injectable()
@@ -101,32 +131,38 @@ export class SmsService {
     ).replace(/^(\+98|0098)/, '');
   }
 
-  /** Throws 503 when SMS is off or Faraz refuses or cannot be reached. */
-  async send<T extends SmsTemplate>(
-    template: T,
-    to: string,
-    params: Params<T>,
+  /**
+   * The line for plain-text SMS: `FARAZ_SMS_SIMPLE_SENDER`, else `FARAZ_SMS_SENDER`, else `FARAZ_SENDER`. A
+   * dedicated line is better here: service lines refuse repeated or code-like texts.
+   */
+  private get simpleSender(): string {
+    const line =
+      this.config.get<string>('FARAZ_SMS_SIMPLE_SENDER')?.trim() ||
+      this.config.get<string>('FARAZ_SMS_SENDER')?.trim() ||
+      FARAZ_SENDER;
+    return latinDigits(line)
+      .replace(/\s/g, '')
+      .replace(/^(\+98|0098)/, '');
+  }
+
+  /** POSTs to Faraz; true only for a 2xx with `status: 'success'`. Never logs the key, number or text. */
+  private async post(
+    url: string,
+    payload: Record<string, unknown>,
+    label: string,
+    fieldsOnly = false,
   ): Promise<void> {
-    if (!this.enabled || !smsTemplateReady(template))
-      throw new ServiceUnavailableException('ارسال پیامک فعلاً فعال نیست.');
     let ok = false;
     let reason = 'unreachable';
     try {
-      const response = await fetch(FARAZ_API, {
+      const response = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
           'Api-Key': this.key,
         },
-        body: JSON.stringify({
-          code: SMS_TEMPLATES[template].code,
-          attributes: params,
-          // Faraz wants the local form: +989121234567 -> 09121234567.
-          recipient: to.replace(/^\+98/, '0'),
-          line_number: this.sender,
-          number_format: 'english',
-        }),
+        body: JSON.stringify(payload),
         redirect: 'error',
         signal: AbortSignal.timeout(15_000),
       });
@@ -136,16 +172,38 @@ export class SmsService {
         messages?: unknown;
       } | null;
       ok = response.ok && body?.status === 'success';
-      reason = `HTTP ${response.status} ${smsFailure(body?.messages ?? body?.message)}`;
+      reason = `HTTP ${response.status} ${smsFailure(body?.messages ?? body?.message, fieldsOnly)}`;
     } catch {
       // The provider's error text could echo the request; only the kind of failure is kept.
     }
     if (!ok) {
-      this.logger.warn(`SMS ${template} failed: ${reason.trim()}`);
+      this.logger.warn(`SMS ${label} failed: ${reason.trim()}`);
       throw new ServiceUnavailableException(
         'پیامک ارسال نشد. کمی بعد دوباره امتحان کن.',
       );
     }
+  }
+
+  /** Throws 503 when SMS is off or Faraz refuses or cannot be reached. */
+  async send<T extends SmsTemplate>(
+    template: T,
+    to: string,
+    params: Params<T>,
+  ): Promise<void> {
+    if (!this.enabled || !smsTemplateReady(template))
+      throw new ServiceUnavailableException('ارسال پیامک فعلاً فعال نیست.');
+    await this.post(
+      FARAZ_API,
+      {
+        code: SMS_TEMPLATES[template].code,
+        attributes: params,
+        // Faraz wants the local form: +989121234567 -> 09121234567.
+        recipient: to.replace(/^\+98/, '0'),
+        line_number: this.sender,
+        number_format: 'english',
+      },
+      template,
+    );
   }
 
   /** For notices: a failed SMS must never undo what it reports. */
@@ -156,5 +214,34 @@ export class SmsService {
   ): void {
     if (!to || !this.enabled) return;
     this.send(template, to, params).catch(() => undefined);
+  }
+
+  /**
+   * Plain-text SMS without a pattern (directive 210), for informational notices. Throws 503 when SMS is off, the
+   * text or number is empty, or Faraz refuses or cannot be reached.
+   */
+  async sendText(to: string, text: string): Promise<void> {
+    const message = text?.trim() ?? '';
+    const recipient = smsRecipient(to ?? '');
+    if (!this.enabled || !message || !recipient)
+      throw new ServiceUnavailableException('ارسال پیامک فعلاً فعال نیست.');
+    await this.post(
+      FARAZ_SIMPLE_API,
+      {
+        text: message,
+        line_number: this.simpleSender,
+        recipients: [recipient],
+        number_format: 'english',
+        schedule: null,
+      },
+      'text',
+      true,
+    );
+  }
+
+  /** Fire-and-forget {@link sendText} for notices: a failed SMS must never undo what it reports. */
+  notifyText(to: string | null | undefined, text: string): void {
+    if (!to || !this.enabled || !text?.trim()) return;
+    this.sendText(to, text).catch(() => undefined);
   }
 }

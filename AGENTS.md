@@ -1161,3 +1161,13 @@ contain`). Works on the web, the PWA and the current Android shell without a new
      in-app prompt in `InAppPrompts`, the review-end and notification-failure `TelegramOffer`, and the account Telegram
      section), and Myket release changelogs may mention Telegram again. Myket in-app store billing (directive 120) and
      per-store Android update notices (directive 203) remain unchanged.
+
+210. **New informational SMS use plain-text SMS, no new pattern (2026-12-06).**
+     The owner approved (via Project Manager, task PG-032) that new SMS notice features in Poshtetgarm no longer
+     need a new Faraz pattern defined or approved. They send plain text through `SmsService.sendText` /
+     `notifyText` (`@all-in-one/api/auth`) on Faraz's `POST /ws/v1/sms/simple` (`FARAZ_SIMPLE_API`, the Gam
+     project's payload: `text`, `line_number`, `recipients`, `number_format: 'english'`, `schedule: null`; success
+     is a 2xx with `status: 'success'`). The line is `FARAZ_SMS_SIMPLE_SENDER`, else `FARAZ_SMS_SENDER`, else
+     `3000505`; a dedicated line is preferred because service lines refuse repeated or code-like texts. Digits are
+     made Latin, recipients take the local `09…` form, empty texts are never sent, and the key, number and text are
+     never logged. Existing pattern flows (`send` / `notify`: OTP, password, subscription) stay as they are.
