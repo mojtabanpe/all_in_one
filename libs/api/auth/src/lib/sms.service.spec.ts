@@ -1,7 +1,14 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { iranMobile } from '@all-in-one/shared/schemas';
-import { FARAZ_API, SmsService, smsDate } from './sms.service';
+import {
+  FARAZ_API,
+  FARAZ_SIMPLE_API,
+  SmsService,
+  latinDigits,
+  smsDate,
+  smsRecipient,
+} from './sms.service';
 
 const KEY = 'test-only-faraz-key';
 const service = (config: Record<string, string> = {}) =>
@@ -129,6 +136,188 @@ describe('SmsService (Faraz)', () => {
     expect(smsDate(new Date('2026-11-07T12:00:00Z'))).toBe('1405/08/16');
     // 22:00 UTC is already the next day in Tehran.
     expect(smsDate(new Date('2026-12-06T22:00:00Z'))).toBe('1405/09/16');
+  });
+});
+
+describe('SmsService plain text (no pattern)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const TEXT = 'یادآوری: مرور امروز کارت‌هایت آماده است.';
+  const ok = () =>
+    reply(200, { status: 'success', data: { id: 1 }, messages: null });
+  const sent = (fetchMock: ReturnType<typeof vi.fn>) => {
+    const [url, init] = fetchMock.mock.calls[0];
+    return { url, init, body: JSON.parse(init.body) };
+  };
+
+  it('posts the text to /sms/simple with the key as Api-Key and the Gam payload', async () => {
+    const fetchMock = ok();
+    await service().sendText('+989121234567', `  ${TEXT}  `);
+    const { url, init, body } = sent(fetchMock);
+    expect(url).toBe(FARAZ_SIMPLE_API);
+    expect(url).toBe('https://api.iranpayamak.com/ws/v1/sms/simple');
+    expect(init.method).toBe('POST');
+    expect(init.redirect).toBe('error');
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(init.headers).toEqual({
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'Api-Key': KEY,
+    });
+    expect(body).toEqual({
+      text: TEXT,
+      line_number: '3000505',
+      recipients: ['09121234567'],
+      number_format: 'english',
+      schedule: null,
+    });
+  });
+
+  it.each([
+    ['+989121234567', '09121234567'],
+    ['00989121234567', '09121234567'],
+    ['989121234567', '09121234567'],
+    ['9121234567', '09121234567'],
+    ['09121234567', '09121234567'],
+    ['۰۹۱۲۱۲۳۴۵۶۷', '09121234567'],
+    ['٠٩١٢١٢٣٤٥٦٧', '09121234567'],
+    ['+۹۸ ۹۱۲-۱۲۳-۴۵۶۷', '09121234567'],
+  ])('normalizes recipient %s', async (input, expected) => {
+    expect(smsRecipient(input)).toBe(expected);
+    const fetchMock = ok();
+    await service().sendText(input, TEXT);
+    expect(sent(fetchMock).body.recipients).toEqual([expected]);
+  });
+
+  it('converts Persian and Arabic digits to Latin', () => {
+    expect(latinDigits('۰۱۲۳۴۵۶۷۸۹ ٠١٢٣٤٥٦٧٨٩ abc')).toBe(
+      '0123456789 0123456789 abc',
+    );
+  });
+
+  it('uses FARAZ_SMS_SIMPLE_SENDER, then FARAZ_SMS_SENDER, then the public line', async () => {
+    const cases: [Record<string, string>, string][] = [
+      [
+        {
+          FARAZ_SMS_SIMPLE_SENDER: '۹۰۰۰۱۲۳۴',
+          FARAZ_SMS_SENDER: '3000999',
+        },
+        '90001234',
+      ],
+      [
+        { FARAZ_SMS_SIMPLE_SENDER: ' ', FARAZ_SMS_SENDER: '3000999' },
+        '3000999',
+      ],
+      [{ FARAZ_SMS_SENDER: '+983000999' }, '3000999'],
+      [{}, '3000505'],
+    ];
+    for (const [config, line] of cases) {
+      const fetchMock = ok();
+      await service(config).sendText('09121234567', TEXT);
+      expect(sent(fetchMock).body.line_number).toBe(line);
+    }
+  });
+
+  it('keeps the pattern line on FARAZ_SMS_SENDER when a simple line is set', async () => {
+    const fetchMock = ok();
+    await service({ FARAZ_SMS_SIMPLE_SENDER: '90001234' }).send(
+      'PASSWORD_CHANGED',
+      '+989121234567',
+      {},
+    );
+    expect(sent(fetchMock).url).toBe(FARAZ_API);
+    expect(sent(fetchMock).body.line_number).toBe('3000505');
+  });
+
+  it('sends nothing when SMS is off or the text or number is empty', async () => {
+    const fetchMock = ok();
+    for (const config of [
+      { SMS_ENABLED: 'false' },
+      { FARAZ_SMS_API_KEY: ' ' },
+    ]) {
+      await expect(
+        service(config).sendText('09121234567', TEXT),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      service(config).notifyText('09121234567', TEXT);
+    }
+    for (const text of ['', '   ', '\n\t']) {
+      await expect(
+        service().sendText('09121234567', text),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      service().notifyText('09121234567', text);
+    }
+    await expect(service().sendText(' ', TEXT)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    service().notifyText(null, TEXT);
+    service().notifyText(undefined, TEXT);
+    service().notifyText('', TEXT);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('fails without exposing the key, number or text', async () => {
+    for (const [status, body, expected] of [
+      [
+        401,
+        { status: 'error', message: 'Unauthorized' },
+        /^SMS text failed: HTTP 401$/,
+      ],
+      [
+        422,
+        {
+          status: 'error',
+          messages: { recipients: ['09121234567 bad'], text: [TEXT] },
+        },
+        /^SMS text failed: HTTP 422 recipients,text$/,
+      ],
+      [
+        200,
+        { status: 'error', messages: `«${TEXT}» rejected for 09121234567` },
+        /^SMS text failed: HTTP 200$/,
+      ],
+      [500, 'not json', /^SMS text failed: HTTP 500$/],
+    ] as const) {
+      reply(status, body);
+      const sms = service();
+      const logged = vi.spyOn(
+        (sms as unknown as { logger: { warn: (m: string) => void } }).logger,
+        'warn',
+      );
+      await expect(sms.sendText('+989121234567', TEXT)).rejects.toThrow(
+        'پیامک ارسال نشد',
+      );
+      const message = String(logged.mock.calls[0]?.[0]);
+      expect(message).toMatch(expected);
+      expect(message).not.toContain(KEY);
+      expect(message).not.toContain('912');
+      expect(message).not.toContain('یادآوری');
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error(`${KEY} 09121234567 ${TEXT}`)),
+    );
+    const sms = service();
+    const logged = vi.spyOn(
+      (sms as unknown as { logger: { warn: (m: string) => void } }).logger,
+      'warn',
+    );
+    await expect(sms.sendText('09121234567', TEXT)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(logged).toHaveBeenCalledWith('SMS text failed: unreachable');
+  });
+
+  it('notifyText sends in the background and never lets a failure escape', async () => {
+    const fetchMock = ok();
+    expect(service().notifyText('+989121234567', TEXT)).toBeUndefined();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent(fetchMock).body.recipients).toEqual(['09121234567']);
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
+    expect(() => service().notifyText('+989121234567', TEXT)).not.toThrow();
+    reply(500, { status: 'error' });
+    expect(() => service().notifyText('+989121234567', TEXT)).not.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 });
 
