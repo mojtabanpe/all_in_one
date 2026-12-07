@@ -173,7 +173,7 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
         true,
       );
       expect(after.sessionVersion).toBe(before.sessionVersion + 1);
-      expect(sms.notify).toHaveBeenCalledWith('PASSWORD_CHANGED', phone, {});
+      expect(sms.notify).not.toHaveBeenCalled();
       await expect(
         phones().reset(phone, code, 'another-password-3'),
       ).rejects.toMatchObject({ status: 400 });

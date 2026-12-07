@@ -30,7 +30,6 @@ import {
 import { PrismaService, type User as DbUser } from '@all-in-one/api/db';
 import { MailService } from './mail.service';
 import { hashPassword, isLegacyHash, verifyPassword } from './password';
-import { SmsService } from './sms.service';
 import { ContactEvents } from './contact-events';
 
 const RESET_LIFETIME = 60 * 60 * 1000;
@@ -83,7 +82,6 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly mail: MailService,
     private readonly config: ConfigService,
-    @Optional() private readonly sms?: SmsService,
     @Optional() private readonly events?: ContactEvents,
   ) {}
 
@@ -493,7 +491,6 @@ export class AuthService {
       });
     });
     this.notify(updated.email, 'رمز حسابت در «Poshtetgarm» عوض شد');
-    this.sms?.notify('PASSWORD_CHANGED', updated.phone, {});
     return updated;
   }
 
@@ -571,7 +568,6 @@ export class AuthService {
         'این لینک بازیابی نامعتبر است یا منقضی شده.',
       );
     this.notify(user.email, 'رمز حسابت در «Poshtetgarm» بازنشانی شد');
-    this.sms?.notify('PASSWORD_CHANGED', user.phone, {});
   }
 
   /** Security notice; a mail failure must not undo the password change. */

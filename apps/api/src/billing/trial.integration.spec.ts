@@ -137,7 +137,6 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
             {} as JwtService,
             mail as unknown as MailService,
             new ConfigService({ GROWTH_ANALYTICS_ENABLED: 'false' }),
-            undefined,
             events,
           ),
         };

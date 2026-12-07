@@ -45,7 +45,10 @@ describe('SmsService (Faraz)', () => {
           minutes: '5',
         }),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
-      sms.notify('PASSWORD_CHANGED', '+989121234567', {});
+      sms.notify('SUBSCRIPTION_ACTIVATED', '+989121234567', {
+        plan: 'ماهانه',
+        expiry_date: '1405/09/16',
+      });
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -120,14 +123,20 @@ describe('SmsService (Faraz)', () => {
     warn.mockRestore();
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error(KEY)));
     await expect(
-      service().send('PASSWORD_CHANGED', '+989121234567', {}),
+      service().send('AUTH_CODE', '+989121234567', {
+        code: '123456',
+        minutes: '5',
+      }),
     ).rejects.toThrow('پیامک ارسال نشد');
   });
 
   it('never lets a failed notice escape', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
     expect(() =>
-      service().notify('PASSWORD_CHANGED', '+989121234567', {}),
+      service().notify('SUBSCRIPTION_ACTIVATED', '+989121234567', {
+        plan: 'ماهانه',
+        expiry_date: '1405/09/16',
+      }),
     ).not.toThrow();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
@@ -220,9 +229,9 @@ describe('SmsService plain text (no pattern)', () => {
   it('keeps the pattern line on FARAZ_SMS_SENDER when a simple line is set', async () => {
     const fetchMock = ok();
     await service({ FARAZ_SMS_SIMPLE_SENDER: '90001234' }).send(
-      'PASSWORD_CHANGED',
+      'AUTH_CODE',
       '+989121234567',
-      {},
+      { code: '123456', minutes: '5' },
     );
     expect(sent(fetchMock).url).toBe(FARAZ_API);
     expect(sent(fetchMock).body.line_number).toBe('3000505');

@@ -168,7 +168,6 @@ export class PhoneService {
         data: { passwordHash, sessionVersion: { increment: 1 } },
       }),
     ]);
-    this.sms.notify('PASSWORD_CHANGED', phone, {});
     return { id: user.id, phone };
   }
 
