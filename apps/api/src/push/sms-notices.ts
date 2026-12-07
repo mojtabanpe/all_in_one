@@ -20,8 +20,15 @@ import { BillingService } from '../billing/billing.service';
 import { LOCAL_DEVICE_ACTIVE_DAYS } from './push.service';
 
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
 /** Older accounts are past every notice; this bounds the scan. */
 export const SMS_NOTICE_WINDOW_DAYS = 10;
+/** Stop polling Faraz delivery receipts once a notice is older than this many hours. */
+export const SMS_DELIVERY_POLL_WINDOW_HOURS = 72;
+/** Minimum gap between two Faraz delivery checks for the same notice. */
+export const SMS_DELIVERY_POLL_INTERVAL_MS = 15 * 60_000;
+/** Maximum Faraz delivery checks per 10-minute sweep tick to stay well under rate limits. */
+export const SMS_DELIVERY_POLL_BATCH = 10;
 
 type Notice = Extract<
   SmsTemplate,
@@ -58,6 +65,7 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
     if (this.running || !this.sms.enabled) return;
     this.running = true;
     try {
+      await this.pollDeliveries(now);
       const today = isoDateIn(now, 'Asia/Tehran');
       const from = zonedInstant(today, '10:00', 'Asia/Tehran');
       const until = zonedInstant(today, '20:00', 'Asia/Tehran');
@@ -156,17 +164,94 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
   private async deliver(
     userId: string,
     kind: Notice,
-    send: () => Promise<void>,
+    send: () => Promise<string | null>,
   ) {
     const claimed = await this.db.smsNotice.createMany({
       data: [{ userId, kind }],
       skipDuplicates: true,
     });
     if (!claimed.count) return;
+    let providerMessageId: string | null = null;
     try {
-      await send();
+      providerMessageId = await send();
     } catch {
       await this.db.smsNotice.deleteMany({ where: { userId, kind } });
+      return;
+    }
+    if (providerMessageId && this.db.smsNotice.update) {
+      try {
+        await this.db.smsNotice.update({
+          where: { userId_kind: { userId, kind } },
+          data: { providerMessageId, deliveryStatus: 'PENDING' },
+        });
+      } catch {
+        // The SMS was already accepted by Faraz; never delete the claimed row or risk a duplicate send.
+        this.logger.warn('Could not store SMS provider message id');
+      }
+    }
+  }
+
+  /**
+   * Polls Faraz for pending delivery statuses on recent tracked notices. Stops once a notice reaches a terminal
+   * state (`DELIVERED`, `FAILED`, `UNKNOWN`) or ages past {@link SMS_DELIVERY_POLL_WINDOW_HOURS}.
+   */
+  async pollDeliveries(now = new Date()): Promise<void> {
+    if (!this.sms.enabled || !this.sms.checkDelivery) return;
+    if (!this.db.smsNotice.findMany) return;
+    const windowCutoff = new Date(
+      now.getTime() - SMS_DELIVERY_POLL_WINDOW_HOURS * HOUR,
+    );
+    const recheckBefore = new Date(
+      now.getTime() - SMS_DELIVERY_POLL_INTERVAL_MS,
+    );
+    try {
+      if (this.db.smsNotice.updateMany) {
+        await this.db.smsNotice.updateMany({
+          where: {
+            providerMessageId: { not: null },
+            deliveryStatus: 'PENDING',
+            createdAt: { lt: windowCutoff },
+          },
+          data: { deliveryStatus: 'UNKNOWN', deliveryCheckedAt: now },
+        });
+      }
+      const pending = await this.db.smsNotice.findMany({
+        where: {
+          providerMessageId: { not: null },
+          deliveryStatus: 'PENDING',
+          createdAt: { gte: windowCutoff },
+          OR: [
+            { deliveryCheckedAt: null },
+            { deliveryCheckedAt: { lte: recheckBefore } },
+          ],
+        },
+        orderBy: [{ deliveryCheckedAt: 'asc' }, { createdAt: 'asc' }],
+        take: SMS_DELIVERY_POLL_BATCH,
+        select: { userId: true, kind: true, providerMessageId: true },
+      });
+      for (const row of pending) {
+        if (!row.providerMessageId) continue;
+        const result = await this.sms.checkDelivery(row.providerMessageId);
+        if (!result) {
+          await this.db.smsNotice.update({
+            where: { userId_kind: { userId: row.userId, kind: row.kind } },
+            data: { deliveryCheckedAt: now },
+          });
+          continue;
+        }
+        await this.db.smsNotice.update({
+          where: { userId_kind: { userId: row.userId, kind: row.kind } },
+          data: {
+            deliveryStatus: result.status,
+            deliveryCheckedAt: now,
+            ...(result.status === 'DELIVERED'
+              ? { deliveredAt: result.deliveredAt ?? now }
+              : {}),
+          },
+        });
+      }
+    } catch {
+      this.logger.warn('SMS delivery status poll failed');
     }
   }
 

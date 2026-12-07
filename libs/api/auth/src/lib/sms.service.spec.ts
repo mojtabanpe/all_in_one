@@ -3,9 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import { iranMobile } from '@all-in-one/shared/schemas';
 import {
   FARAZ_API,
+  FARAZ_SEND_REQUEST_API,
   FARAZ_SIMPLE_API,
   SmsService,
+  extractFarazMessageId,
   latinDigits,
+  mapFarazItemStatus,
   smsDate,
   smsRecipient,
   smsTemplateReady,
@@ -173,6 +176,88 @@ describe('SmsService (Faraz)', () => {
         number_format: 'english',
       });
     }
+  });
+
+  it('returns the Faraz send_request id from pattern and simple sends', async () => {
+    reply(200, { status: 'success', data: 38083615, messages: null });
+    expect(await service().send('ACCOUNT_READY', '+989121234567', {})).toBe(
+      '38083615',
+    );
+
+    reply(200, { status: 'success', data: { id: 38027927 }, message: '' });
+    expect(await service().sendText('09121234567', 'تست')).toBe('38027927');
+
+    expect(extractFarazMessageId({ send_request_id: '991' })).toBe('991');
+    expect(extractFarazMessageId(null)).toBeNull();
+  });
+
+  it('maps Faraz delivery statuses and polls send_request items without leaking secrets', async () => {
+    expect(mapFarazItemStatus('delivered')).toBe('DELIVERED');
+    expect(mapFarazItemStatus('blacklist')).toBe('FAILED');
+    expect(mapFarazItemStatus('delivery-failure')).toBe('FAILED');
+    expect(mapFarazItemStatus('send-failure')).toBe('FAILED');
+    expect(mapFarazItemStatus('system-error')).toBe('FAILED');
+    expect(mapFarazItemStatus('sent')).toBe('PENDING');
+    expect(mapFarazItemStatus('in-queue')).toBe('PENDING');
+    expect(mapFarazItemStatus('not-started')).toBe('PENDING');
+    expect(mapFarazItemStatus('delivery-undetermined')).toBe('UNKNOWN');
+
+    const deliveredAt = '2026-12-07T11:56:59.000000Z';
+    const fetchMock = reply(200, {
+      status: 'success',
+      data: { data: [{ status: 'delivered', updated_at: deliveredAt }] },
+    });
+    const res = await service().checkDelivery('38083615');
+    expect(res).toEqual({
+      status: 'DELIVERED',
+      deliveredAt: new Date(deliveredAt),
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `${FARAZ_SEND_REQUEST_API}/38083615/items`,
+    );
+    expect(fetchMock.mock.calls[0][1].headers['Api-Key']).toBe(KEY);
+
+    // Fallback to send_request when items array is empty (e.g. rejected before dispatch).
+    const fallbackFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ status: 'success', data: { data: [] } }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: 'success',
+            data: { sendRequest: { status: 'rejected' } },
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal('fetch', fallbackFetch);
+    expect(await service().checkDelivery('38083616')).toEqual({
+      status: 'FAILED',
+      deliveredAt: null,
+    });
+
+    // Rejects invalid ids or disabled SMS without calling fetch.
+    const unused = reply(200, {});
+    expect(await service().checkDelivery('../bad')).toBeNull();
+    expect(
+      await service({ SMS_ENABLED: 'false' }).checkDelivery('38083615'),
+    ).toBeNull();
+    expect(unused).not.toHaveBeenCalled();
+
+    // Never leaks the key on HTTP failure.
+    const sms = service();
+    const logged = vi.spyOn(
+      (sms as unknown as { logger: { warn: (m: string) => void } }).logger,
+      'warn',
+    );
+    reply(500, { status: 'error', message: KEY });
+    expect(await sms.checkDelivery('38083615')).toBeNull();
+    expect(String(logged.mock.calls[0]?.[0])).not.toContain(KEY);
   });
 });
 

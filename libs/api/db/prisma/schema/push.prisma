@@ -57,8 +57,17 @@ model SmsNotice {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   kind String @db.VarChar(32)
   createdAt DateTime @default(now())
+  /// Faraz send_request id returned on acceptance; null for older rows sent before delivery tracking.
+  providerMessageId String? @db.VarChar(64)
+  /// Delivery state from Faraz: PENDING, DELIVERED, FAILED, UNKNOWN; null when untracked.
+  deliveryStatus String? @db.VarChar(16)
+  /// Last time Faraz's delivery API was polled for this row.
+  deliveryCheckedAt DateTime?
+  /// Operator delivery timestamp when known.
+  deliveredAt DateTime?
 
   @@id([userId, kind])
+  @@index([deliveryStatus, createdAt])
   @@map("sms_notices")
 }
 

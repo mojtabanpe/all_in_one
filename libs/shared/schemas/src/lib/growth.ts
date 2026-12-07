@@ -295,6 +295,14 @@ export interface GrowthSmsNoticeRow {
   kind: string;
   /** SMS the provider accepted in the window (a refused one is not kept, so it is retried). */
   sent: number;
+  /** Confirmed delivered to the handset by Faraz. */
+  delivered: number;
+  /** Delivery failed (send/delivery failure, system error, or blacklist). */
+  failed: number;
+  /** Tracked sends still awaiting a final receipt or undetermined by the operator. */
+  pending: number;
+  /** Older sends recorded before Faraz send-id tracking (no providerMessageId). */
+  untracked: number;
   /** Of those, sent at least GROWTH_SMS_RETURN_HOURS ago, so old enough to judge. */
   mature: number;
   /** Mature sends whose account recorded an action within GROWTH_SMS_RETURN_HOURS after the SMS. */

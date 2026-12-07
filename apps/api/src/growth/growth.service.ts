@@ -310,10 +310,11 @@ export class GrowthService {
    */
   /**
    * Informational SMS (sms_notices) in the last GROWTH_SMS_DAYS days, by kind. A row is kept only when Faraz
-   * accepted the send (a refusal removes it for a retry), so "sent" means accepted by the provider, not
-   * delivered: Faraz's delivery receipts are not read. "Returned" is the account recording a planner task,
-   * meal, workout or English review within GROWTH_SMS_RETURN_HOURS after the SMS. Test accounts are left out.
-   * Counts only: no number, name or account id leaves the query.
+   * accepted the send (a refusal removes it for a retry). Delivery counts come from Faraz's send_request receipt
+   * poll for tracked rows (those with providerMessageId); older rows without a send id are counted separately as
+   * untracked. "Returned" is the account recording a planner task, meal, workout or English review within
+   * GROWTH_SMS_RETURN_HOURS after the SMS. Test accounts are left out. Counts only: no number, name or account
+   * id leaves the query.
    */
   async smsNotices(now = new Date()): Promise<GrowthSmsNoticeReport> {
     const since = new Date(now.getTime() - GROWTH_SMS_DAYS * 86_400_000);
@@ -325,6 +326,10 @@ export class GrowthService {
       {
         kind: string | null;
         sent: bigint;
+        delivered: bigint;
+        failed: bigint;
+        pending: bigint;
+        untracked: bigint;
         mature: bigint;
         returned: bigint;
         last: Date | null;
@@ -332,6 +337,8 @@ export class GrowthService {
     >`
       WITH notices AS (
         SELECT n."userId", n.kind, n."createdAt" AS at,
+          n."providerMessageId" AS provider_id,
+          n."deliveryStatus" AS delivery_status,
           n."createdAt" + make_interval(hours => ${hours}::int) AS until_at
         FROM sms_notices n JOIN users u ON u.id = n."userId"
         WHERE n."createdAt" >= ${since} AND n."createdAt" <= ${now}
@@ -339,7 +346,8 @@ export class GrowthService {
           AND LOWER(COALESCE(u."signupSource", '')) <> ALL(${[...GROWTH_QA_SOURCES]}::text[])
           AND COALESCE(u.email, '') !~* ${RESERVED_TEST_EMAIL_PATTERN}
       ), judged AS (
-        SELECT n.kind, n.at, n.at <= ${matureBefore} AS mature,
+        SELECT n.kind, n.at, n.provider_id, n.delivery_status,
+          n.at <= ${matureBefore} AS mature,
           (EXISTS (SELECT 1 FROM planner_tasks t WHERE t."userId" = n."userId"
               AND t."seriesId" IS NULL AND t."createdAt" >= n.at AND t."createdAt" < n.until_at)
             OR EXISTS (SELECT 1 FROM meal_logs m WHERE m."userId" = n."userId"
@@ -352,6 +360,10 @@ export class GrowthService {
         FROM notices n
       )
       SELECT kind, COUNT(*) AS sent,
+        COUNT(*) FILTER (WHERE provider_id IS NOT NULL AND delivery_status = 'DELIVERED') AS delivered,
+        COUNT(*) FILTER (WHERE provider_id IS NOT NULL AND delivery_status = 'FAILED') AS failed,
+        COUNT(*) FILTER (WHERE provider_id IS NOT NULL AND COALESCE(delivery_status, '') NOT IN ('DELIVERED', 'FAILED')) AS pending,
+        COUNT(*) FILTER (WHERE provider_id IS NULL) AS untracked,
         COUNT(*) FILTER (WHERE mature) AS mature,
         COUNT(*) FILTER (WHERE mature AND acted) AS returned,
         MAX(at) AS last
@@ -374,6 +386,10 @@ export class GrowthService {
       r?: (typeof rows)[number],
     ): Omit<GrowthSmsNoticeRow, 'kind'> => ({
       sent: Number(r?.sent ?? 0),
+      delivered: Number(r?.delivered ?? 0),
+      failed: Number(r?.failed ?? 0),
+      pending: Number(r?.pending ?? 0),
+      untracked: Number(r?.untracked ?? 0),
       mature: Number(r?.mature ?? 0),
       returned: Number(r?.returned ?? 0),
       lastSentAt: r?.last ? r.last.toISOString() : null,
