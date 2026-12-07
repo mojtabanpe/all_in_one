@@ -880,7 +880,7 @@ const SMS_KIND_LABELS: Record<string, string> = {
             <div aioCardContent class="flex min-w-0 flex-col gap-3">
               <p class="text-sm text-muted-foreground">
                 {{
-                  'پیامک‌های خودکار ۳۰ روز اخیر به حساب‌های بدون اعلان گوشی. «ارسال» یعنی فراز درخواست را پذیرفته است؛ گزارش تحویل به گوشی دریافت نمی‌شود. «بازگشت» یعنی ثبت کار، وعده، ورزش یا مرور کارت تا ۴۸ ساعت پس از پیامک.'
+                  'پیامک‌های خودکار ۳۰ روز اخیر به حساب‌های بدون اعلان گوشی. «پذیرفته‌شده» یعنی فراز ارسال را پذیرفته است؛ وضعیت تحویل واقعی از فراز به‌صورت خودکار استعلام می‌شود و ارسال‌های قدیمیِ بدون شناسه جدا شمرده می‌شوند. «بازگشت» یعنی ثبت کار، وعده، ورزش یا مرور کارت تا ۴۸ ساعت پس از پیامک.'
                     | aioTranslate
                 }}
               </p>
@@ -908,7 +908,19 @@ const SMS_KIND_LABELS: Record<string, string> = {
                             {{ 'نوع پیامک' | aioTranslate }}
                           </th>
                           <th aioTh scope="col">
-                            {{ 'ارسال' | aioTranslate }}
+                            {{ 'پذیرفته‌شده' | aioTranslate }}
+                          </th>
+                          <th aioTh scope="col">
+                            {{ 'تحویل‌شده' | aioTranslate }}
+                          </th>
+                          <th aioTh scope="col">
+                            {{ 'ناموفق' | aioTranslate }}
+                          </th>
+                          <th aioTh scope="col">
+                            {{ 'در انتظار/نامشخص' | aioTranslate }}
+                          </th>
+                          <th aioTh scope="col">
+                            {{ 'بدون شناسه (قدیمی)' | aioTranslate }}
                           </th>
                           <th aioTh scope="col">
                             {{ 'بازگشت تا ۴۸ ساعت' | aioTranslate }}
@@ -920,11 +932,47 @@ const SMS_KIND_LABELS: Record<string, string> = {
                       </thead>
                       <tbody aioTBody>
                         @for (row of smsRows(); track row.kind) {
+                          @let tracked = row.sent - row.untracked;
                           <tr aioTr>
                             <th aioTh scope="row">
                               {{ smsKindLabel(row.kind) | aioTranslate }}
                             </th>
                             <td aioTd>{{ fa(row.sent) }}</td>
+                            <td aioTd>
+                              @if (tracked > 0) {
+                                <bdi>{{
+                                  retentionRate(row.delivered, tracked)
+                                }}</bdi>
+                                <bdi class="text-muted-foreground"
+                                  >({{ fa(row.delivered) }}/{{
+                                    fa(tracked)
+                                  }})</bdi
+                                >
+                              } @else {
+                                —
+                              }
+                            </td>
+                            <td aioTd>
+                              @if (tracked > 0) {
+                                {{ fa(row.failed) }}
+                              } @else {
+                                —
+                              }
+                            </td>
+                            <td aioTd>
+                              @if (tracked > 0) {
+                                {{ fa(row.pending) }}
+                              } @else {
+                                —
+                              }
+                            </td>
+                            <td aioTd>
+                              @if (row.untracked > 0) {
+                                {{ fa(row.untracked) }}
+                              } @else {
+                                —
+                              }
+                            </td>
                             <td aioTd>
                               @if (row.mature) {
                                 <bdi>{{

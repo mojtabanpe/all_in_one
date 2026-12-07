@@ -41,9 +41,22 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
       ids.push(user.id);
       return user.id;
     };
-    const notice = (userId: string, kind: string, hoursAgo: number) =>
+    const notice = (
+      userId: string,
+      kind: string,
+      hoursAgo: number,
+      extra: {
+        providerMessageId?: string | null;
+        deliveryStatus?: string | null;
+      } = {},
+    ) =>
       prisma.smsNotice.create({
-        data: { userId, kind, createdAt: at(hoursAgo) },
+        data: {
+          userId,
+          kind,
+          createdAt: at(hoursAgo),
+          ...extra,
+        },
       });
     const review = (userId: string, hoursAgo: number) =>
       prisma.englishReviewDay.create({
@@ -56,12 +69,15 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
         },
       });
 
-    it('counts accepted sends, judged returns and excludes test accounts', async () => {
-      // Returned 10 hours after its SMS (sent 72 hours ago).
+    it('counts accepted sends, delivery statuses, judged returns and excludes test accounts', async () => {
+      // Returned 10 hours after its SMS (sent 72 hours ago), confirmed delivered.
       const back = await account();
-      await notice(back, 'ACCOUNT_READY', 72);
+      await notice(back, 'ACCOUNT_READY', 72, {
+        providerMessageId: '1001',
+        deliveryStatus: 'DELIVERED',
+      });
       await review(back, 62);
-      // Reviewed 10 hours after the SMS, but the day's last review fell after the 48-hour window: a return.
+      // Reviewed 10 hours after the SMS, but the day's last review fell after the 48-hour window: a return (legacy untracked).
       const spanned = await account();
       await notice(spanned, 'ACCOUNT_READY', 70);
       await prisma.englishReviewDay.create({
@@ -73,17 +89,26 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
           lastReviewAt: at(20),
         },
       });
-      // Acted only before the SMS: not a return.
+      // Acted only before the SMS: not a return; delivery failed.
       const before = await account();
-      await notice(before, 'ACCOUNT_READY', 60);
+      await notice(before, 'ACCOUNT_READY', 60, {
+        providerMessageId: '1002',
+        deliveryStatus: 'FAILED',
+      });
       await review(before, 70);
-      // Acted 50 hours after: outside the 48-hour window.
+      // Acted 50 hours after: outside the 48-hour window; delivery unknown.
       const late = await account();
-      await notice(late, 'FIRST_STEP', 60);
+      await notice(late, 'FIRST_STEP', 60, {
+        providerMessageId: '1003',
+        deliveryStatus: 'UNKNOWN',
+      });
       await review(late, 10);
-      // Too recent to judge.
+      // Too recent to judge; delivery pending.
       const fresh = await account();
-      await notice(fresh, 'FIRST_STEP', 5);
+      await notice(fresh, 'FIRST_STEP', 5, {
+        providerMessageId: '1004',
+        deliveryStatus: 'PENDING',
+      });
       // Out of the 30-day window.
       const old = await account();
       await notice(old, 'TRIAL_ENDING', 24 * 31);
@@ -98,6 +123,10 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
         {
           kind: 'ACCOUNT_READY',
           sent: 3,
+          delivered: 1,
+          failed: 1,
+          pending: 0,
+          untracked: 1,
           mature: 3,
           returned: 2,
           lastSentAt: at(60).toISOString(),
@@ -105,6 +134,10 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
         {
           kind: 'FIRST_STEP',
           sent: 2,
+          delivered: 0,
+          failed: 0,
+          pending: 2,
+          untracked: 0,
           mature: 1,
           returned: 0,
           lastSentAt: at(5).toISOString(),
@@ -112,6 +145,10 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
       ]);
       expect(report.totals).toEqual({
         sent: 5,
+        delivered: 1,
+        failed: 1,
+        pending: 2,
+        untracked: 1,
         mature: 4,
         returned: 2,
         lastSentAt: at(5).toISOString(),

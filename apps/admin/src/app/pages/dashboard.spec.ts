@@ -178,4 +178,81 @@ describe('Dashboard churn by channel', () => {
       'استفاده به تفکیک نسخهٔ برنامه',
     );
   });
+
+  it('shows SMS delivery counts alongside accepted, legacy untracked and 48h return counts', async () => {
+    TestBed.configureTestingModule({
+      imports: [Dashboard],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(Dashboard);
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve));
+    http
+      .expectOne((request) => request.url.endsWith('/growth/sms-notices'))
+      .flush({
+        days: 30,
+        returnHours: 48,
+        reachableNow: 12,
+        rows: [
+          {
+            kind: 'ACCOUNT_READY',
+            sent: 10,
+            delivered: 6,
+            failed: 1,
+            pending: 1,
+            untracked: 2,
+            mature: 8,
+            returned: 2,
+            lastSentAt: '2026-12-07T08:00:00.000Z',
+          },
+          {
+            kind: 'TRIAL_ENDING',
+            sent: 4,
+            delivered: 0,
+            failed: 0,
+            pending: 0,
+            untracked: 4,
+            mature: 4,
+            returned: 0,
+            lastSentAt: '2026-12-01T08:00:00.000Z',
+          },
+        ],
+        totals: {
+          sent: 14,
+          delivered: 6,
+          failed: 1,
+          pending: 1,
+          untracked: 6,
+          mature: 12,
+          returned: 2,
+          lastSentAt: '2026-12-07T08:00:00.000Z',
+        },
+      });
+    for (let round = 0; round < 3; round++) {
+      for (const request of http.match(() => true))
+        request.flush(null, { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+    await fixture.whenStable();
+
+    const table = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll('table'),
+    ].find((element) => element.textContent?.includes('تحویل‌شده'));
+    expect(table).toBeDefined();
+    if (!table) throw new Error('SMS delivery table is missing');
+    const bodyRows = [...table.querySelectorAll('tbody tr')];
+    expect(bodyRows).toHaveLength(3);
+    expect(table.textContent).toContain('پذیرفته‌شده');
+    expect(table.textContent).toContain('ناموفق');
+    expect(table.textContent).toContain('در انتظار/نامشخص');
+    expect(table.textContent).toContain('بدون شناسه (قدیمی)');
+    // ACCOUNT_READY: 6 delivered out of 8 tracked = 75%
+    expect(bodyRows[0].textContent).toContain('۷۵');
+    // TRIAL_ENDING: all 4 are legacy untracked -> delivered cell shows em-dash, untracked shows ۴
+    expect(bodyRows[1].textContent).toContain('—');
+    expect(bodyRows[1].textContent).toContain('۴');
+    http.verify();
+  });
 });

@@ -208,4 +208,94 @@ describe('informational account SMS', () => {
     await off.sweep.tick(now);
     expect(off.db.user.findMany).not.toHaveBeenCalled();
   });
+
+  it('stores Faraz send id on send and polls pending deliveries until final or expired', async () => {
+    const deliveredAt = new Date('2026-11-17T07:32:00Z');
+    const updated: unknown[] = [];
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const update = vi.fn(async (args: unknown) => {
+      updated.push(args);
+      return {};
+    });
+    const findMany = vi.fn().mockResolvedValue([
+      { userId: 'u1', kind: 'ACCOUNT_READY', providerMessageId: '38083615' },
+      { userId: 'u2', kind: 'FIRST_STEP', providerMessageId: '38083616' },
+      { userId: 'u3', kind: 'DAILY_SUMMARY', providerMessageId: '38083617' },
+    ]);
+    const checkDelivery = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 'DELIVERED', deliveredAt })
+      .mockResolvedValueOnce({ status: 'FAILED', deliveredAt: null })
+      .mockResolvedValueOnce(null);
+    const send = vi.fn().mockResolvedValue('38090001');
+    const db = {
+      user: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'u9',
+            phone: '+989121234567',
+            createdAt: daysAgo(1),
+            smsNotices: [],
+          },
+        ]),
+      },
+      smsNotice: {
+        createMany: vi.fn().mockResolvedValue({ count: 1 }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        findMany,
+        update,
+        updateMany,
+      },
+      plannerTask: { findFirst: vi.fn().mockResolvedValue(null) },
+      englishCard: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        count: vi.fn().mockResolvedValue(0),
+      },
+      mealLog: { findFirst: vi.fn().mockResolvedValue(null) },
+      workoutLog: { findFirst: vi.fn().mockResolvedValue(null) },
+    };
+    const sweep = new SmsNotices(
+      db as unknown as PrismaService,
+      { enabled: true, send, checkDelivery } as unknown as SmsService,
+      { access: vi.fn() } as unknown as BillingService,
+      { filter: vi.fn().mockResolvedValue([]) } as unknown as TasksService,
+    );
+
+    await sweep.tick(now);
+
+    // Expired pending rows (>72h) are closed as UNKNOWN.
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          deliveryStatus: 'PENDING',
+          providerMessageId: { not: null },
+        }),
+        data: { deliveryStatus: 'UNKNOWN', deliveryCheckedAt: now },
+      }),
+    );
+    // Delivered, failed, transient null, and newly sent providerMessageId are recorded.
+    expect(updated).toEqual([
+      {
+        where: { userId_kind: { userId: 'u1', kind: 'ACCOUNT_READY' } },
+        data: {
+          deliveryStatus: 'DELIVERED',
+          deliveryCheckedAt: now,
+          deliveredAt,
+        },
+      },
+      {
+        where: { userId_kind: { userId: 'u2', kind: 'FIRST_STEP' } },
+        data: { deliveryStatus: 'FAILED', deliveryCheckedAt: now },
+      },
+      {
+        where: { userId_kind: { userId: 'u3', kind: 'DAILY_SUMMARY' } },
+        data: { deliveryCheckedAt: now },
+      },
+      {
+        where: { userId_kind: { userId: 'u9', kind: 'ACCOUNT_READY' } },
+        data: { providerMessageId: '38090001', deliveryStatus: 'PENDING' },
+      },
+    ]);
+    expect(db.smsNotice.deleteMany).not.toHaveBeenCalled();
+  });
 });
