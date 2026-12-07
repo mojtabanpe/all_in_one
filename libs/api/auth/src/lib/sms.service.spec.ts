@@ -8,6 +8,7 @@ import {
   latinDigits,
   smsDate,
   smsRecipient,
+  smsTemplateReady,
 } from './sms.service';
 
 const KEY = 'test-only-faraz-key';
@@ -145,6 +146,33 @@ describe('SmsService (Faraz)', () => {
     expect(smsDate(new Date('2026-11-07T12:00:00Z'))).toBe('1405/08/16');
     // 22:00 UTC is already the next day in Tehran.
     expect(smsDate(new Date('2026-12-06T22:00:00Z'))).toBe('1405/09/16');
+  });
+
+  it('marks all four approved informational patterns ready and sends their exact Faraz codes', async () => {
+    const cases = [
+      ['ACCOUNT_READY', 'EkV3od7vUW', {}],
+      ['FIRST_STEP', 'F2bVOXrsTw', {}],
+      ['DAILY_SUMMARY', 'eICfcvBClP', { count: '5' }],
+      ['TRIAL_ENDING', 'am2ahldXzr', { days: '1' }],
+    ] as const;
+    for (const [template, code, attributes] of cases) {
+      expect(smsTemplateReady(template)).toBe(true);
+      const fetchMock = reply(200, {
+        status: 'success',
+        data: 1,
+        messages: null,
+      });
+      await service().send(template, '+989121234567', attributes as never);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(FARAZ_API);
+      expect(JSON.parse(init.body)).toEqual({
+        code,
+        attributes,
+        recipient: '09121234567',
+        line_number: '3000505',
+        number_format: 'english',
+      });
+    }
   });
 });
 
