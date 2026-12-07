@@ -379,7 +379,7 @@ origin master` and read the index and the roadmap; after work, update its status
 
 87. **Admin AI configuration and presets (2026-11-07):** Move the existing AI settings experience to the admin panel only. Keep chat, TTS and STT settings, connection tests, remembered models and saved presets that administrators can apply again. Seed the managed configuration and presets once from the explicitly designated owner account; encrypted keys stay on the server and regular customers have no provider settings. This narrow import supersedes the legacy reuse prohibition in directive 86 for that account only.
 
-88. **Faraz SMS templates (2026-11-07):** Use Faraz SMS with sender line `20002178584475` (line superseded by 117). Approved pattern IDs in directive 83 order: `AUTH_CODE=55qc3IG5ba`, `PASSWORD_RESET=N7zuaY8kHN`, `PASSWORD_CHANGED=t7D480PuMg`, `SUBSCRIPTION_ACTIVATED=K1pz92FHPc`, `SUBSCRIPTION_EXPIRING=5O4Ya9gB3f`. These are template IDs, not an API key. Keep the API key in server secrets.
+88. **Faraz SMS templates (2026-11-07):** Use Faraz SMS with sender line `20002178584475` (line superseded by 117). Approved pattern IDs in directive 83 order: `AUTH_CODE=55qc3IG5ba`, `PASSWORD_RESET=N7zuaY8kHN`, `PASSWORD_CHANGED=t7D480PuMg` (removed by 211), `SUBSCRIPTION_ACTIVATED=K1pz92FHPc`, `SUBSCRIPTION_EXPIRING=5O4Ya9gB3f`. These are template IDs, not an API key. Keep the API key in server secrets.
 
 ## Recall data (2026-10-31)
 
@@ -1171,3 +1171,10 @@ contain`). Works on the web, the PWA and the current Android shell without a new
      `3000505`; a dedicated line is preferred because service lines refuse repeated or code-like texts. Digits are
      made Latin, recipients take the local `09…` form, empty texts are never sent, and the key, number and text are
      never logged. Existing pattern flows (`send` / `notify`: OTP, password, subscription) stay as they are.
+
+211. **Remove the password-changed SMS notification flow (2026-12-07).**
+     The owner approved (Poshtetgarm channel, task PG-034) deleting the Faraz `PASSWORD_CHANGED` pattern
+     (`t7D480PuMg`) and removing the password-changed SMS notification flow from the app so the 4th Faraz pattern
+     slot is free for the four rewritten informational notices (`ACCOUNT_READY`, `FIRST_STEP`, `DAILY_SUMMARY`,
+     `TRIAL_ENDING`) without «لغو۱۱». Password change and password reset themselves (and email security notices)
+     stay intact; only the post-change SMS notice is removed.

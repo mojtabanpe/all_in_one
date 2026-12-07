@@ -27,7 +27,6 @@ export const SMS_TEMPLATES = {
   /** Sign in / sign up with an SMS code (directive 119). */
   LOGIN_CODE: { code: '8WrT7o0zjD', params: ['code', 'minutes'] },
   PASSWORD_RESET: { code: 'N7zuaY8kHN', params: ['code', 'minutes'] },
-  PASSWORD_CHANGED: { code: 't7D480PuMg', params: [] },
   SUBSCRIPTION_ACTIVATED: {
     code: 'K1pz92FHPc',
     params: ['plan', 'expiry_date'],
