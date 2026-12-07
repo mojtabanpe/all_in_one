@@ -4,7 +4,7 @@ import type { TasksService } from '@all-in-one/applets/planner/api';
 import type { BillingService } from '../billing/billing.service';
 import { SmsNotices } from './sms-notices';
 
-// FIRST_STEP has no Faraz pattern ID yet; the tests switch it on and off.
+// Toggle FIRST_STEP readiness to verify the guard still skips unready templates.
 const templates = vi.hoisted(() => ({ firstStep: false }));
 vi.mock('@all-in-one/api/auth', async (original) => ({
   ...(await original<object>()),
@@ -127,6 +127,20 @@ describe('informational account SMS', () => {
     await active.sweep.tick(now);
     expect(active.send).not.toHaveBeenCalled();
     templates.firstStep = false;
+  });
+
+  it('has all four informational Faraz pattern IDs ready in the real registry', async () => {
+    const actual = await vi.importActual<typeof import('@all-in-one/api/auth')>(
+      '@all-in-one/api/auth',
+    );
+    for (const template of [
+      'ACCOUNT_READY',
+      'FIRST_STEP',
+      'DAILY_SUMMARY',
+      'TRIAL_ENDING',
+    ] as const) {
+      expect(actual.smsTemplateReady(template)).toBe(true);
+    }
   });
 
   it('sends the day-three summary only with something really planned', async () => {

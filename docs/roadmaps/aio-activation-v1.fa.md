@@ -172,6 +172,16 @@ Poshtetgarm
 poshtetgarm.ir/app/billing
 ```
 
+### بازنویسی و جایگزینی ۴ الگو — 2026-12-07 (PG-034 / PG-035)
+
+الگوهای قدیمی بالا در 2026-12-04 حذف شدند و پس از حذف الگوی `PASSWORD_CHANGED` در 2026-12-07 (PG-034)، چهار الگوی
+بازنویسی‌شده در فراز ثبت و همان روز تأیید (`active`) و در `SMS_TEMPLATES` متصل شدند (PG-035):
+
+- `ACCOUNT_READY` = `EkV3od7vUW` (بدون متغیر)
+- `FIRST_STEP` = `F2bVOXrsTw` (بدون متغیر)
+- `DAILY_SUMMARY` = `eICfcvBClP` (متغیر `%count%`)
+- `TRIAL_ENDING` = `am2ahldXzr` (متغیر `%days%`)
+
 ### بررسی ارسال پروداکشن — 2026-11-17 (۱۱:۰۶ تهران، فقط خواندنی)
 
 با اجازهٔ مالک، از راه `ssh flashcard` و با تراکنش فقط‌خواندنی از دیتابیس، لاگ کانتینر `all-in-one-api-b-1` (`96a6425`) و `GET /ws/v1/patterns` فراز (چیزی ارسال نشد).
