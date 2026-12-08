@@ -15,6 +15,17 @@ sh scripts/build-android.sh
 
 خروجی: `build/app/outputs/flutter-apk/app-release.apk`. بیلد محلی بدون `ANDROID_KEYSTORE_PATH` با کلید debug امضا می‌شود و فقط برای آزمون است. در GitHub هر سه flavor (`direct`، `bazaar`، `myket`) از ۱.۰.۶ با کلید انتشار ثابت (secrets `ANDROID_KEYSTORE_*`) امضا می‌شوند تا هر نسخه روی قبلی نصب شود.
 
+## اتریبیوشن نصب (Metrix / Tapsell CPI)
+
+پوستهٔ اندروید به **Metrix SDK نسخهٔ `2.10.0`** (`ir.metrix.attribution:metrix:2.10.0` و `ir.metrix.analytics:metrix:2.10.0`) متصل است و در هر flavor نام استور را از طریق `metrix_storeName` ثبت می‌کند (`Direct`، `Bazaar`، `Myket`).
+
+برای فعال‌شدن Metrix در بیلدهای GitHub (پیش‌نیاز کمپین نصبی تپسل)، مالک باید این دو مقدار را از پنل `metrix.ir` (تنظیمات اپلیکیشن اندروید `ir.poshtetgarm.poshtetgarm_hybrid`) بردارد و در **Settings → Secrets and variables → Actions** مخزن (به‌صورت Repository secret یا variable) ثبت کند:
+
+- `METRIX_APP_ID`: شناسهٔ اپلیکیشن در پنل متریکس (تزریق در `ir.metrix.APPLICATION_ID`)
+- `METRIX_API_KEY`: کلید API اپلیکیشن در پنل متریکس (تزریق در `ir.metrix.API_KEY`؛ در نسخهٔ `2.10.0` متریکس هر دو مقدار برای مقداردهی اولیه الزامی‌اند)
+
+در بیلدهای محلی یا پیش از ثبت این دو مقدار، هیچ کلیدی در مخزن نیست و اگر هرکدام خالی باشد، `ContentProvider` مقداردهی اولیهٔ متریکس (`ir.metrix.internal.init.Initializer`) به‌صورت خودکار غیرفعال و `metrix_developer_mode=true` می‌شود تا بیلد و اجرا بدون خطا یا کرش انجام شود. برای ساخت محلی با متریکس می‌توان هر دو را به‌صورت متغیر محیطی یا Gradle property (`-PMETRIX_APP_ID=... -PMETRIX_API_KEY=...`) داد.
+
 ## اعلان
 
 Firebase: `poshtetgarm`، Android package: `ir.poshtetgarm.poshtetgarm_hybrid`.

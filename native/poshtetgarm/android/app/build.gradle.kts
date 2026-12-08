@@ -15,6 +15,19 @@ fun storeKey(name: String): String =
         require(it.matches(Regex("[A-Za-z0-9+/=]*"))) { "$name must be a base64 public key" }
     }
 
+/**
+ * Metrix SDK credential from a gradle property or CI env. Empty is valid and disables Metrix cleanly so local
+ * builds and CI runs without keys never fail or crash at startup.
+ */
+fun metrixCredential(name: String): String =
+    ((findProperty(name) as String?) ?: System.getenv(name) ?: "").trim().also {
+        require(it.matches(Regex("[A-Za-z0-9._:+/=-]*"))) { "$name contains unsupported characters" }
+    }
+
+val metrixAppId = metrixCredential("METRIX_APP_ID")
+val metrixApiKey = metrixCredential("METRIX_API_KEY")
+val metrixEnabled = metrixAppId.isNotEmpty() && metrixApiKey.isNotEmpty()
+
 android {
     namespace = "ir.poshtetgarm.poshtetgarm_hybrid"
     compileSdk = flutter.compileSdkVersion
@@ -39,6 +52,13 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Metrix SDK (ir.metrix:core 2.10.0) requires both APPLICATION_ID and API_KEY; when either is empty,
+        // disable its ContentProvider initializer and enable developer mode so the app starts cleanly.
+        manifestPlaceholders["metrixAppId"] = metrixAppId
+        manifestPlaceholders["metrixApiKey"] = metrixApiKey
+        manifestPlaceholders["metrixEnabled"] = metrixEnabled.toString()
+        manifestPlaceholders["metrixDeveloperMode"] = (!metrixEnabled).toString()
+        buildConfigField("boolean", "METRIX_ENABLED", metrixEnabled.toString())
     }
 
     buildFeatures {
@@ -68,16 +88,22 @@ android {
         create("direct") {
             dimension = "store"
             buildConfigField("String", "STORE_PUBLIC_KEY", "\"\"")
+            buildConfigField("String", "METRIX_STORE_NAME", "\"Direct\"")
+            manifestPlaceholders["metrixStoreName"] = "Direct"
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         create("bazaar") {
             dimension = "store"
             buildConfigField("String", "STORE_PUBLIC_KEY", "\"${storeKey("BAZAAR_RSA_PUBLIC_KEY")}\"")
+            buildConfigField("String", "METRIX_STORE_NAME", "\"Bazaar\"")
+            manifestPlaceholders["metrixStoreName"] = "Bazaar"
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         create("myket") {
             dimension = "store"
             buildConfigField("String", "STORE_PUBLIC_KEY", "\"${storeKey("MYKET_RSA_PUBLIC_KEY")}\"")
+            buildConfigField("String", "METRIX_STORE_NAME", "\"Myket\"")
+            manifestPlaceholders["metrixStoreName"] = "Myket"
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             manifestPlaceholders["marketApplicationId"] = "ir.mservices.market"
             manifestPlaceholders["marketBindAddress"] = "ir.mservices.market.InAppBillingService.BIND"
@@ -110,4 +136,7 @@ dependencies {
     "bazaarImplementation"("com.github.cafebazaar.Poolakey:poolakey:2.3.0")
     "myketImplementation"("ir.myket:billing:2.2")
     "myketImplementation"("ir.myket:referrersdk:1.0.3")
+    // Metrix attribution & analytics SDK (Tapsell CPI & store install attribution across all flavors).
+    implementation("ir.metrix.attribution:metrix:2.10.0")
+    implementation("ir.metrix.analytics:metrix:2.10.0")
 }

@@ -10,6 +10,9 @@ on:
   push:
     branches: [master]
     paths: ['native/poshtetgarm/**', '.github/workflows/android.yml']
+  pull_request:
+    branches: [master]
+    paths: ['native/poshtetgarm/**', '.github/workflows/android.yml']
 
 permissions:
   contents: write
@@ -66,6 +69,9 @@ jobs:
           # Public in-app billing keys from the store panels: a repository variable or secret, whichever holds it.
           BAZAAR_RSA_PUBLIC_KEY: ${{ vars.BAZAAR_RSA_PUBLIC_KEY || secrets.BAZAAR_RSA_PUBLIC_KEY }}
           MYKET_RSA_PUBLIC_KEY: ${{ vars.MYKET_RSA_PUBLIC_KEY || secrets.MYKET_RSA_PUBLIC_KEY }}
+          # Metrix attribution SDK (Tapsell CPI): repository variable or secret; empty disables Metrix safely.
+          METRIX_APP_ID: ${{ vars.METRIX_APP_ID || secrets.METRIX_APP_ID }}
+          METRIX_API_KEY: ${{ vars.METRIX_API_KEY || secrets.METRIX_API_KEY }}
         run: sh scripts/build-android.sh ${{ matrix.flavor == 'direct' && '--split-per-abi' || '' }}
       - uses: actions/upload-artifact@v4
         with:
