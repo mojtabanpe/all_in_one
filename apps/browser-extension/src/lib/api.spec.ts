@@ -50,4 +50,32 @@ describe('PoshtetgarmApiClient', () => {
     ).toBe('Bearer tok-123');
     expect(ApiError).toBeDefined();
   });
+
+  it('sends PATCH with wontDo:true when marking a task as wont-do', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const client = new PoshtetgarmApiClient(
+      'https://poshtetgarm.ir',
+      async (input, init) => {
+        calls.push({ url: String(input), init });
+        return new Response(
+          JSON.stringify({
+            id: 't1',
+            title: 'کار آزمایشی',
+            date: '2026-12-08',
+            time: null,
+            priority: 'NONE',
+            done: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    );
+
+    await client.setTaskWontDo('tok-123', 't1', true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('https://poshtetgarm.ir/api/planner/tasks/t1');
+    expect(calls[0].init?.method).toBe('PATCH');
+    expect(calls[0].init?.credentials).toBe('omit');
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ wontDo: true });
+  });
 });

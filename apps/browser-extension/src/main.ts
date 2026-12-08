@@ -25,6 +25,13 @@ import {
   startPomodoro,
 } from './lib/pomodoro';
 import { generateConnectState } from './lib/connect';
+import { parseExampleLines } from './lib/flashcard';
+import {
+  formatHabitProgress,
+  HABIT_MAX_VALUE,
+  isCountableHabit,
+  nextHabitValue,
+} from './lib/habits';
 import {
   onStorageChange,
   readStorage,
@@ -43,7 +50,9 @@ interface AppState {
   calMonth: number;
   pomodoro: PomodoroState;
   pomoNote: string | null;
+  activeCardId: string | null;
   cardRevealed: boolean;
+  cardExamplesOpen: boolean;
   reviewBusy: boolean;
   assistantMessages: AssistantMessage[];
   assistantBusy: boolean;
@@ -106,7 +115,9 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
     calMonth: nowParts.jalali.jm,
     pomodoro: normalizePomodoroState(savedPomodoro),
     pomoNote: null,
+    activeCardId: null,
     cardRevealed: false,
+    cardExamplesOpen: false,
     reviewBusy: false,
     assistantMessages: [],
     assistantBusy: false,
@@ -198,6 +209,9 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
   async function disconnect(message: string | null = null): Promise<void> {
     state.token = null;
     state.summary = null;
+    state.activeCardId = null;
+    state.cardRevealed = false;
+    state.cardExamplesOpen = false;
     state.assistantMessages = [];
     state.statusMessage = message;
     await removeStorage(['token', 'cachedSummary']);
@@ -475,27 +489,55 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
         check.type = 'button';
         check.dataset['priority'] = task.priority;
         check.setAttribute('aria-label', `تکمیل کار ${task.title}`);
+
+        const label = el('span', 'row-text', task.title);
+
+        const wontDoBtn = el('button', 'wontdo-btn', 'انجام نمی‌دهم');
+        wontDoBtn.type = 'button';
+        wontDoBtn.title = 'انجام نمی‌دهم';
+        wontDoBtn.setAttribute('aria-label', `انجام نمی‌دهم: ${task.title}`);
+
         check.addEventListener('click', async () => {
           if (!state.token) return;
           check.disabled = true;
+          wontDoBtn.disabled = true;
           check.classList.add('is-done');
           check.textContent = '✓';
+          label.classList.add('is-done');
           try {
             await api.setTaskDone(state.token, task.id, true);
             await refreshSummary(true);
           } catch {
             check.disabled = false;
+            wontDoBtn.disabled = false;
             check.classList.remove('is-done');
             check.textContent = '';
+            label.classList.remove('is-done');
           }
         });
-        const label = el('span', 'row-text', task.title);
+
+        wontDoBtn.addEventListener('click', async () => {
+          if (!state.token) return;
+          check.disabled = true;
+          wontDoBtn.disabled = true;
+          label.classList.add('is-done');
+          try {
+            await api.setTaskWontDo(state.token, task.id, true);
+            await refreshSummary(true);
+          } catch {
+            check.disabled = false;
+            wontDoBtn.disabled = false;
+            label.classList.remove('is-done');
+          }
+        });
+
         li.append(check, label);
         if (isOverdue) {
           li.append(el('span', 'pill pill-danger', 'معوق'));
         } else if (task.time) {
           li.append(el('span', 'pill', toPersianDigits(task.time)));
         }
+        li.append(wontDoBtn);
         ul.append(li);
       }
       card.append(ul);
@@ -539,6 +581,83 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
 
     const ul = el('ul', 'list');
     for (const habit of habits) {
+      const tehranDate = state.summary?.tehranDate ?? getTehranNow().isoDate;
+
+      if (isCountableHabit(habit)) {
+        const li = el('li', 'row-item habit-row');
+        const info = el('div', 'habit-info');
+        const text = el(
+          'span',
+          `row-text${habit.completedToday ? ' is-done' : ''}`,
+          habit.name,
+        );
+        const meta = el('div', 'habit-meta');
+        const progress = el(
+          'span',
+          `habit-progress${habit.completedToday ? ' is-done' : ''}`,
+          formatHabitProgress(habit),
+        );
+        meta.append(progress);
+        if (habit.streak > 0) {
+          meta.append(
+            el('span', 'pill', `${toPersianDigits(habit.streak)} روز`),
+          );
+        }
+        info.append(text, meta);
+
+        const counter = el('div', 'habit-counter');
+        const decBtn = el('button', 'counter-btn', '−');
+        decBtn.type = 'button';
+        decBtn.dataset['action'] = 'decrement';
+        decBtn.title = 'کاهش';
+        decBtn.setAttribute('aria-label', `کاهش ${habit.name}`);
+        decBtn.disabled = habit.todayValue <= 0;
+
+        const valEl = el(
+          'span',
+          'counter-val',
+          toPersianDigits(habit.todayValue),
+        );
+
+        const incBtn = el(
+          'button',
+          `counter-btn counter-btn-inc${habit.completedToday ? ' is-done' : ''}`,
+          '+',
+        );
+        incBtn.type = 'button';
+        incBtn.dataset['action'] = 'increment';
+        incBtn.title = 'افزایش';
+        incBtn.setAttribute('aria-label', `افزایش ${habit.name}`);
+        incBtn.disabled = habit.todayValue >= HABIT_MAX_VALUE;
+
+        const updateCount = async (delta: -1 | 1) => {
+          if (!state.token) return;
+          const nextVal = nextHabitValue(habit, delta);
+          if (nextVal === habit.todayValue) return;
+          decBtn.disabled = true;
+          incBtn.disabled = true;
+          try {
+            await api.checkinHabit(state.token, habit.id, tehranDate, nextVal);
+            await refreshSummary(true);
+          } catch {
+            decBtn.disabled = habit.todayValue <= 0;
+            incBtn.disabled = habit.todayValue >= HABIT_MAX_VALUE;
+          }
+        };
+
+        decBtn.addEventListener('click', () => {
+          void updateCount(-1);
+        });
+        incBtn.addEventListener('click', () => {
+          void updateCount(1);
+        });
+
+        counter.append(incBtn, valEl, decBtn);
+        li.append(info, counter);
+        ul.append(li);
+        continue;
+      }
+
       const li = el('li', 'row-item');
       const check = el(
         'button',
@@ -550,8 +669,7 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
       check.addEventListener('click', async () => {
         if (!state.token) return;
         check.disabled = true;
-        const tehranDate = state.summary?.tehranDate ?? getTehranNow().isoDate;
-        const nextVal = habit.completedToday ? 0 : habit.goal;
+        const nextVal = nextHabitValue(habit);
         try {
           await api.checkinHabit(state.token, habit.id, tehranDate, nextVal);
           await refreshSummary(true);
@@ -681,6 +799,9 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
 
     const current = eng?.nextCards[0];
     if (!current) {
+      state.activeCardId = null;
+      state.cardRevealed = false;
+      state.cardExamplesOpen = false;
       card.append(
         el(
           'p',
@@ -693,17 +814,76 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
       return card;
     }
 
+    if (state.activeCardId !== current.id) {
+      state.activeCardId = current.id;
+      state.cardRevealed = false;
+      state.cardExamplesOpen = false;
+    }
+
+    const examples = parseExampleLines(current.examples);
+
     const box = el('div', 'flashcard-box');
-    box.append(
-      el('div', 'flashcard-deck', current.deckName),
-      el('div', 'flashcard-front', current.front),
-    );
-    box.lastElementChild?.setAttribute('dir', 'ltr');
-    box.lastElementChild?.setAttribute('lang', 'en');
+    const frontEl = el('div', 'flashcard-front', current.front);
+    frontEl.setAttribute('dir', 'ltr');
+    frontEl.setAttribute('lang', 'en');
+    box.append(el('div', 'flashcard-deck', current.deckName), frontEl);
 
     if (state.cardRevealed) {
       const back = el('div', 'flashcard-back', current.back);
+      back.setAttribute('dir', 'auto');
       box.append(back);
+    }
+
+    if (examples.length > 0) {
+      const examplesToggle = el(
+        'button',
+        'btn btn-sm flashcard-examples-btn',
+        state.cardExamplesOpen ? 'مخفی کردن جمله‌های کمکی' : 'جمله‌های کمکی',
+      );
+      examplesToggle.type = 'button';
+      examplesToggle.setAttribute(
+        'aria-expanded',
+        String(state.cardExamplesOpen),
+      );
+      examplesToggle.addEventListener('click', () => {
+        state.cardExamplesOpen = !state.cardExamplesOpen;
+        render();
+      });
+
+      const actionsRow = el('div', 'flashcard-actions');
+      if (!state.cardRevealed) {
+        const revealBtn = el('button', 'btn btn-primary btn-sm', 'نمایش پاسخ');
+        revealBtn.type = 'button';
+        revealBtn.addEventListener('click', () => {
+          state.cardRevealed = true;
+          render();
+        });
+        actionsRow.append(revealBtn, examplesToggle);
+      } else {
+        actionsRow.append(examplesToggle);
+      }
+      box.append(actionsRow);
+
+      if (state.cardExamplesOpen) {
+        const examplesList = el('ul', 'flashcard-examples');
+        examplesList.setAttribute('dir', 'ltr');
+        examplesList.setAttribute('lang', 'en');
+        for (const line of examples) {
+          examplesList.append(el('li', undefined, line));
+        }
+        box.append(examplesList);
+      }
+    } else if (!state.cardRevealed) {
+      const revealBtn = el('button', 'btn btn-primary btn-sm', 'نمایش پاسخ');
+      revealBtn.type = 'button';
+      revealBtn.addEventListener('click', () => {
+        state.cardRevealed = true;
+        render();
+      });
+      box.append(revealBtn);
+    }
+
+    if (state.cardRevealed) {
       const ratings = el('div', 'rating-row');
       const items: { id: CardRating; label: string }[] = [
         { id: 'again', label: 'دوباره' },
@@ -722,6 +902,7 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
           try {
             await api.reviewCard(state.token, current.id, r.id);
             state.cardRevealed = false;
+            state.cardExamplesOpen = false;
             await refreshSummary(true);
           } finally {
             state.reviewBusy = false;
@@ -731,14 +912,6 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
         ratings.append(b);
       }
       box.append(ratings);
-    } else {
-      const revealBtn = el('button', 'btn btn-primary btn-sm', 'نمایش پاسخ');
-      revealBtn.type = 'button';
-      revealBtn.addEventListener('click', () => {
-        state.cardRevealed = true;
-        render();
-      });
-      box.append(revealBtn);
     }
 
     card.append(box);
