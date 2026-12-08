@@ -10,8 +10,10 @@ import { IS_PUBLIC, ROLES } from './auth.decorators';
 import {
   AuthGuard,
   EXTENSION_TOKEN_AUDIENCE,
+  readCookie,
   SESSION_COOKIE,
 } from './auth.guard';
+import { AuthService } from './auth.service';
 
 const jwt = new JwtService({ secret: 'test-secret-test-secret-test-secret' });
 
@@ -167,5 +169,20 @@ describe('AuthGuard', () => {
     await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+
+  it('treats malformed percent-encoded session cookies as signed out instead of throwing URIError (regression F3)', async () => {
+    const authService = new AuthService(prisma, jwt, {} as never, {} as never);
+    for (const bad of ['%', '%2', '%ZZ']) {
+      const header = `${SESSION_COOKIE}=${bad}`;
+      expect(readCookie(header, SESSION_COOKIE)).toBeUndefined();
+      await expect(authService.verifySessionCookie(header)).resolves.toBeNull();
+      await expect(
+        guard.canActivate(context(header).ctx),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    }
+    expect(
+      readCookie(`foo=bar; ${SESSION_COOKIE}=abc%20123`, SESSION_COOKIE),
+    ).toBe('abc 123');
   });
 });
