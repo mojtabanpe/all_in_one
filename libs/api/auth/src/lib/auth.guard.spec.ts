@@ -7,17 +7,22 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { PrismaService } from '@all-in-one/api/db';
 import { IS_PUBLIC, ROLES } from './auth.decorators';
-import { AuthGuard, SESSION_COOKIE } from './auth.guard';
+import {
+  AuthGuard,
+  EXTENSION_TOKEN_AUDIENCE,
+  SESSION_COOKIE,
+} from './auth.guard';
 
 const jwt = new JwtService({ secret: 'test-secret-test-secret-test-secret' });
 
 function context(
   cookie: string | undefined,
   meta: Record<string, unknown> = {},
+  extraHeaders: Record<string, string> = {},
 ) {
-  const request: Record<string, unknown> = {
-    headers: cookie ? { cookie } : {},
-  };
+  const headers: Record<string, string> = { ...extraHeaders };
+  if (cookie) headers['cookie'] = cookie;
+  const request: Record<string, unknown> = { headers };
   const handler = () => undefined;
   for (const [key, value] of Object.entries(meta))
     Reflect.defineMetadata(key, value, handler);
@@ -89,5 +94,78 @@ describe('AuthGuard', () => {
     await expect(
       guard.canActivate(context(`${SESSION_COOKIE}=${token}`).ctx),
     ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('accepts a valid browser extension bearer token', async () => {
+    const token = await jwt.signAsync({
+      sub: 'u1',
+      role: 'CUSTOMER',
+      sv: 1,
+      aud: EXTENSION_TOKEN_AUDIENCE,
+    });
+    const { ctx, request } = context(
+      undefined,
+      {},
+      { authorization: `Bearer ${token}` },
+    );
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    expect(request['user']).toEqual({ id: 'u1', role: 'CUSTOMER' });
+  });
+
+  it('rejects a regular session JWT sent as Bearer token', async () => {
+    const token = await jwt.signAsync({ sub: 'u1', role: 'CUSTOMER', sv: 1 });
+    const { ctx } = context(
+      undefined,
+      {},
+      { authorization: `Bearer ${token}` },
+    );
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
+  it('does not fall back to the session cookie when Authorization header is invalid', async () => {
+    const cookieToken = await jwt.signAsync({
+      sub: 'u1',
+      role: 'CUSTOMER',
+      sv: 1,
+    });
+    const { ctx } = context(
+      `${SESSION_COOKIE}=${cookieToken}`,
+      {},
+      { authorization: 'Bearer invalid.token.here' },
+    );
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
+  it('rejects an extension JWT placed inside the session cookie', async () => {
+    const extToken = await jwt.signAsync({
+      sub: 'u1',
+      role: 'CUSTOMER',
+      sv: 1,
+      aud: EXTENSION_TOKEN_AUDIENCE,
+    });
+    await expect(
+      guard.canActivate(context(`${SESSION_COOKIE}=${extToken}`).ctx),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('revokes an extension bearer token when sessionVersion changes', async () => {
+    const token = await jwt.signAsync({
+      sub: 'u1',
+      role: 'CUSTOMER',
+      sv: 0,
+      aud: EXTENSION_TOKEN_AUDIENCE,
+    });
+    const { ctx } = context(
+      undefined,
+      {},
+      { authorization: `Bearer ${token}` },
+    );
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
 });

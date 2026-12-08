@@ -29,6 +29,7 @@ import {
 } from '@all-in-one/shared/schemas';
 import { PrismaService, type User as DbUser } from '@all-in-one/api/db';
 import { MailService } from './mail.service';
+import { EXTENSION_TOKEN_AUDIENCE } from './auth.guard';
 import { hashPassword, isLegacyHash, verifyPassword } from './password';
 import { ContactEvents } from './contact-events';
 
@@ -307,6 +308,19 @@ export class AuthService {
       role: user.role,
       sv: user.sessionVersion,
     });
+  }
+
+  /** Signs a bearer token scoped to the browser extension; invalidated by password changes (`sv`). */
+  signExtensionToken(user: DbUser): Promise<string> {
+    return this.jwt.signAsync(
+      {
+        sub: user.id,
+        role: user.role,
+        sv: user.sessionVersion,
+        aud: EXTENSION_TOKEN_AUDIENCE,
+      },
+      { expiresIn: '30d' },
+    );
   }
 
   /** Emails a fresh confirmation link; silent for unknown or confirmed accounts. */
