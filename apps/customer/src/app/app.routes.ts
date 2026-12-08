@@ -34,6 +34,15 @@ export const appRoutes: Route[] = [
     title: 'شروع',
   },
   {
+    path: 'extension-connect',
+    loadComponent: () =>
+      import('./extension-connect/extension-connect').then(
+        (m) => m.ExtensionConnect,
+      ),
+    canActivate: [authGuard()],
+    title: 'اتصال افزونهٔ مرورگر',
+  },
+  {
     path: '',
     loadComponent: () => import('./layout').then((m) => m.Layout),
     canActivate: [authGuard()],

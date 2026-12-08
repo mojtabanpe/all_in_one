@@ -103,20 +103,55 @@ export class PoshtetgarmApiClient {
     return `${this.origin}${path.startsWith('/') ? path : `/${path}`}`;
   }
 
+  /** First-party top-level handoff URL that works with `SameSite=Lax` session cookies. */
+  connectUrl(state: string): string {
+    return `${this.origin}/api/extension/connect?state=${encodeURIComponent(state)}`;
+  }
+
   /**
-   * Attempts to exchange an active browser cookie session on poshtetgarm.ir
-   * for a scoped extension Bearer token. Returns null when signed out.
+   * Exchanges a short-lived single-use connect code from `/api/extension/connect`
+   * for a scoped extension Bearer token. Never sends cookies.
    */
-  async exchangeSession(): Promise<{
+  async exchangeConnectCode(
+    code: string,
+    state: string,
+  ): Promise<{ user: ExtensionUser; token: string }> {
+    const response = await this.doFetch(
+      `${this.origin}/api/extension/exchange`,
+      {
+        method: 'POST',
+        credentials: 'omit',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept-Language': 'fa',
+        },
+        body: JSON.stringify({ code, state }),
+      },
+    );
+    if (!response.ok) {
+      throw new ApiError(response.status, 'خطا در تکمیل اتصال امن پشتت‌گرم');
+    }
+    return (await response.json()) as { user: ExtensionUser; token: string };
+  }
+
+  /**
+   * Refreshes an existing extension Bearer token via `/api/extension/session`.
+   * Returns null when the token is no longer valid.
+   */
+  async exchangeSession(existingToken?: string): Promise<{
     user: ExtensionUser;
     token: string;
   } | null> {
+    const headers: Record<string, string> = { 'Accept-Language': 'fa' };
+    if (existingToken) {
+      headers['Authorization'] = `Bearer ${existingToken}`;
+    }
     const response = await this.doFetch(
       `${this.origin}/api/extension/session`,
       {
         method: 'GET',
-        credentials: 'include',
-        headers: { 'Accept-Language': 'fa' },
+        credentials: existingToken ? 'omit' : 'include',
+        headers,
       },
     );
     if (response.status === 401 || response.status === 403) return null;

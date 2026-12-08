@@ -3,11 +3,17 @@ import type { PomodoroState } from './pomodoro';
 
 export type ThemePreference = 'light' | 'dark';
 
+export interface PendingConnectState {
+  state: string;
+  createdAt: number;
+}
+
 export interface ExtensionStorageShape {
   token?: string | null;
   theme?: ThemePreference;
   pomodoro?: PomodoroState;
   cachedSummary?: ExtensionNewTabSummary | null;
+  pendingConnect?: PendingConnectState | null;
 }
 
 interface BrowserStorageArea {
@@ -25,21 +31,53 @@ interface ChromeStorageArea {
   remove(keys: string | string[], callback?: () => void): void;
 }
 
+interface StorageChangeListener {
+  addListener(
+    callback: (
+      changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
+      areaName: string,
+    ) => void,
+  ): void;
+  removeListener?(
+    callback: (
+      changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
+      areaName: string,
+    ) => void,
+  ): void;
+}
+
 const FALLBACK_PREFIX = 'poshtetgarm_ext_';
 
 function getBrowserApi(): {
   browserStorage?: BrowserStorageArea;
   chromeStorage?: ChromeStorageArea;
+  onChanged?: StorageChangeListener;
 } {
   const g = globalThis as unknown as {
-    browser?: { storage?: { local?: BrowserStorageArea } };
-    chrome?: { storage?: { local?: ChromeStorageArea } };
+    browser?: {
+      storage?: {
+        local?: BrowserStorageArea;
+        onChanged?: StorageChangeListener;
+      };
+    };
+    chrome?: {
+      storage?: {
+        local?: ChromeStorageArea;
+        onChanged?: StorageChangeListener;
+      };
+    };
   };
   if (g.browser?.storage?.local) {
-    return { browserStorage: g.browser.storage.local };
+    return {
+      browserStorage: g.browser.storage.local,
+      onChanged: g.browser.storage.onChanged,
+    };
   }
   if (g.chrome?.storage?.local) {
-    return { chromeStorage: g.chrome.storage.local };
+    return {
+      chromeStorage: g.chrome.storage.local,
+      onChanged: g.chrome.storage.onChanged,
+    };
   }
   return {};
 }
@@ -111,4 +149,40 @@ export async function removeStorage(
       // ignore
     }
   }
+}
+
+export function onStorageChange<K extends keyof ExtensionStorageShape>(
+  key: K,
+  handler: (newValue: ExtensionStorageShape[K] | undefined) => void,
+): () => void {
+  const { onChanged } = getBrowserApi();
+  if (onChanged) {
+    const listener = (
+      changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
+      areaName: string,
+    ) => {
+      if (areaName !== 'local' || !(key in changes)) return;
+      handler(changes[key]?.newValue as ExtensionStorageShape[K] | undefined);
+    };
+    onChanged.addListener(listener);
+    return () => onChanged.removeListener?.(listener);
+  }
+  if (typeof globalThis.addEventListener === 'function') {
+    const storageKey = `${FALLBACK_PREFIX}${key}`;
+    const listener = (ev: StorageEvent) => {
+      if (ev.key !== storageKey) return;
+      try {
+        handler(
+          ev.newValue
+            ? (JSON.parse(ev.newValue) as ExtensionStorageShape[K])
+            : undefined,
+        );
+      } catch {
+        handler(undefined);
+      }
+    };
+    globalThis.addEventListener('storage', listener);
+    return () => globalThis.removeEventListener('storage', listener);
+  }
+  return () => undefined;
 }

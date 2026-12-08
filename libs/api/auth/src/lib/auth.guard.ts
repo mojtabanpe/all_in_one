@@ -28,7 +28,7 @@ function readBearerToken(header: string | undefined): string | undefined {
   return match?.[1];
 }
 
-function readCookie(
+export function readCookie(
   header: string | undefined,
   name: string,
 ): string | undefined {

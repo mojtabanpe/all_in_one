@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { createHash, randomBytes } from 'node:crypto';
 import { AuthService, toUser } from '@all-in-one/api/auth';
 import {
   CardsService,
@@ -95,8 +101,30 @@ function sortTasks(tasks: PlannerTask[]): PlannerTask[] {
   });
 }
 
+const CONNECT_STATE_RE = /^[A-Za-z0-9_-]{16,128}$/;
+const CONNECT_CODE_TTL_MS = 2 * 60_000;
+const MAX_PENDING_CONNECT_CODES = 5_000;
+
+interface PendingConnectCode {
+  userId: string;
+  state: string;
+  expiresAt: number;
+}
+
+export function isValidConnectState(
+  state: string | undefined,
+): state is string {
+  return typeof state === 'string' && CONNECT_STATE_RE.test(state);
+}
+
+function hashConnectCode(code: string): string {
+  return createHash('sha256').update(code).digest('hex');
+}
+
 @Injectable()
 export class ExtensionService {
+  private readonly pendingCodes = new Map<string, PendingConnectCode>();
+
   constructor(
     private readonly auth: AuthService,
     private readonly tasks: TasksService,
@@ -112,6 +140,58 @@ export class ExtensionService {
     if (!dbUser) throw new NotFoundException();
     const token = await this.auth.signExtensionToken(dbUser);
     return { user: toUser(dbUser), token };
+  }
+
+  /**
+   * Mints a short-lived (120s), single-use connect code bound to the user and CSRF `state`
+   * nonce for first-party extension handoff (compatible with `SameSite=Lax` session cookies).
+   */
+  createConnectCode(userId: string, state: string, nowMs = Date.now()): string {
+    if (!isValidConnectState(state)) {
+      throw new BadRequestException('پارامتر اتصال معتبر نیست.');
+    }
+    this.pruneExpiredCodes(nowMs);
+    if (this.pendingCodes.size >= MAX_PENDING_CONNECT_CODES) {
+      const oldest = this.pendingCodes.keys().next().value;
+      if (oldest) this.pendingCodes.delete(oldest);
+    }
+    const code = randomBytes(32).toString('base64url');
+    this.pendingCodes.set(hashConnectCode(code), {
+      userId,
+      state,
+      expiresAt: nowMs + CONNECT_CODE_TTL_MS,
+    });
+    return code;
+  }
+
+  /**
+   * Consumes a single-use connect code once and issues a scoped extension Bearer token.
+   * Always deletes the code on lookup, even if expired or state-mismatched.
+   */
+  async exchangeConnectCode(
+    code: string,
+    state: string,
+    nowMs = Date.now(),
+  ): Promise<{ user: User; token: string }> {
+    const trimmedCode = code.trim();
+    if (!trimmedCode || !isValidConnectState(state)) {
+      throw new UnauthorizedException('کد اتصال نامعتبر یا منقضی شده است.');
+    }
+    const key = hashConnectCode(trimmedCode);
+    const entry = this.pendingCodes.get(key);
+    this.pendingCodes.delete(key);
+    if (!entry || entry.expiresAt <= nowMs || entry.state !== state) {
+      throw new UnauthorizedException('کد اتصال نامعتبر یا منقضی شده است.');
+    }
+    return this.session(entry.userId);
+  }
+
+  private pruneExpiredCodes(nowMs: number): void {
+    for (const [key, entry] of this.pendingCodes) {
+      if (entry.expiresAt <= nowMs) {
+        this.pendingCodes.delete(key);
+      }
+    }
   }
 
   async newTabSummary(

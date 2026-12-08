@@ -17,11 +17,17 @@ export interface ExtensionManifestV3 {
   };
   permissions: string[];
   host_permissions: string[];
+  content_scripts: {
+    matches: string[];
+    js: string[];
+    run_at?: 'document_start' | 'document_end' | 'document_idle';
+  }[];
   content_security_policy: {
     extension_pages: string;
   };
   background:
-    { service_worker: string; type?: 'module' } | { scripts: string[] };
+    | { service_worker: string; type?: 'module' }
+    | { scripts: string[]; type?: 'module' };
   browser_specific_settings?: {
     gecko: {
       id: string;
@@ -61,6 +67,13 @@ export function createManifest(
     },
     permissions: ['storage'],
     host_permissions: ['https://poshtetgarm.ir/*'],
+    content_scripts: [
+      {
+        matches: ['https://poshtetgarm.ir/api/extension/connect*'],
+        js: ['assets/connect.js'],
+        run_at: 'document_end' as const,
+      },
+    ],
     content_security_policy: {
       extension_pages: "script-src 'self'; object-src 'self'",
     },
@@ -71,11 +84,12 @@ export function createManifest(
       ...base,
       background: {
         scripts: ['assets/background.js'],
+        type: 'module' as const,
       },
       browser_specific_settings: {
         gecko: {
           id: 'newtab@poshtetgarm.ir',
-          strict_min_version: '121.0',
+          strict_min_version: '140.0',
           data_collection_permissions: {
             required: ['none'],
           },
@@ -115,6 +129,14 @@ export function validateManifest(
     )
   ) {
     errors.push('host_permissions must not request broad host access');
+  }
+  const hasConnectScript = manifest.content_scripts?.some(
+    (s) =>
+      s.matches.includes('https://poshtetgarm.ir/api/extension/connect*') &&
+      s.js.includes('assets/connect.js'),
+  );
+  if (!hasConnectScript) {
+    errors.push('content_scripts must inject assets/connect.js on connect URL');
   }
   if (target === 'chromium') {
     if (!('service_worker' in manifest.background)) {

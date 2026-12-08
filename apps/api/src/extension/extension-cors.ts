@@ -23,6 +23,24 @@ export function isExtensionBearerRequest(request: {
 }
 
 /**
+ * True for `POST /api/extension/exchange` called from a browser extension origin.
+ * That endpoint is `@Public()` and authenticates solely with a short-lived single-use
+ * connect code (never cookies), so it is immune to cookie-based CSRF.
+ */
+export function isExtensionExchangeRequest(request: {
+  method?: string;
+  path?: string;
+  originalUrl?: string;
+  headers?: Record<string, unknown>;
+}): boolean {
+  if (request.method?.toUpperCase() !== 'POST') return false;
+  const path = request.path ?? request.originalUrl?.split('?')[0];
+  if (path !== '/api/extension/exchange') return false;
+  const origin = request.headers?.['origin'];
+  return isExtensionOrigin(typeof origin === 'string' ? origin : undefined);
+}
+
+/**
  * Checks whether an `Origin` header on `/api/extension/session` is safe:
  * either absent (non-CORS same-origin or extension fetch without Origin), an extension origin,
  * or matching the request Host. Arbitrary cross-site web origins are rejected.

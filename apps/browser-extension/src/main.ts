@@ -17,13 +17,16 @@ import {
   createInitialPomodoro,
   formatTimer,
   getRemainingSeconds,
+  normalizePomodoroState,
   pausePomodoro,
   type PomodoroMode,
   type PomodoroState,
   resetPomodoro,
   startPomodoro,
 } from './lib/pomodoro';
+import { generateConnectState } from './lib/connect';
 import {
+  onStorageChange,
   readStorage,
   removeStorage,
   type ThemePreference,
@@ -101,7 +104,7 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
     statusMessage: null,
     calYear: nowParts.jalali.jy,
     calMonth: nowParts.jalali.jm,
-    pomodoro: savedPomodoro ?? createInitialPomodoro(),
+    pomodoro: normalizePomodoroState(savedPomodoro),
     pomoNote: null,
     cardRevealed: false,
     reviewBusy: false,
@@ -132,13 +135,10 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
       await writeStorage('cachedSummary', summary);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        const refreshed = await tryAutoConnect();
-        if (!refreshed) {
-          await disconnect(
-            'نشست شما منقضی شده است؛ لطفاً دوباره به پشتت‌گرم متصل شوید.',
-          );
-          return;
-        }
+        await disconnect(
+          'نشست شما منقضی شده است؛ لطفاً دوباره به پشتت‌گرم متصل شوید.',
+        );
+        return;
       } else {
         state.statusMessage =
           'امکان به‌روزرسانی از سرور نبود؛ آخرین داده‌های ذخیره‌شده نمایش داده می‌شوند.';
@@ -149,17 +149,50 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
     }
   }
 
-  async function tryAutoConnect(): Promise<boolean> {
+  async function requestHostPermissionIfNeeded(): Promise<void> {
+    const g = globalThis as unknown as {
+      browser?: {
+        permissions?: {
+          request?(perms: { origins: string[] }): Promise<boolean>;
+        };
+      };
+      chrome?: {
+        permissions?: {
+          request?(perms: { origins: string[] }): Promise<boolean>;
+        };
+      };
+    };
+    const perms = g.browser?.permissions ?? g.chrome?.permissions;
+    if (!perms?.request) return;
     try {
-      const exchanged = await api.exchangeSession();
-      if (!exchanged) return false;
-      state.token = exchanged.token;
-      await writeStorage('token', exchanged.token);
+      await perms.request({ origins: [`${api.origin}/*`] });
+    } catch {
+      // already granted or unavailable in preview environment
+    }
+  }
+
+  async function startConnectFlow(): Promise<void> {
+    await requestHostPermissionIfNeeded();
+    const connectState = generateConnectState();
+    await writeStorage('pendingConnect', {
+      state: connectState,
+      createdAt: Date.now(),
+    });
+    window.open(api.connectUrl(connectState), '_blank', 'noopener,noreferrer');
+    state.statusMessage =
+      'صفحهٔ اتصال امن پشتت‌گرم باز شد؛ پس از ورود یا تأیید نشست، این تب به‌طور خودکار متصل می‌شود.';
+    render();
+  }
+
+  async function checkStoredToken(): Promise<boolean> {
+    const latestToken = await readStorage('token');
+    if (latestToken && latestToken !== state.token) {
+      state.token = latestToken;
+      state.statusMessage = null;
       await refreshSummary(false);
       return true;
-    } catch {
-      return false;
     }
+    return false;
   }
 
   async function disconnect(message: string | null = null): Promise<void> {
@@ -350,26 +383,16 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
       'ورود و اتصال به پشتت‌گرم',
     );
     connectBtn.type = 'button';
-    connectBtn.addEventListener('click', async () => {
-      connectBtn.disabled = true;
-      connectBtn.textContent = 'در حال بررسی نشست...';
-      const connected = await tryAutoConnect();
-      if (!connected) {
-        window.open(api.appUrl('/app/login'), '_blank', 'noopener,noreferrer');
-        state.statusMessage =
-          'پس از ورود در صفحهٔ پشتت‌گرم، به همین تب برگردید تا به‌طور خودکار متصل شود.';
-        render();
-      }
+    connectBtn.addEventListener('click', () => {
+      void startConnectFlow();
     });
 
     const retryBtn = el('button', 'btn', 'بررسی مجدد اتصال');
     retryBtn.type = 'button';
     retryBtn.addEventListener('click', async () => {
-      const ok = await tryAutoConnect();
+      const ok = await checkStoredToken();
       if (!ok) {
-        state.statusMessage =
-          'هنوز نشست فعالی در پشتت‌گرم پیدا نشد؛ ابتدا در وب‌اپ وارد شوید.';
-        render();
+        await startConnectFlow();
       }
     });
 
@@ -931,15 +954,26 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
 
   if (state.token) {
     void refreshSummary(Boolean(state.summary));
-  } else {
-    void tryAutoConnect();
   }
 
-  // Re-check session automatically when returning from Poshtetgarm login tab
+  // Pick up token saved by background.js immediately after first-party connect handoff
+  onStorageChange('token', (newToken) => {
+    if (newToken && newToken !== state.token) {
+      state.token = newToken;
+      state.statusMessage = null;
+      void refreshSummary(false);
+    } else if (!newToken && state.token) {
+      state.token = null;
+      state.summary = null;
+      render();
+    }
+  });
+
+  // Re-check stored token or refresh summary when returning to the tab
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       if (!state.token) {
-        void tryAutoConnect();
+        void checkStoredToken();
       } else {
         void refreshSummary(true);
       }

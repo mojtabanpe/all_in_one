@@ -13,8 +13,10 @@ export interface PomodoroState {
   running: boolean;
   /** Remaining seconds when paused. */
   remainingSec: number;
-  /** Epoch ms when the running timer started. */
-  startedAtMs: number | null;
+  /** Accumulated active milliseconds from prior running segments (excludes paused time). */
+  activeMs: number;
+  /** Epoch ms when the current running segment started. */
+  segmentStartedAtMs: number | null;
   /** Epoch ms when the running timer will finish. */
   endAtMs: number | null;
   completedSessions: number;
@@ -27,9 +29,45 @@ export function createInitialPomodoro(
     mode,
     running: false,
     remainingSec: POMODORO_DURATIONS[mode],
-    startedAtMs: null,
+    activeMs: 0,
+    segmentStartedAtMs: null,
     endAtMs: null,
     completedSessions: 0,
+  };
+}
+
+/** Normalizes persisted Pomodoro state (including legacy objects saved before `activeMs`). */
+export function normalizePomodoroState(
+  raw: Partial<PomodoroState> | undefined,
+): PomodoroState {
+  if (!raw || !raw.mode || !(raw.mode in POMODORO_DURATIONS)) {
+    return createInitialPomodoro();
+  }
+  const durationSec = POMODORO_DURATIONS[raw.mode];
+  const remainingSec =
+    typeof raw.remainingSec === 'number' && Number.isFinite(raw.remainingSec)
+      ? Math.max(0, Math.min(durationSec, raw.remainingSec))
+      : durationSec;
+  const activeMs =
+    typeof raw.activeMs === 'number' && Number.isFinite(raw.activeMs)
+      ? Math.max(0, raw.activeMs)
+      : Math.max(0, (durationSec - remainingSec) * 1000);
+  const running = Boolean(raw.running) && typeof raw.endAtMs === 'number';
+  return {
+    mode: raw.mode,
+    running,
+    remainingSec,
+    activeMs,
+    segmentStartedAtMs:
+      running && typeof raw.segmentStartedAtMs === 'number'
+        ? raw.segmentStartedAtMs
+        : null,
+    endAtMs: running && typeof raw.endAtMs === 'number' ? raw.endAtMs : null,
+    completedSessions:
+      typeof raw.completedSessions === 'number' &&
+      Number.isFinite(raw.completedSessions)
+        ? Math.max(0, Math.floor(raw.completedSessions))
+        : 0,
   };
 }
 
@@ -48,15 +86,16 @@ export function startPomodoro(
   nowMs = Date.now(),
 ): PomodoroState {
   if (state.running) return state;
-  const remaining =
-    state.remainingSec > 0
-      ? state.remainingSec
-      : POMODORO_DURATIONS[state.mode];
+  const hasRemaining = state.remainingSec > 0;
+  const remaining = hasRemaining
+    ? state.remainingSec
+    : POMODORO_DURATIONS[state.mode];
   return {
     ...state,
     running: true,
     remainingSec: remaining,
-    startedAtMs: state.startedAtMs ?? nowMs,
+    activeMs: hasRemaining ? state.activeMs : 0,
+    segmentStartedAtMs: nowMs,
     endAtMs: nowMs + remaining * 1000,
   };
 }
@@ -66,10 +105,18 @@ export function pausePomodoro(
   nowMs = Date.now(),
 ): PomodoroState {
   if (!state.running) return state;
+  const clampedNow =
+    state.endAtMs !== null ? Math.min(nowMs, state.endAtMs) : nowMs;
+  const segmentMs =
+    state.segmentStartedAtMs !== null
+      ? Math.max(0, clampedNow - state.segmentStartedAtMs)
+      : 0;
   return {
     ...state,
     running: false,
     remainingSec: getRemainingSeconds(state, nowMs),
+    activeMs: state.activeMs + segmentMs,
+    segmentStartedAtMs: null,
     endAtMs: null,
   };
 }
@@ -83,7 +130,8 @@ export function resetPomodoro(
     mode,
     running: false,
     remainingSec: POMODORO_DURATIONS[mode],
-    startedAtMs: null,
+    activeMs: 0,
+    segmentStartedAtMs: null,
     endAtMs: null,
   };
 }
@@ -96,12 +144,20 @@ export function completePomodoro(
   loggedFocus: { startAt: string; endAt: string } | null;
 } {
   const shouldLog = state.mode === 'focus';
-  const durationMs = POMODORO_DURATIONS[state.mode] * 1000;
+  const maxDurationMs = POMODORO_DURATIONS[state.mode] * 1000;
   const endMs = state.endAtMs ?? nowMs;
-  const startMs = state.startedAtMs ?? endMs - durationMs;
+  const runningSegmentMs =
+    state.running && state.segmentStartedAtMs !== null
+      ? Math.max(0, endMs - state.segmentStartedAtMs)
+      : 0;
+  const totalActiveMs = Math.min(
+    maxDurationMs,
+    Math.max(0, state.activeMs) + runningSegmentMs,
+  );
+  const startMs = endMs - totalActiveMs;
 
   const loggedFocus =
-    shouldLog && endMs - startMs >= 60_000
+    shouldLog && totalActiveMs >= 60_000
       ? {
           startAt: new Date(startMs).toISOString(),
           endAt: new Date(endMs).toISOString(),
@@ -122,7 +178,8 @@ export function completePomodoro(
       mode: nextMode,
       running: false,
       remainingSec: POMODORO_DURATIONS[nextMode],
-      startedAtMs: null,
+      activeMs: 0,
+      segmentStartedAtMs: null,
       endAtMs: null,
       completedSessions: nextSessions,
     },

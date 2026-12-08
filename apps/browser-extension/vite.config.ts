@@ -13,6 +13,7 @@ export default defineConfig({
       input: {
         newtab: resolve(__dirname, 'newtab.html'),
         background: resolve(__dirname, 'src/background.ts'),
+        connect: resolve(__dirname, 'src/connect-content.ts'),
       },
       output: {
         entryFileNames: 'assets/[name].js',

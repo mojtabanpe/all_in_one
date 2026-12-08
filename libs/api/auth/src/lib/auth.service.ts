@@ -29,7 +29,12 @@ import {
 } from '@all-in-one/shared/schemas';
 import { PrismaService, type User as DbUser } from '@all-in-one/api/db';
 import { MailService } from './mail.service';
-import { EXTENSION_TOKEN_AUDIENCE } from './auth.guard';
+import type { AuthUser } from './auth.decorators';
+import {
+  EXTENSION_TOKEN_AUDIENCE,
+  readCookie,
+  SESSION_COOKIE,
+} from './auth.guard';
 import { hashPassword, isLegacyHash, verifyPassword } from './password';
 import { ContactEvents } from './contact-events';
 
@@ -321,6 +326,30 @@ export class AuthService {
       },
       { expiresIn: '30d' },
     );
+  }
+
+  /**
+   * Verifies a first-party `aio_session` cookie header (rejecting extension tokens and
+   * stale `sessionVersion` values). Returns the current user or `null` when signed out.
+   */
+  async verifySessionCookie(
+    cookieHeader: string | undefined,
+  ): Promise<AuthUser | null> {
+    const token = readCookie(cookieHeader, SESSION_COOKIE);
+    if (!token) return null;
+    let payload: { sub: string; sv?: number; aud?: string };
+    try {
+      payload = await this.jwt.verifyAsync(token);
+    } catch {
+      return null;
+    }
+    if (!payload.sub || payload.aud === EXTENSION_TOKEN_AUDIENCE) return null;
+    const account = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { role: true, sessionVersion: true },
+    });
+    if (!account || account.sessionVersion !== (payload.sv ?? 0)) return null;
+    return { id: payload.sub, role: account.role };
   }
 
   /** Emails a fresh confirmation link; silent for unknown or confirmed accounts. */

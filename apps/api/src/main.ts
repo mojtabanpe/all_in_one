@@ -20,6 +20,7 @@ import { AppModule } from './app/app.module';
 import {
   applyExtensionCors,
   isExtensionBearerRequest,
+  isExtensionExchangeRequest,
 } from './extension/extension-cors';
 import { McpService } from './mcp/mcp.service';
 import { TelegramService } from './telegram/telegram.service';
@@ -66,7 +67,8 @@ async function bootstrap() {
   // Session cookie auth: reject cross-site state-changing requests.
   // Bearer-authenticated browser extension requests do not rely on cookies.
   app.enableCsrfProtection({
-    exclude: (req) => isExtensionBearerRequest(req),
+    exclude: (req) =>
+      isExtensionBearerRequest(req) || isExtensionExchangeRequest(req),
   });
   app.enableShutdownHooks();
   // Validates any @Body/@Query/@Param that declares a `schema` (Zod from @all-in-one/shared/schemas).

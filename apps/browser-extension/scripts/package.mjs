@@ -70,6 +70,13 @@ function buildManifest(target) {
     },
     permissions: ['storage'],
     host_permissions: ['https://poshtetgarm.ir/*'],
+    content_scripts: [
+      {
+        matches: ['https://poshtetgarm.ir/api/extension/connect*'],
+        js: ['assets/connect.js'],
+        run_at: 'document_end',
+      },
+    ],
     content_security_policy: {
       extension_pages: "script-src 'self'; object-src 'self'",
     },
@@ -78,11 +85,14 @@ function buildManifest(target) {
   if (target === 'firefox') {
     return {
       ...base,
-      background: { scripts: ['assets/background.js'] },
+      background: {
+        scripts: ['assets/background.js'],
+        type: 'module',
+      },
       browser_specific_settings: {
         gecko: {
           id: 'newtab@poshtetgarm.ir',
-          strict_min_version: '121.0',
+          strict_min_version: '140.0',
           data_collection_permissions: {
             required: ['none'],
           },
@@ -122,6 +132,7 @@ for (const target of targets) {
     'newtab.html',
     'assets/newtab.js',
     'assets/background.js',
+    'assets/connect.js',
     'fonts/vazirmatn-variable.woff2',
     'icons/icon-16.png',
     'icons/icon-32.png',

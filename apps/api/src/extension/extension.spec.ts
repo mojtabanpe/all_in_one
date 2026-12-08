@@ -1,9 +1,14 @@
-import { ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import {
   applyExtensionCors,
   isAllowedSessionOrigin,
   isExtensionBearerRequest,
+  isExtensionExchangeRequest,
   isExtensionOrigin,
 } from './extension-cors';
 import { ExtensionController } from './extension.controller';
@@ -35,6 +40,39 @@ describe('extension-cors', () => {
       isExtensionBearerRequest({ headers: { authorization: 'Bearer ' } }),
     ).toBe(false);
     expect(isExtensionBearerRequest({ headers: {} })).toBe(false);
+  });
+
+  it('detects extension exchange POST requests for CSRF exemption only from extension origins', () => {
+    expect(
+      isExtensionExchangeRequest({
+        method: 'POST',
+        path: '/api/extension/exchange',
+        headers: { origin: 'chrome-extension://abcdefghijklmnop' },
+      }),
+    ).toBe(true);
+    expect(
+      isExtensionExchangeRequest({
+        method: 'POST',
+        path: '/api/extension/exchange',
+        headers: {
+          origin: 'moz-extension://12345678-1234-1234-1234-1234567890ab',
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isExtensionExchangeRequest({
+        method: 'POST',
+        path: '/api/extension/exchange',
+        headers: { origin: 'https://evil.example' },
+      }),
+    ).toBe(false);
+    expect(
+      isExtensionExchangeRequest({
+        method: 'POST',
+        path: '/api/planner/tasks',
+        headers: { origin: 'chrome-extension://abcdefghijklmnop' },
+      }),
+    ).toBe(false);
   });
 
   it('restricts session origins to absent, extension, or same-host', () => {
@@ -253,12 +291,131 @@ describe('ExtensionController & ExtensionService', () => {
   }
 
   it('rejects /session from untrusted web origins', () => {
-    const controller = new ExtensionController(makeService());
+    const auth = { verifySessionCookie: async () => null };
+    const controller = new ExtensionController(makeService(), auth as never);
     expect(() =>
       controller.session({ id: 'u1', role: 'CUSTOMER' }, {
         headers: { origin: 'https://evil.example', host: 'poshtetgarm.ir' },
       } as unknown as Request),
     ).toThrow(ForbiddenException);
+  });
+
+  it('redirects signed-out /connect requests to /app/login with return state', async () => {
+    const auth = { verifySessionCookie: async () => null };
+    const controller = new ExtensionController(makeService(), auth as never);
+    const headers: Record<string, string> = {};
+    let redirectStatus = 0;
+    let redirectLocation = '';
+    const res = {
+      setHeader: (k: string, v: string) => {
+        headers[k] = v;
+      },
+      redirect: (status: number, url: string) => {
+        redirectStatus = status;
+        redirectLocation = url;
+      },
+    } as unknown as Response;
+
+    const state = 'valid_connect_state_nonce_123456';
+    await controller.connect(state, { headers: {} } as unknown as Request, res);
+
+    expect(redirectStatus).toBe(302);
+    expect(redirectLocation).toBe(
+      `/app/login?redirect=${encodeURIComponent(`/extension-connect?state=${state}`)}`,
+    );
+    expect(headers['Cache-Control']).toBe('no-store');
+    expect(headers['X-Frame-Options']).toBe('DENY');
+  });
+
+  it('mints a single-use connect code on signed-in /connect and exchanges it once from extension origins', async () => {
+    const service = makeService();
+    const auth = {
+      verifySessionCookie: async (cookie?: string) =>
+        cookie?.includes('aio_session=valid')
+          ? { id: 'u1', role: 'CUSTOMER' as const }
+          : null,
+    };
+    const controller = new ExtensionController(service, auth as never);
+    const headers: Record<string, string> = {};
+    let html = '';
+    const res = {
+      setHeader: (k: string, v: string) => {
+        headers[k] = v;
+      },
+      type: () => res,
+      send: (body: string) => {
+        html = body;
+      },
+    } as unknown as Response;
+
+    const state = 'valid_connect_state_nonce_abcdef';
+    await controller.connect(
+      state,
+      { headers: { cookie: 'aio_session=valid' } } as unknown as Request,
+      res,
+    );
+
+    expect(headers['Cache-Control']).toBe('no-store');
+    expect(headers['Referrer-Policy']).toBe('no-referrer');
+    expect(headers['X-Frame-Options']).toBe('DENY');
+    const codeMatch = /data-code="([^"]+)"/.exec(html);
+    expect(codeMatch?.[1]).toBeTruthy();
+    const code = codeMatch![1];
+
+    // Rejects non-extension origins
+    expect(() =>
+      controller.exchange({ code, state }, {
+        headers: { origin: 'https://evil.example' },
+      } as unknown as Request),
+    ).toThrow(ForbiddenException);
+
+    // Succeeds once from extension origin
+    const exchanged = await controller.exchange({ code, state }, {
+      headers: { origin: 'chrome-extension://abcdefghijklmnop' },
+    } as unknown as Request);
+    expect(exchanged.token).toBe('signed-ext-token');
+    expect(exchanged.user.id).toBe('u1');
+
+    // Replay of the same single-use code is rejected
+    await expect(
+      controller.exchange({ code, state }, {
+        headers: { origin: 'chrome-extension://abcdefghijklmnop' },
+      } as unknown as Request),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('rejects invalid state, state mismatch, and expired connect codes', async () => {
+    const service = makeService();
+    const auth = { verifySessionCookie: async () => null };
+    const controller = new ExtensionController(service, auth as never);
+
+    await expect(
+      controller.connect(
+        'short',
+        { headers: {} } as unknown as Request,
+        {} as unknown as Response,
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    const state = 'valid_connect_state_nonce_999999';
+    const code1 = service.createConnectCode('u1', state, 1_000);
+    // Mismatched state fails AND burns the code
+    await expect(
+      service.exchangeConnectCode(
+        code1,
+        'other_connect_state_nonce_999999',
+        2_000,
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+    await expect(
+      service.exchangeConnectCode(code1, state, 2_000),
+    ).rejects.toThrow(UnauthorizedException);
+
+    // Expired code (>120s) fails
+    const code2 = service.createConnectCode('u1', state, 1_000);
+    await expect(
+      service.exchangeConnectCode(code2, state, 1_000 + 121_000),
+    ).rejects.toThrow(UnauthorizedException);
   });
 
   it('aggregates planner, habits, english, and health into a single newtab payload', async () => {
