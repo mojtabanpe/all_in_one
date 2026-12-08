@@ -69,6 +69,7 @@ void main() {
       expect(gradle, contains('io.adtrace:android-sdk:3.0.1'));
       expect(gradle, contains('com.android.installreferrer:installreferrer:2.2'));
       expect(gradle, contains('com.google.android.gms:play-services-ads-identifier:18.0.0'));
+      expect(gradle, contains('com.github.cafebazaar:referrersdk:1.2.0'));
       expect(gradle, contains('io.adtrace:android-sdk-plugin-cafebazaar:3.0.1'));
       expect(gradle, contains('io.adtrace:android-sdk-plugin-myket:3.0.1'));
       expect(gradle, contains('ADTRACE_APP_TOKEN'));

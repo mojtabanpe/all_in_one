@@ -124,6 +124,7 @@ dependencies {
     implementation("io.adtrace:android-sdk:3.0.1")
     implementation("com.android.installreferrer:installreferrer:2.2")
     implementation("com.google.android.gms:play-services-ads-identifier:18.0.0")
+    "bazaarImplementation"("com.github.cafebazaar:referrersdk:1.2.0")
     "bazaarImplementation"("io.adtrace:android-sdk-plugin-cafebazaar:3.0.1")
     "myketImplementation"("io.adtrace:android-sdk-plugin-myket:3.0.1")
 }
