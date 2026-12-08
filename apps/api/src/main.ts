@@ -17,6 +17,11 @@ import { RECORDING_TYPES } from '@all-in-one/applets/english-learning/api';
 import { APP_VERSION, APP_VERSION_HEADER } from '@all-in-one/shared/schemas';
 import { config as zodConfig, locales } from 'zod/mini';
 import { AppModule } from './app/app.module';
+import {
+  applyExtensionCors,
+  isExtensionBearerRequest,
+  isExtensionExchangeRequest,
+} from './extension/extension-cors';
 import { McpService } from './mcp/mcp.service';
 import { TelegramService } from './telegram/telegram.service';
 
@@ -57,9 +62,14 @@ async function bootstrap() {
       },
     }),
   );
+  app.use(applyExtensionCors);
   app.useSecurityHeaders();
   // Session cookie auth: reject cross-site state-changing requests.
-  app.enableCsrfProtection();
+  // Bearer-authenticated browser extension requests do not rely on cookies.
+  app.enableCsrfProtection({
+    exclude: (req) =>
+      isExtensionBearerRequest(req) || isExtensionExchangeRequest(req),
+  });
   app.enableShutdownHooks();
   // Validates any @Body/@Query/@Param that declares a `schema` (Zod from @all-in-one/shared/schemas).
   app.useGlobalPipes(new StandardSchemaValidationPipe());

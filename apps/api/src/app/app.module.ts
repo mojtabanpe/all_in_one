@@ -22,6 +22,7 @@ import { PrivateVpnModule } from '../vpn/private-vpn.module';
 import { TelegramModule } from '../telegram/telegram.module';
 import { MonitorModule } from '../monitor/monitor.module';
 import { AssistantModule } from '../assistant/assistant.module';
+import { ExtensionModule } from '../extension/extension.module';
 import { McpModule } from '../mcp/mcp.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -50,6 +51,7 @@ import { BillingModule } from '../billing/billing.module';
     // ChatGPT connection and the in-app assistant (same tools)
     McpModule,
     AssistantModule,
+    ExtensionModule,
     // Telegram bot (directive 168)
     TelegramModule,
     PrivateVpnModule,
