@@ -15,6 +15,15 @@ fun storeKey(name: String): String =
         require(it.matches(Regex("[A-Za-z0-9+/=]*"))) { "$name must be a base64 public key" }
     }
 
+/**
+ * AdTrace app token from panel.adtrace.io via a gradle property or CI env.
+ * Empty is valid and disables AdTrace cleanly so local builds and CI runs without a token never fail or crash.
+ */
+fun adtraceAppToken(): String =
+    ((findProperty("ADTRACE_APP_TOKEN") as String?) ?: System.getenv("ADTRACE_APP_TOKEN") ?: "").trim().also {
+        require(it.matches(Regex("[A-Za-z0-9_-]*"))) { "ADTRACE_APP_TOKEN contains unsupported characters" }
+    }
+
 android {
     namespace = "ir.poshtetgarm.poshtetgarm_hybrid"
     compileSdk = flutter.compileSdkVersion
@@ -39,6 +48,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        buildConfigField("String", "ADTRACE_APP_TOKEN", "\"${adtraceAppToken()}\"")
     }
 
     buildFeatures {
@@ -110,4 +120,10 @@ dependencies {
     "bazaarImplementation"("com.github.cafebazaar.Poolakey:poolakey:2.3.0")
     "myketImplementation"("ir.myket:billing:2.2")
     "myketImplementation"("ir.myket:referrersdk:1.0.3")
+    // AdTrace Android SDK 3.0.1 (Tapsell CPI & store install attribution across all flavors).
+    implementation("io.adtrace:android-sdk:3.0.1")
+    implementation("com.android.installreferrer:installreferrer:2.2")
+    implementation("com.google.android.gms:play-services-ads-identifier:18.0.0")
+    "bazaarImplementation"("io.adtrace:android-sdk-plugin-cafebazaar:3.0.1")
+    "myketImplementation"("io.adtrace:android-sdk-plugin-myket:3.0.1")
 }

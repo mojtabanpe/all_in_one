@@ -15,6 +15,19 @@ sh scripts/build-android.sh
 
 خروجی: `build/app/outputs/flutter-apk/app-release.apk`. بیلد محلی بدون `ANDROID_KEYSTORE_PATH` با کلید debug امضا می‌شود و فقط برای آزمون است. در GitHub هر سه flavor (`direct`، `bazaar`، `myket`) از ۱.۰.۶ با کلید انتشار ثابت (secrets `ANDROID_KEYSTORE_*`) امضا می‌شوند تا هر نسخه روی قبلی نصب شود.
 
+## اتریبیوشن نصب (AdTrace / Tapsell CPI)
+
+پوستهٔ اندروید به **AdTrace Android SDK نسخهٔ `3.0.1`** (`io.adtrace:android-sdk:3.0.1` به‌همراه `installreferrer:2.2`، `play-services-ads-identifier:18.0.0` و پلاگین‌های Install Referrer اختصاصی `android-sdk-plugin-cafebazaar:3.0.1` برای flavor `bazaar` و `android-sdk-plugin-myket:3.0.1` برای flavor `myket`) متصل است. مقداردهی اولیه در `PoshtetgarmApplication.onCreate()` انجام می‌شود (`ENVIRONMENT_PRODUCTION` برای release و `ENVIRONMENT_SANDBOX` برای debug) و ردیابی نشست در نسخهٔ `3.x` به‌طور خودکار توسط SDK مدیریت می‌شود.
+
+برای فعال‌شدن AdTrace در بیلدهای GitHub (پیش‌نیاز کمپین نصبی تپسل CPI):
+
+1. در پنل `panel.adtrace.io` اپلیکیشن اندروید با پکیج `ir.poshtetgarm.poshtetgarm_hybrid` را بسازید و **App Token** آن را کپی کنید.
+2. در مخزن GitHub مسیر **Settings → Secrets and variables → Actions**، متغیر یا سکرت زیر را ثبت کنید:
+   - `ADTRACE_APP_TOKEN`: توکن اپلیکیشن از پنل AdTrace
+3. در پنل AdTrace ترکر **Tapsell CPI** را برای استور هدف (کافه‌بازار / مایکت) بسازید و لینک ترکر را به تپسل بدهید.
+
+در بیلدهای محلی یا پیش از ثبت `ADTRACE_APP_TOKEN`، هیچ توکنی در مخزن نیست و وقتی این مقدار خالی باشد مقداردهی AdTrace به‌طور کامل رد می‌شود تا بیلد و اجرا بدون خطا یا کرش انجام شود. برای ساخت محلی با توکن می‌توان آن را به‌صورت متغیر محیطی یا Gradle property (`-PADTRACE_APP_TOKEN=<token>`) داد.
+
 ## اعلان
 
 Firebase: `poshtetgarm`، Android package: `ir.poshtetgarm.poshtetgarm_hybrid`.
