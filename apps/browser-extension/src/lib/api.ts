@@ -198,6 +198,19 @@ export class PoshtetgarmApiClient {
     );
   }
 
+  async setTaskWontDo(
+    token: string,
+    taskId: string,
+    wontDo = true,
+  ): Promise<ExtensionTaskItem> {
+    return this.request<ExtensionTaskItem>(
+      'PATCH',
+      `/api/planner/tasks/${encodeURIComponent(taskId)}`,
+      token,
+      { wontDo },
+    );
+  }
+
   async checkinHabit(
     token: string,
     habitId: string,
