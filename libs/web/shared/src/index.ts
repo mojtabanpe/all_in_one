@@ -19,3 +19,4 @@ export * from './lib/assistant/assistant';
 export * from './lib/growth-analytics';
 export * from './lib/growth-client';
 export * from './lib/error-monitor';
+export * from './lib/adtrace';
