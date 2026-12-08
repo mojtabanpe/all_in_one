@@ -15,6 +15,19 @@ sh scripts/build-android.sh
 
 خروجی: `build/app/outputs/flutter-apk/app-release.apk`. بیلد محلی بدون `ANDROID_KEYSTORE_PATH` با کلید debug امضا می‌شود و فقط برای آزمون است. در GitHub هر سه flavor (`direct`، `bazaar`، `myket`) از ۱.۰.۶ با کلید انتشار ثابت (secrets `ANDROID_KEYSTORE_*`) امضا می‌شوند تا هر نسخه روی قبلی نصب شود.
 
+## اتریبیوشن نصب (AppMetrica / Tapsell CPI)
+
+پوستهٔ اندروید به **AppMetrica Android SDK نسخهٔ `8.6.0`** (`io.appmetrica.analytics:analytics:8.6.0`) متصل است و در هر سه flavor (`direct`، `bazaar`، `myket`) در `PoshtetgarmApplication.onCreate()` با `AppMetrica.activate` و `AppMetrica.enableActivityAutoTracking` راه‌اندازی می‌شود و نام flavor را در `store` ثبت می‌کند.
+
+برای فعال‌شدن AppMetrica در بیلدهای GitHub (پیش‌نیاز کمپین نصبی تپسل CPI):
+
+1. در پنل `appmetrica.yandex.com` اپلیکیشن اندروید با پکیج `ir.poshtetgarm.poshtetgarm_hybrid` را بسازید و **API key (UUID)** آن را کپی کنید.
+2. در مخزن GitHub مسیر **Settings → Secrets and variables → Actions**، متغیر یا سکرت زیر را ثبت کنید:
+   - `APPMETRICA_API_KEY`: کلید UUID اپلیکیشن از پنل AppMetrica
+3. در پنل AppMetrica ترکر **Tapsell CPI** را برای استور هدف (کافه‌بازار / مایکت) بسازید و لینک ترکر را به تپسل بدهید.
+
+در بیلدهای محلی یا پیش از ثبت `APPMETRICA_API_KEY`، هیچ کلیدی در مخزن نیست و وقتی این مقدار خالی باشد مقداردهی AppMetrica به‌طور کامل رد می‌شود تا بیلد و اجرا بدون خطا یا کرش انجام شود. برای ساخت محلی با کلید می‌توان آن را به‌صورت متغیر محیطی یا Gradle property (`-PAPPMETRICA_API_KEY=<uuid>`) داد.
+
 ## اعلان
 
 Firebase: `poshtetgarm`، Android package: `ir.poshtetgarm.poshtetgarm_hybrid`.

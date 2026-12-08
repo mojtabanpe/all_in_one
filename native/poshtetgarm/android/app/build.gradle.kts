@@ -15,6 +15,18 @@ fun storeKey(name: String): String =
         require(it.matches(Regex("[A-Za-z0-9+/=]*"))) { "$name must be a base64 public key" }
     }
 
+/**
+ * AppMetrica API key (UUID from appmetrica.yandex.com) from a gradle property or CI env.
+ * Empty is valid and disables AppMetrica cleanly so local builds and CI runs without a key never fail or crash.
+ */
+fun appMetricaApiKey(): String =
+    ((findProperty("APPMETRICA_API_KEY") as String?) ?: System.getenv("APPMETRICA_API_KEY") ?: "").trim().also {
+        require(
+            it.isEmpty() ||
+                it.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")),
+        ) { "APPMETRICA_API_KEY must be a UUID (or empty)" }
+    }
+
 android {
     namespace = "ir.poshtetgarm.poshtetgarm_hybrid"
     compileSdk = flutter.compileSdkVersion
@@ -39,6 +51,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        buildConfigField("String", "APPMETRICA_API_KEY", "\"${appMetricaApiKey()}\"")
     }
 
     buildFeatures {
@@ -68,16 +81,19 @@ android {
         create("direct") {
             dimension = "store"
             buildConfigField("String", "STORE_PUBLIC_KEY", "\"\"")
+            buildConfigField("String", "STORE_FLAVOR", "\"direct\"")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         create("bazaar") {
             dimension = "store"
             buildConfigField("String", "STORE_PUBLIC_KEY", "\"${storeKey("BAZAAR_RSA_PUBLIC_KEY")}\"")
+            buildConfigField("String", "STORE_FLAVOR", "\"bazaar\"")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         create("myket") {
             dimension = "store"
             buildConfigField("String", "STORE_PUBLIC_KEY", "\"${storeKey("MYKET_RSA_PUBLIC_KEY")}\"")
+            buildConfigField("String", "STORE_FLAVOR", "\"myket\"")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             manifestPlaceholders["marketApplicationId"] = "ir.mservices.market"
             manifestPlaceholders["marketBindAddress"] = "ir.mservices.market.InAppBillingService.BIND"
@@ -110,4 +126,6 @@ dependencies {
     "bazaarImplementation"("com.github.cafebazaar.Poolakey:poolakey:2.3.0")
     "myketImplementation"("ir.myket:billing:2.2")
     "myketImplementation"("ir.myket:referrersdk:1.0.3")
+    // AppMetrica Android SDK (free Tapsell CPI & install attribution across all flavors).
+    implementation("io.appmetrica.analytics:analytics:8.6.0")
 }
