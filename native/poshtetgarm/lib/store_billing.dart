@@ -8,7 +8,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'native_push.dart' show trustedPushOrigin;
 
 /// Native shell version appended to every flavor's WebView user agent; keep in sync with `pubspec.yaml`.
-const shellVersion = '1.0.7';
+const shellVersion = '1.0.8';
 
 /// The store this APK was built for (`flutter build apk --flavor bazaar|myket`); null in the direct build.
 final String? buildStore = storeOf(appFlavor);
