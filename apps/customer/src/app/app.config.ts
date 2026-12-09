@@ -22,6 +22,7 @@ import {
   appVersionInterceptor,
   authInterceptor,
   localScheduleInterceptor,
+  provideAdtrace,
   provideErrorMonitor,
   restartRetryInterceptor,
   shellInterceptor,
@@ -37,6 +38,7 @@ export const appConfig: ApplicationConfig = {
     { provide: TitleStrategy, useExisting: AioTitleStrategy },
     provideBrowserGlobalErrorListeners(),
     provideErrorMonitor('customer'),
+    provideAdtrace(),
     provideRouter(
       appRoutes,
       withComponentInputBinding(),

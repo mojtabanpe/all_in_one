@@ -136,6 +136,9 @@ importers:
       undici:
         specifier: 7.30.1
         version: 7.30.1
+      web-adtrace:
+        specifier: ^2.4.0
+        version: 2.4.0
       web-push:
         specifier: ^3.6.7
         version: 3.6.7
@@ -16491,6 +16494,12 @@ packages:
         integrity: sha512-DEAoo25RfSYMuTGc9vPJzZcZullwIqRDSI9LOy+fkCJPi6hykCnfKaXTuPBDuXAUcqHXyOgFtHNp/kB2FjYHbw==,
       }
 
+  web-adtrace@2.4.0:
+    resolution:
+      {
+        integrity: sha512-G16GtNonlk5CF5GsfOORoAdMR/bld1gqPmHPc3c6oRqXlSgrJI8GI2e5+83/bH1ocFBW3scdkz0ndld2Fma2rA==,
+      }
+
   web-push@3.6.7:
     resolution:
       {
@@ -28607,6 +28616,10 @@ snapshots:
 
   weak-lru-cache@1.2.2:
     optional: true
+
+  web-adtrace@2.4.0:
+    dependencies:
+      '@babel/runtime': 7.29.10
 
   web-push@3.6.7:
     dependencies:

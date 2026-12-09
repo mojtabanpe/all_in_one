@@ -1,5 +1,5 @@
 import { provideAioLocale } from '@all-in-one/ui';
-import { provideErrorMonitor } from '@all-in-one/web/shared';
+import { provideAdtrace, provideErrorMonitor } from '@all-in-one/web/shared';
 import { provideHttpClient, withFetch } from '@angular/common/http';
 import {
   ApplicationConfig,
@@ -19,6 +19,7 @@ export const appConfig: ApplicationConfig = {
     provideClientHydration(withEventReplay()),
     provideBrowserGlobalErrorListeners(),
     provideErrorMonitor('public'),
+    provideAdtrace(),
     provideRouter(
       appRoutes,
       withInMemoryScrolling({ anchorScrolling: 'enabled' }),

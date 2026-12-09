@@ -38,7 +38,7 @@ FROM deps AS api-deps
 RUN node -e 'const fs = require("fs"), path = require("path"); \
   const pkg = JSON.parse(fs.readFileSync("package.json", "utf8")); \
   const fePre = ["@angular/", "@fontsource-variable/", "@ng-icons/", "@spartan-ng/", "@tanstack/"]; \
-  const feSet = new Set(["class-variance-authority", "clsx", "ngx-scrollbar", "tailwind-merge", "zone.js"]); \
+  const feSet = new Set(["class-variance-authority", "clsx", "ngx-scrollbar", "tailwind-merge", "web-adtrace", "zone.js"]); \
   const roots = Object.keys(pkg.dependencies).filter(n => !feSet.has(n) && !fePre.some(p => n.startsWith(p))).concat(["prisma", "tslib"]); \
   const pnpmDir = path.resolve("node_modules/.pnpm"), keep = new Set(), queue = []; \
   const add = real => { \
