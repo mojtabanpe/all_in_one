@@ -26,6 +26,7 @@ import {
 } from './lib/pomodoro';
 import { generateConnectState } from './lib/connect';
 import { parseExampleLines } from './lib/flashcard';
+import { ExtensionTtsController } from './lib/tts';
 import {
   formatHabitProgress,
   HABIT_MAX_VALUE,
@@ -127,6 +128,14 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
 
   let clockTimeEl: HTMLElement | null = null;
   let pomoTimerEl: HTMLElement | null = null;
+  const tts = new ExtensionTtsController({
+    onChange: () => render(),
+    onUnauthorized: () => {
+      void disconnect(
+        'نشست شما منقضی شده است؛ لطفاً دوباره به پشتت‌گرم متصل شوید.',
+      );
+    },
+  });
 
   async function savePomodoro(next: PomodoroState): Promise<void> {
     state.pomodoro = next;
@@ -207,6 +216,7 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
   }
 
   async function disconnect(message: string | null = null): Promise<void> {
+    tts.stop(true, true);
     state.token = null;
     state.summary = null;
     state.activeCardId = null;
@@ -773,6 +783,72 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
     return card;
   }
 
+  function createSpeakerIcon(): SVGSVGElement {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const body = document.createElementNS(ns, 'polygon');
+    body.setAttribute('points', '11 5 6 9 2 9 2 15 6 15 11 19 11 5');
+    const wave1 = document.createElementNS(ns, 'path');
+    wave1.setAttribute('d', 'M15.54 8.46a5 5 0 0 1 0 7.07');
+    const wave2 = document.createElementNS(ns, 'path');
+    wave2.setAttribute('d', 'M19.07 4.93a10 10 0 0 1 0 14.14');
+
+    svg.append(body, wave1, wave2);
+    return svg;
+  }
+
+  function createSpeakButton(
+    key: string,
+    text: string,
+    idleLabel: string,
+    compact = false,
+  ): HTMLButtonElement {
+    const snap = tts.snapshot;
+    const isCurrent = snap.activeKey === key && snap.status !== 'idle';
+    const isLoading = isCurrent && snap.status === 'loading';
+    const isPlaying = isCurrent && snap.status === 'playing';
+
+    const btn = el(
+      'button',
+      `btn btn-sm flashcard-speak-btn${compact ? ' flashcard-speak-btn-sm' : ''}${isLoading ? ' is-loading' : ''}${isPlaying ? ' is-playing' : ''}`,
+    );
+    btn.type = 'button';
+    const ariaLabel = isLoading
+      ? 'در حال آماده‌سازی تلفظ'
+      : isPlaying
+        ? 'توقف تلفظ'
+        : idleLabel;
+    btn.setAttribute('aria-label', ariaLabel);
+    btn.title = ariaLabel;
+    btn.setAttribute('aria-pressed', String(isCurrent));
+    btn.append(createSpeakerIcon());
+    if (!compact) {
+      btn.append(
+        el(
+          'span',
+          'flashcard-speak-label',
+          isLoading ? 'در حال پخش...' : isPlaying ? 'توقف' : 'تلفظ',
+        ),
+      );
+    }
+    btn.addEventListener('click', () => {
+      const token = state.token;
+      if (!token) return;
+      void tts.toggle(key, text, () => api.fetchSpeech(token, text));
+    });
+    return btn;
+  }
+
   function renderEnglishCard(): HTMLElement {
     const card = el('section', 'card col-4');
     const eng = state.summary?.english;
@@ -799,6 +875,7 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
 
     const current = eng?.nextCards[0];
     if (!current) {
+      tts.stop(true, true);
       state.activeCardId = null;
       state.cardRevealed = false;
       state.cardExamplesOpen = false;
@@ -815,6 +892,7 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
     }
 
     if (state.activeCardId !== current.id) {
+      tts.stop(true, true);
       state.activeCardId = current.id;
       state.cardRevealed = false;
       state.cardExamplesOpen = false;
@@ -823,10 +901,23 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
     const examples = parseExampleLines(current.examples);
 
     const box = el('div', 'flashcard-box');
+    const frontRow = el('div', 'flashcard-front-row');
     const frontEl = el('div', 'flashcard-front', current.front);
     frontEl.setAttribute('dir', 'ltr');
     frontEl.setAttribute('lang', 'en');
-    box.append(el('div', 'flashcard-deck', current.deckName), frontEl);
+    const speakFrontBtn = createSpeakButton(
+      `card:${current.id}`,
+      current.front,
+      'شنیدن تلفظ',
+    );
+    frontRow.append(frontEl, speakFrontBtn);
+    box.append(el('div', 'flashcard-deck', current.deckName), frontRow);
+
+    if (tts.snapshot.error) {
+      const errEl = el('p', 'flashcard-tts-error', tts.snapshot.error);
+      errEl.setAttribute('role', 'alert');
+      box.append(errEl);
+    }
 
     if (state.cardRevealed) {
       const back = el('div', 'flashcard-back', current.back);
@@ -868,8 +959,18 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
         const examplesList = el('ul', 'flashcard-examples');
         examplesList.setAttribute('dir', 'ltr');
         examplesList.setAttribute('lang', 'en');
-        for (const line of examples) {
-          examplesList.append(el('li', undefined, line));
+        for (const [index, line] of examples.entries()) {
+          const item = el('li', 'flashcard-example-item');
+          item.append(
+            el('span', 'flashcard-example-text', line),
+            createSpeakButton(
+              `example:${current.id}:${index}`,
+              line,
+              'شنیدن تلفظ جملهٔ کمکی',
+              true,
+            ),
+          );
+          examplesList.append(item);
         }
         box.append(examplesList);
       }
@@ -897,6 +998,7 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
         b.disabled = state.reviewBusy;
         b.addEventListener('click', async () => {
           if (!state.token) return;
+          tts.stop(true, true);
           state.reviewBusy = true;
           render();
           try {
@@ -1137,9 +1239,14 @@ export async function mountNewTab(root: HTMLElement): Promise<void> {
       void refreshSummary(false);
     } else if (!newToken && state.token) {
       state.token = null;
+      tts.stop(true, true);
       state.summary = null;
       render();
     }
+  });
+
+  window.addEventListener('pagehide', () => {
+    tts.stop(true, true);
   });
 
   // Re-check stored token or refresh summary when returning to the tab

@@ -21,10 +21,10 @@ const fontSrc = resolve(
 );
 const iconsSrc = resolve(extRoot, 'assets/icons');
 
-const pkgJson = JSON.parse(
-  readFileSync(resolve(repoRoot, 'package.json'), 'utf8'),
+const metaJson = JSON.parse(
+  readFileSync(resolve(extRoot, 'manifest-meta.json'), 'utf8'),
 );
-const version = pkgJson.version || '1.0.0';
+const version = metaJson.version || '0.1.1';
 
 // 1. Build shared UI + background bundle with Vite
 rmSync(distRoot, { recursive: true, force: true });
@@ -78,7 +78,8 @@ function buildManifest(target) {
       },
     ],
     content_security_policy: {
-      extension_pages: "script-src 'self'; object-src 'self'",
+      extension_pages:
+        "script-src 'self'; object-src 'self'; media-src 'self' blob:",
     },
   };
 
