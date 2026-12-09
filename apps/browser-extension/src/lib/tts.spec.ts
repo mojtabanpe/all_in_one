@@ -179,4 +179,118 @@ describe('ExtensionTtsController', () => {
       error: 'امکان پخش تلفظ وجود ندارد.',
     });
   });
+
+  it('recovers cleanly when createObjectURL throws and allows subsequent playback', async () => {
+    const revoked: string[] = [];
+    const createdAudio: FakeAudio[] = [];
+    const onChange = vi.fn();
+    let shouldFailUrl = true;
+
+    const tts = new ExtensionTtsController({
+      createObjectURL: () => {
+        if (shouldFailUrl) {
+          throw new Error('ObjectURL creation failed');
+        }
+        return 'blob:recovered-url';
+      },
+      revokeObjectURL: (u) => revoked.push(u),
+      createAudio: (u) => {
+        const a = new FakeAudio(u);
+        createdAudio.push(a);
+        return a;
+      },
+      onChange,
+    });
+
+    await expect(
+      tts.toggle(
+        'card:c1',
+        'hello',
+        async () => new Blob(['x'], { type: 'audio/mpeg' }),
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(revoked).toEqual([]);
+    expect(createdAudio).toHaveLength(0);
+    expect(tts.snapshot).toEqual({
+      status: 'idle',
+      activeKey: null,
+      error: 'امکان پخش تلفظ وجود ندارد.',
+    });
+    expect(onChange).toHaveBeenCalledTimes(2);
+
+    // Subsequent toggle after error recovers and plays normally
+    shouldFailUrl = false;
+    await tts.toggle(
+      'card:c1',
+      'hello',
+      async () => new Blob(['x'], { type: 'audio/mpeg' }),
+    );
+    expect(tts.snapshot).toEqual({
+      status: 'playing',
+      activeKey: 'card:c1',
+      error: null,
+    });
+    expect(createdAudio).toHaveLength(1);
+    expect(createdAudio[0].playCalls).toBe(1);
+  });
+
+  it('revokes ObjectURL and recovers cleanly when createAudio throws, then allows retry', async () => {
+    const revoked: string[] = [];
+    const createdAudio: FakeAudio[] = [];
+    const onChange = vi.fn();
+    let urlSeq = 0;
+    let shouldFailAudio = true;
+
+    const tts = new ExtensionTtsController({
+      createObjectURL: () => `blob:audio-err-${++urlSeq}`,
+      revokeObjectURL: (u) => revoked.push(u),
+      createAudio: (u) => {
+        if (shouldFailAudio) {
+          throw new Error('Audio constructor failed');
+        }
+        const a = new FakeAudio(u);
+        createdAudio.push(a);
+        return a;
+      },
+      onChange,
+    });
+
+    await expect(
+      tts.toggle(
+        'card:c1',
+        'hello',
+        async () => new Blob(['x'], { type: 'audio/mpeg' }),
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(revoked).toEqual(['blob:audio-err-1']);
+    expect(createdAudio).toHaveLength(0);
+    expect(tts.snapshot).toEqual({
+      status: 'idle',
+      activeKey: null,
+      error: 'امکان پخش تلفظ وجود ندارد.',
+    });
+    expect(onChange).toHaveBeenCalledTimes(2);
+
+    // Repeated toggle after createAudio error works and clears error
+    shouldFailAudio = false;
+    await tts.toggle(
+      'card:c1',
+      'hello',
+      async () => new Blob(['x'], { type: 'audio/mpeg' }),
+    );
+    expect(tts.snapshot).toEqual({
+      status: 'playing',
+      activeKey: 'card:c1',
+      error: null,
+    });
+    expect(createdAudio).toHaveLength(1);
+    expect(createdAudio[0].url).toBe('blob:audio-err-2');
+    expect(createdAudio[0].playCalls).toBe(1);
+
+    // Stopping revokes the second ObjectURL as well
+    tts.stop();
+    expect(revoked).toEqual(['blob:audio-err-1', 'blob:audio-err-2']);
+  });
 });

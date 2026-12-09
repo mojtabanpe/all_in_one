@@ -100,31 +100,32 @@ export class ExtensionTtsController {
       this.deps.createObjectURL ?? ((b: Blob) => URL.createObjectURL(b));
     const createAudio = this.deps.createAudio ?? ((u: string) => new Audio(u));
 
-    const url = createUrl(blob);
-    this.objectUrl = url;
-    const audio = createAudio(url);
-    this.audio = audio;
-    this._status = 'playing';
-    this.deps.onChange?.();
-
-    audio.onended = () => {
-      if (generation !== this.generation) return;
-      this.releaseMedia();
-      this._activeKey = null;
-      this._status = 'idle';
-      this.deps.onChange?.();
-    };
-
-    audio.onerror = () => {
-      if (generation !== this.generation) return;
-      this.releaseMedia();
-      this._activeKey = null;
-      this._status = 'idle';
-      this._error = DEFAULT_TTS_ERROR;
-      this.deps.onChange?.();
-    };
-
     try {
+      const url = createUrl(blob);
+      this.objectUrl = url;
+      const audio = createAudio(url);
+      this.audio = audio;
+
+      audio.onended = () => {
+        if (generation !== this.generation) return;
+        this.releaseMedia();
+        this._activeKey = null;
+        this._status = 'idle';
+        this.deps.onChange?.();
+      };
+
+      audio.onerror = () => {
+        if (generation !== this.generation) return;
+        this.releaseMedia();
+        this._activeKey = null;
+        this._status = 'idle';
+        this._error = DEFAULT_TTS_ERROR;
+        this.deps.onChange?.();
+      };
+
+      this._status = 'playing';
+      this.deps.onChange?.();
+
       await audio.play();
     } catch {
       if (generation !== this.generation) return;
