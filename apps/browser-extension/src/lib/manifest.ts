@@ -46,9 +46,14 @@ const ICONS: Record<'16' | '32' | '48' | '128', string> = {
   '128': 'icons/icon-128.png',
 };
 
+export const EXTENSION_VERSION = '0.1.1';
+
+export const EXTENSION_CSP =
+  "script-src 'self'; object-src 'self'; media-src 'self' blob:";
+
 export function createManifest(
   target: ExtensionTarget,
-  version = '1.0.0',
+  version = EXTENSION_VERSION,
 ): ExtensionManifestV3 {
   const base = {
     manifest_version: 3 as const,
@@ -75,7 +80,7 @@ export function createManifest(
       },
     ],
     content_security_policy: {
-      extension_pages: "script-src 'self'; object-src 'self'",
+      extension_pages: EXTENSION_CSP,
     },
   };
 
@@ -137,6 +142,12 @@ export function validateManifest(
   );
   if (!hasConnectScript) {
     errors.push('content_scripts must inject assets/connect.js on connect URL');
+  }
+  const csp = manifest.content_security_policy?.extension_pages ?? '';
+  if (!csp.includes("media-src 'self' blob:")) {
+    errors.push(
+      "content_security_policy.extension_pages must allow media-src 'self' blob:",
+    );
   }
   if (target === 'chromium') {
     if (!('service_worker' in manifest.background)) {

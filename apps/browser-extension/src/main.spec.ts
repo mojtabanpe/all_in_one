@@ -419,4 +419,214 @@ describe('New Tab UI (mountNewTab)', () => {
     expect(root.textContent).toContain('serene');
     expect(root.querySelector('.flashcard-examples-btn')).toBeNull();
   });
+
+  it('plays English card and example pronunciation via TTS, stops on card change/disconnect, and surfaces errors', async () => {
+    localStorage.setItem('poshtetgarm_ext_token', JSON.stringify('tok-tts'));
+
+    let cards = [
+      {
+        id: 'c1',
+        deckId: 'd1',
+        deckName: 'Core Vocabulary',
+        front: 'perseverance',
+        back: 'پشتکار',
+        examples: '- Her perseverance paid off in the end.',
+      },
+      {
+        id: 'c2',
+        deckId: 'd1',
+        deckName: 'Core Vocabulary',
+        front: 'serene',
+        back: 'آرام',
+        examples: '',
+      },
+    ];
+
+    const speechTexts: string[] = [];
+    let speechStatus = 200;
+
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+
+        if (url.endsWith('/api/extension/newtab')) {
+          return new Response(
+            JSON.stringify({
+              tehranDate: '2026-12-09',
+              user: { id: 'u1', name: 'نیما', email: null, phone: null },
+              planner: {
+                overdueTasks: [],
+                todayTasks: [],
+                completedTodayCount: 0,
+                habits: [],
+              },
+              english: {
+                dueCount: cards.length,
+                reviewedToday: 0,
+                streakDays: 3,
+                nextCards: cards,
+              },
+              health: {
+                todayCalories: 0,
+                calorieTarget: 2000,
+                mealsCount: 0,
+                workoutsThisWeek: 0,
+                weekWorkoutMinutes: 0,
+                weekGoalMinutes: 150,
+                todayWorkoutMinutes: 0,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (url.endsWith('/api/english/speech') && method === 'POST') {
+          const body = JSON.parse(String(init?.body)) as { text: string };
+          speechTexts.push(body.text);
+          if (speechStatus !== 200) {
+            return new Response(
+              JSON.stringify({
+                message: 'سهمیهٔ روزانهٔ پخش تلفظ امروز تمام شده است.',
+              }),
+              {
+                status: speechStatus,
+                headers: { 'Content-Type': 'application/json' },
+              },
+            );
+          }
+          return new Response(new Uint8Array([1, 2, 3, 4]), {
+            status: 200,
+            headers: { 'Content-Type': 'audio/mpeg' },
+          });
+        }
+
+        if (url.endsWith('/api/english/cards/c1/review') && method === 'POST') {
+          cards = cards.slice(1);
+          return new Response(JSON.stringify({ id: 'c1' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+
+        return new Response(null, { status: 404 });
+      },
+    ) as unknown as typeof fetch;
+
+    const audioInstances: {
+      url: string;
+      paused: boolean;
+      onended: (() => void) | null;
+      onerror: (() => void) | null;
+      play: ReturnType<typeof vi.fn>;
+      pause: ReturnType<typeof vi.fn>;
+    }[] = [];
+    const revokedUrls: string[] = [];
+    let urlCounter = 0;
+
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    const origAudio = globalThis.Audio;
+
+    URL.createObjectURL = vi.fn(() => `blob:test-audio-${++urlCounter}`);
+    URL.revokeObjectURL = vi.fn((u: string) => {
+      revokedUrls.push(u);
+    });
+    globalThis.Audio = vi.fn().mockImplementation(function (url: string) {
+      const inst = {
+        url,
+        paused: false,
+        onended: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+        play: vi.fn().mockResolvedValue(undefined),
+        pause: vi.fn(function () {
+          inst.paused = true;
+        }),
+      };
+      audioInstances.push(inst);
+      return inst;
+    }) as unknown as typeof Audio;
+
+    try {
+      const root = document.getElementById('app') as HTMLElement;
+      await mountNewTab(root);
+      await new Promise((r) => setTimeout(r, 20));
+
+      // Click front pronunciation button
+      const speakBtn = root.querySelector(
+        '.flashcard-speak-btn',
+      ) as HTMLButtonElement | null;
+      expect(speakBtn).not.toBeNull();
+      expect(speakBtn?.getAttribute('aria-label')).toBe('شنیدن تلفظ');
+
+      speakBtn?.click();
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(speechTexts).toEqual(['perseverance']);
+      expect(audioInstances).toHaveLength(1);
+      expect(audioInstances[0].play).toHaveBeenCalledTimes(1);
+      expect(
+        root
+          .querySelector('.flashcard-speak-btn')
+          ?.classList.contains('is-playing'),
+      ).toBe(true);
+
+      // Open helper sentences and play example pronunciation -> stops front clip
+      const toggleBtn = root.querySelector(
+        '.flashcard-examples-btn',
+      ) as HTMLButtonElement | null;
+      toggleBtn?.click();
+
+      const exampleSpeakBtn = root.querySelector(
+        '.flashcard-examples .flashcard-speak-btn',
+      ) as HTMLButtonElement | null;
+      expect(exampleSpeakBtn).not.toBeNull();
+      exampleSpeakBtn?.click();
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(speechTexts).toEqual([
+        'perseverance',
+        'Her perseverance paid off in the end.',
+      ]);
+      expect(audioInstances[0].pause).toHaveBeenCalledTimes(1);
+      expect(revokedUrls).toEqual(['blob:test-audio-1']);
+
+      // Reveal and rate card -> stops active audio and advances to next card
+      const revealBtn = Array.from(root.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('نمایش پاسخ'),
+      );
+      revealBtn?.click();
+      const goodBtn = Array.from(root.querySelectorAll('button')).find(
+        (b) => b.textContent === 'خوب',
+      );
+      goodBtn?.click();
+      await new Promise((r) => setTimeout(r, 25));
+
+      expect(audioInstances[1].pause).toHaveBeenCalledTimes(1);
+      expect(revokedUrls).toEqual(['blob:test-audio-1', 'blob:test-audio-2']);
+      expect(root.textContent).toContain('serene');
+
+      // Quota error on c2 shows Persian alert and resets button
+      speechStatus = 429;
+      const nextSpeakBtn = root.querySelector(
+        '.flashcard-speak-btn',
+      ) as HTMLButtonElement | null;
+      nextSpeakBtn?.click();
+      await new Promise((r) => setTimeout(r, 20));
+
+      const alert = root.querySelector('.flashcard-tts-error');
+      expect(alert?.textContent).toBe(
+        'سهمیهٔ روزانهٔ پخش تلفظ امروز تمام شده است.',
+      );
+      expect(
+        root
+          .querySelector('.flashcard-speak-btn')
+          ?.classList.contains('is-playing'),
+      ).toBe(false);
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+      globalThis.Audio = origAudio;
+    }
+  });
 });

@@ -252,6 +252,41 @@ export class PoshtetgarmApiClient {
     );
   }
 
+  async fetchSpeech(
+    token: string,
+    text: string,
+    voice: 'primary' | 'secondary' = 'primary',
+  ): Promise<Blob> {
+    const response = await this.doFetch(`${this.origin}/api/english/speech`, {
+      method: 'POST',
+      credentials: 'omit',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'Accept-Language': 'fa',
+      },
+      body: JSON.stringify({ text, voice }),
+    });
+    if (!response.ok) {
+      let message =
+        response.status === 429
+          ? 'سهمیهٔ روزانهٔ پخش تلفظ امروز تمام شده است.'
+          : 'امکان پخش تلفظ وجود ندارد.';
+      try {
+        const data = (await response.json()) as { message?: string | string[] };
+        if (typeof data.message === 'string' && data.message.trim()) {
+          message = data.message;
+        } else if (Array.isArray(data.message) && data.message[0]) {
+          message = data.message[0];
+        }
+      } catch {
+        // keep default Persian message
+      }
+      throw new ApiError(response.status, message);
+    }
+    return await response.blob();
+  }
+
   async sendAssistantChat(
     token: string,
     messages: AssistantMessage[],
