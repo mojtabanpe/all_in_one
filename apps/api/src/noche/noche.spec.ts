@@ -1,5 +1,6 @@
 import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
+import type { AiGateway } from '@all-in-one/api/ai';
 import type { PrismaService } from '@all-in-one/api/db';
 import type { PushService } from '../push/push.service';
 import { ToolCollector } from '../tools/tool-collector';
@@ -12,6 +13,11 @@ import {
   type NocheFetchFn,
 } from './noche-shopping.client';
 import { NocheTravelClient } from './noche-travel.client';
+import {
+  interpretUnderstanding,
+  NOCHE_ASK_WHAT,
+  NocheUnderstandService,
+} from './noche-understand.service';
 import {
   evaluateWatchAlert,
   NocheWatchService,
@@ -480,5 +486,153 @@ describe('NocheWatchService opt-in alert rule', () => {
     });
     expect(refreshedAlerted.lowestPriceToman).toBe(42_000_000);
     expect(alertSender.send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('NocheUnderstandService (PG-044 AI query step)', () => {
+  const today = '2026-12-10';
+  const now = new Date('2026-12-10T08:00:00Z');
+
+  function serviceReplying(content: string | null) {
+    const chat = vi.fn(async () => ({ content, toolCalls: [] }));
+    return {
+      chat,
+      service: new NocheUnderstandService({ chat } as unknown as AiGateway),
+    };
+  }
+
+  it('turns a chatty shopping message into a clean query with budget and never forwards raw text', async () => {
+    const { chat, service } = serviceReplying(
+      '```json\n{"kind":"shopping","summary":"گوشی سامسونگ A55 تا ۲۰ میلیون","query":"گوشی سامسونگ Galaxy A55","maxPriceToman":20000000,"sort":"cheapest"}\n```',
+    );
+    const result = await service.understand(
+      'admin-1',
+      { text: 'سلام یه گوشی سامسونگ ای ۵۵ میخوام ارزون باشه تا ۲۰ میلیون' },
+      now,
+    );
+    expect(result).toEqual({
+      kind: 'shopping',
+      summary: 'گوشی سامسونگ A55 تا ۲۰ میلیون',
+      shopping: {
+        query: 'گوشی سامسونگ Galaxy A55',
+        maxPriceToman: 20_000_000,
+        sort: 'cheapest',
+      },
+    });
+    const [userId, messages, options] = chat.mock.calls[0] as unknown as [
+      string,
+      { role: string; content: string }[],
+      { temperature: number },
+    ];
+    expect(userId).toBe('admin-1');
+    expect(options.temperature).toBeLessThanOrEqual(0.2);
+    expect(messages[0].content).toContain('2026-12-10 = 1405/09/19');
+    expect(messages[0].content).toContain('2026-12-11 = 1405/09/20');
+  });
+
+  it('asks one short question for vague or nonsense text instead of searching', async () => {
+    const { service } = serviceReplying(
+      '{"kind":"clarify","domain":null,"question":"دنبال چه کالا یا بلیطی هستی؟"}',
+    );
+    await expect(
+      service.understand('admin-1', { text: 'بیین چی چرت و پرت فرستاده' }, now),
+    ).resolves.toEqual({
+      kind: 'clarify',
+      question: 'دنبال چه کالا یا بلیطی هستی؟',
+      domain: undefined,
+    });
+  });
+
+  it('falls back to the clarifying question when the model reply has no JSON', async () => {
+    const { service } = serviceReplying('نمی‌دونم');
+    await expect(
+      service.understand(
+        'admin-1',
+        { text: 'یه چیزی', domain: 'shopping' },
+        now,
+      ),
+    ).resolves.toEqual({
+      kind: 'clarify',
+      question: NOCHE_ASK_WHAT,
+      domain: 'shopping',
+    });
+  });
+
+  it('validates travel: resolves cities, keeps the calendar date, and asks for anything missing', () => {
+    expect(
+      interpretUnderstanding(
+        {
+          kind: 'travel',
+          summary: 'پرواز تهران به مشهد فردا',
+          mode: 'flight',
+          origin: 'تهرون',
+          destination: 'mashhad',
+          date: '2026-12-11',
+          passengers: 2,
+        },
+        today,
+      ),
+    ).toEqual({
+      kind: 'travel',
+      summary: 'پرواز تهران به مشهد فردا',
+      travel: {
+        mode: 'flight',
+        origin: 'تهران',
+        destination: 'مشهد',
+        date: '2026-12-11',
+        passengers: 2,
+      },
+    });
+    const base = {
+      kind: 'travel',
+      mode: 'train',
+      origin: 'تهران',
+      destination: 'مشهد',
+      date: '2026-12-11',
+    };
+    expect(
+      interpretUnderstanding({ ...base, destination: 'ناکجا' }, today),
+    ).toMatchObject({
+      kind: 'clarify',
+      domain: 'travel',
+      question: 'از کدوم شهر به کدوم شهر؟',
+    });
+    expect(
+      interpretUnderstanding({ ...base, date: '2026-12-01' }, today),
+    ).toMatchObject({ kind: 'clarify', question: 'برای چه روزی؟' });
+    expect(
+      interpretUnderstanding({ ...base, mode: 'ship' }, today),
+    ).toMatchObject({
+      kind: 'clarify',
+      question: 'با هواپیما، قطار یا اتوبوس؟',
+    });
+  });
+
+  it('rejects empty or overlong shopping queries and drops an inverted price range', () => {
+    expect(
+      interpretUnderstanding({ kind: 'shopping', query: '  ' }, today),
+    ).toMatchObject({ kind: 'clarify', domain: 'shopping' });
+    expect(
+      interpretUnderstanding(
+        {
+          kind: 'shopping',
+          query: 'هدفون بی‌سیم',
+          minPriceToman: 5_000_000,
+          maxPriceToman: 1_000_000,
+        },
+        today,
+      ),
+    ).toEqual({
+      kind: 'shopping',
+      summary: 'جستجوی «هدفون بی‌سیم»',
+      shopping: {
+        query: 'هدفون بی‌سیم',
+        maxPriceToman: 1_000_000,
+        sort: 'relevance',
+      },
+    });
+    expect(
+      interpretUnderstanding({ kind: 'unsupported' }, today),
+    ).toMatchObject({ kind: 'unsupported' });
   });
 });

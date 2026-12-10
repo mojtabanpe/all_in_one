@@ -166,3 +166,20 @@ export interface NocheWatchDto {
   createdAt: string;
   updatedAt: string;
 }
+
+/**
+ * Natural-language request for Noocheh's own AI step (PG-044). The model turns it into a clean shopping or
+ * travel query, or one short clarifying question; raw user text never reaches Digikala, Torob or Alibaba.
+ */
+export const nocheUnderstandSchema = z.object({
+  text: z.string().check(z.trim(), z.minLength(1), z.maxLength(600)),
+  /** The open tab, a hint only. */
+  domain: z.optional(z.enum(NOCHE_DOMAINS)),
+});
+export type NocheUnderstandInput = z.infer<typeof nocheUnderstandSchema>;
+
+export type NocheUnderstanding =
+  | { kind: 'shopping'; summary: string; shopping: NocheShoppingQuery }
+  | { kind: 'travel'; summary: string; travel: NocheTravelQuery }
+  | { kind: 'clarify'; question: string; domain?: NocheDomain }
+  | { kind: 'unsupported'; message: string };

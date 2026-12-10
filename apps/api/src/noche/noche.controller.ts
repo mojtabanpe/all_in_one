@@ -21,6 +21,9 @@ import {
   type NocheTravelQuery,
   nocheTravelQuerySchema,
   type NocheTravelResult,
+  type NocheUnderstandInput,
+  nocheUnderstandSchema,
+  type NocheUnderstanding,
   type NocheWatchDto,
   type UpdateNocheWatchInput,
   updateNocheWatchSchema,
@@ -28,6 +31,7 @@ import {
 import { NocheAccessGuard } from './noche-access';
 import { NocheShoppingClient } from './noche-shopping.client';
 import { NocheTravelClient } from './noche-travel.client';
+import { NocheUnderstandService } from './noche-understand.service';
 import { NocheWatchService } from './noche-watch.service';
 
 @Controller('noche')
@@ -37,7 +41,19 @@ export class NocheController {
     private readonly shopping: NocheShoppingClient,
     private readonly travel: NocheTravelClient,
     private readonly watches: NocheWatchService,
+    private readonly understanding: NocheUnderstandService,
   ) {}
+
+  /** Our own AI step: plain text in, a clean store query or one short question out (PG-044). */
+  @Post('understand')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  understand(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: nocheUnderstandSchema }) input: NocheUnderstandInput,
+  ): Promise<NocheUnderstanding> {
+    return this.understanding.understand(user.id, input);
+  }
 
   @Post('search/shopping')
   @HttpCode(200)
