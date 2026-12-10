@@ -1,9 +1,13 @@
+/**
+ * Well-known city spellings (Persian, English, airport codes) with their flight and bus codes.
+ * It is a fast path and spelling helper only: any other city is looked up in Alibaba's own
+ * location data (see noche-locations.ts). Train codes come from Alibaba's station list.
+ */
 export interface IranCity {
   nameFa: string;
   nameEn: string;
   slug: string;
   iata?: string;
-  trainCode?: number;
   busCode?: string;
   aliases: readonly string[];
 }
@@ -14,7 +18,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Tehran',
     slug: 'tehran',
     iata: 'THR',
-    trainCode: 1,
     busCode: '11320000',
     aliases: ['تهران', 'تهرون', 'tehran', 'thr', 'ika'],
   },
@@ -23,7 +26,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Mashhad',
     slug: 'mashhad',
     iata: 'MHD',
-    trainCode: 191,
     busCode: '31310000',
     aliases: ['مشهد', 'mashhad', 'mhd'],
   },
@@ -32,7 +34,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Isfahan',
     slug: 'isfahan',
     iata: 'IFN',
-    trainCode: 243,
     busCode: '21310000',
     aliases: ['اصفهان', 'isfahan', 'esfahan', 'ifn'],
   },
@@ -41,7 +42,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Shiraz',
     slug: 'shiraz',
     iata: 'SYZ',
-    trainCode: 311,
     busCode: '41310000',
     aliases: ['شیراز', 'shiraz', 'syz'],
   },
@@ -50,7 +50,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Tabriz',
     slug: 'tabriz',
     iata: 'TBZ',
-    trainCode: 28,
     busCode: '26310000',
     aliases: ['تبریز', 'tabriz', 'tbz'],
   },
@@ -59,7 +58,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Kerman',
     slug: 'kerman',
     iata: 'KER',
-    trainCode: 161,
     busCode: '45310000',
     aliases: ['کرمان', 'kerman', 'ker'],
   },
@@ -68,7 +66,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Ahvaz',
     slug: 'ahvaz',
     iata: 'AWZ',
-    trainCode: 110,
     busCode: '36310000',
     aliases: ['اهواز', 'ahvaz', 'ahwaz', 'awz'],
   },
@@ -91,7 +88,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Rasht',
     slug: 'rasht',
     iata: 'RAS',
-    trainCode: 441,
     busCode: '54310000',
     aliases: ['رشت', 'rasht', 'ras'],
   },
@@ -100,7 +96,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Yazd',
     slug: 'yazd',
     iata: 'AZD',
-    trainCode: 150,
     busCode: '95310000',
     aliases: ['یزد', 'yazd', 'azd'],
   },
@@ -109,7 +104,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Bandar Abbas',
     slug: 'bandar-abbas',
     iata: 'BND',
-    trainCode: 165,
     busCode: '84310000',
     aliases: ['بندرعباس', 'بندر عباس', 'bandar abbas', 'bandarabbas', 'bnd'],
   },
@@ -118,7 +112,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Sari',
     slug: 'sari',
     iata: 'SRY',
-    trainCode: 75,
     busCode: '16310000',
     aliases: ['ساری', 'sari', 'sry'],
   },
@@ -135,7 +128,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Kermanshah',
     slug: 'kermanshah',
     iata: 'KSH',
-    trainCode: 350,
     busCode: '75310000',
     aliases: ['کرمانشاه', 'kermanshah', 'ksh'],
   },
@@ -144,7 +136,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Hamadan',
     slug: 'hamadan',
     iata: 'HDM',
-    trainCode: 345,
     busCode: '75320000',
     aliases: ['همدان', 'hamadan', 'hamedan', 'hdm'],
   },
@@ -161,7 +152,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Zahedan',
     slug: 'zahedan',
     iata: 'ZAH',
-    trainCode: 168,
     busCode: '61310000',
     aliases: ['زاهدان', 'zahedan', 'zah'],
   },
@@ -170,7 +160,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameEn: 'Gorgan',
     slug: 'gorgan',
     iata: 'GBT',
-    trainCode: 81,
     busCode: '97310000',
     aliases: ['گرگان', 'gorgan', 'gbt'],
   },
@@ -216,7 +205,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameFa: 'قم',
     nameEn: 'Qom',
     slug: 'qom',
-    trainCode: 141,
     busCode: '94310000',
     aliases: ['قم', 'qom'],
   },
@@ -224,7 +212,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameFa: 'کاشان',
     nameEn: 'Kashan',
     slug: 'kashan',
-    trainCode: 145,
     busCode: '21320000',
     aliases: ['کاشان', 'kashan'],
   },
@@ -232,7 +219,6 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameFa: 'زنجان',
     nameEn: 'Zanjan',
     slug: 'zanjan',
-    trainCode: 16,
     busCode: '67310000',
     aliases: ['زنجان', 'zanjan'],
   },
@@ -240,13 +226,12 @@ export const IRAN_CITIES: readonly IranCity[] = [
     nameFa: 'قزوین',
     nameEn: 'Qazvin',
     slug: 'qazvin',
-    trainCode: 8,
     busCode: '98310000',
     aliases: ['قزوین', 'qazvin'],
   },
 ];
 
-function normalizeCityKey(raw: string): string {
+export function normalizeCityKey(raw: string): string {
   return raw
     .trim()
     .toLowerCase()

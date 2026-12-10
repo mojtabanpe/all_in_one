@@ -4,8 +4,13 @@ import type {
   NocheTravelQuery,
   NocheTravelResult,
 } from '@all-in-one/shared/schemas';
-import { type IranCity, isoToJalaliSlug, resolveIranCity } from './iran-cities';
+import { isoToJalaliSlug } from './iran-cities';
 import { NocheCache } from './noche-cache';
+import {
+  NocheLocationsService,
+  placeMessage,
+  type TravelPlace,
+} from './noche-locations';
 import { NOCHE_FETCH, type NocheFetchFn } from './noche-shopping.client';
 
 const TRAVEL_CACHE_TTL_MS = 15 * 60_000;
@@ -42,6 +47,10 @@ interface AlibabaTrainRaw {
   trainNumber?: number | string;
   wagonName?: string;
   corporationName?: string;
+  companyName?: string;
+  departureDateTime?: string;
+  /** "09:50:00" */
+  timeOfArrival?: string;
   moveDateTime?: string;
   exitDateTime?: string;
   arrivalDateTime?: string;
@@ -67,12 +76,15 @@ interface AlibabaBusRaw {
 export class NocheTravelClient {
   private readonly logger = new Logger(NocheTravelClient.name);
   private readonly fetchFn: NocheFetchFn;
+  private readonly locations: NocheLocationsService;
 
   constructor(
     private readonly cache: NocheCache,
     @Optional() @Inject(NOCHE_FETCH) fetchFn?: NocheFetchFn,
+    @Optional() locations?: NocheLocationsService,
   ) {
     this.fetchFn = fetchFn ?? globalThis.fetch.bind(globalThis);
+    this.locations = locations ?? new NocheLocationsService(cache, fetchFn);
   }
 
   async search(
@@ -83,38 +95,34 @@ export class NocheTravelClient {
     const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), 10);
     const jalaliDate = isoToJalaliSlug(input.date);
 
-    const originCity = resolveIranCity(input.origin);
-    const destCity = resolveIranCity(input.destination);
-    if (!originCity || !destCity) {
-      const missing = !originCity ? input.origin : input.destination;
-      return {
-        query: { ...input, passengers, limit },
-        originName: originCity?.nameFa ?? input.origin,
-        destinationName: destCity?.nameFa ?? input.destination,
-        jalaliDate,
-        items: [],
-        lowestPriceToman: null,
-        cached: false,
-        warnings: [
-          `شهر «${missing}» در فهرست شهرهای پشتیبانی‌شده پیدا نشد. نام شهر را به فارسی یا انگلیسی وارد کنید (مثلاً تهران، کرمان، مشهد).`,
-        ],
-        fetchedAt: new Date().toISOString(),
-      };
-    }
+    const [originLookup, destLookup] = await Promise.all([
+      this.locations.resolve(input.origin, input.mode),
+      this.locations.resolve(input.destination, input.mode),
+    ]);
+    const empty = (warning: string): NocheTravelResult => ({
+      query: { ...input, passengers, limit },
+      originName:
+        originLookup.status === 'ok' ? originLookup.place.nameFa : input.origin,
+      destinationName:
+        destLookup.status === 'ok'
+          ? destLookup.place.nameFa
+          : input.destination,
+      jalaliDate,
+      items: [],
+      lowestPriceToman: null,
+      cached: false,
+      warnings: [warning],
+      fetchedAt: new Date().toISOString(),
+    });
+    if (originLookup.status !== 'ok')
+      return empty(placeMessage(originLookup, input.origin, input.mode));
+    if (destLookup.status !== 'ok')
+      return empty(placeMessage(destLookup, input.destination, input.mode));
+    const originCity = originLookup.place;
+    const destCity = destLookup.place;
 
-    if (originCity.slug === destCity.slug) {
-      return {
-        query: { ...input, passengers, limit },
-        originName: originCity.nameFa,
-        destinationName: destCity.nameFa,
-        jalaliDate,
-        items: [],
-        lowestPriceToman: null,
-        cached: false,
-        warnings: ['مبدا و مقصد نمی‌توانند یکسان باشند.'],
-        fetchedAt: new Date().toISOString(),
-      };
-    }
+    if (originCity.routeCode === destCity.routeCode)
+      return empty('مبدا و مقصد نمی‌توانند یکسان باشند.');
 
     const normalizedQuery: NocheTravelQuery = {
       mode: input.mode,
@@ -130,8 +138,8 @@ export class NocheTravelClient {
 
     const cacheKey = `travel:${JSON.stringify({
       mode: normalizedQuery.mode,
-      origin: originCity.slug,
-      dest: destCity.slug,
+      origin: originCity.searchCode,
+      dest: destCity.searchCode,
       date: normalizedQuery.date,
       passengers,
       max: normalizedQuery.maxPriceToman ?? null,
@@ -161,8 +169,8 @@ export class NocheTravelClient {
 
   private async fetchRoute(
     query: NocheTravelQuery,
-    origin: IranCity,
-    dest: IranCity,
+    origin: TravelPlace,
+    dest: TravelPlace,
     jalaliDate: string,
     passengers: number,
     limit: number,
@@ -237,19 +245,13 @@ export class NocheTravelClient {
   }
 
   private async fetchFlights(
-    origin: IranCity,
-    dest: IranCity,
+    origin: TravelPlace,
+    dest: TravelPlace,
     isoDate: string,
     jalaliDate: string,
     passengers: number,
   ): Promise<NocheTravelItem[]> {
-    if (!origin.iata || !dest.iata) {
-      throw new Error(
-        'NOCHE_USER:برای یکی از شهرهای انتخابی فرودگاه داخلی ثبت نشده است.',
-      );
-    }
-
-    const bookingUrl = `https://www.alibaba.ir/flights/${origin.iata}-${dest.iata}?adult=${passengers}&child=0&infant=0&departing=${jalaliDate}`;
+    const bookingUrl = `https://www.alibaba.ir/flights/${origin.routeCode}-${dest.routeCode}?adult=${passengers}&child=0&infant=0&departing=${jalaliDate}`;
 
     const createResp = await this.fetchFn(
       'https://ws.alibaba.ir/api/v1/flights/domestic/available',
@@ -257,8 +259,8 @@ export class NocheTravelClient {
         method: 'POST',
         headers: ALIBABA_HEADERS,
         body: JSON.stringify({
-          origin: origin.iata,
-          destination: dest.iata,
+          origin: origin.searchCode,
+          destination: dest.searchCode,
           departureDate: isoDate,
           adult: passengers,
           child: 0,
@@ -326,19 +328,13 @@ export class NocheTravelClient {
   }
 
   private async fetchTrains(
-    origin: IranCity,
-    dest: IranCity,
+    origin: TravelPlace,
+    dest: TravelPlace,
     isoDate: string,
     jalaliDate: string,
     passengers: number,
   ): Promise<NocheTravelItem[]> {
-    if (!origin.trainCode || !dest.trainCode) {
-      throw new Error(
-        'NOCHE_USER:برای یکی از این شهرها ایستگاه قطار پشتیبانی نشده است.',
-      );
-    }
-
-    const bookingUrl = `https://www.alibaba.ir/train/${origin.slug}-${dest.slug}?adult=${passengers}&departing=${jalaliDate}`;
+    const bookingUrl = `https://www.alibaba.ir/train/${origin.routeCode}-${dest.routeCode}?adult=${passengers}&child=0&infant=0&departing=${jalaliDate}`;
 
     const createResp = await this.fetchFn(
       'https://ws.alibaba.ir/api/v2/train/available',
@@ -346,8 +342,8 @@ export class NocheTravelClient {
         method: 'POST',
         headers: ALIBABA_HEADERS,
         body: JSON.stringify({
-          origin: origin.trainCode,
-          destination: dest.trainCode,
+          origin: Number(origin.searchCode),
+          destination: Number(dest.searchCode),
           departureDate: isoDate,
           passengerCount: passengers,
           ticketType: 'Family',
@@ -377,9 +373,11 @@ export class NocheTravelClient {
     if (!pollResp.ok) {
       throw new Error(`Alibaba train poll HTTP ${pollResp.status}`);
     }
+    // This endpoint answers without the usual { result } wrapper; accept both shapes.
     const polled = (await parseJsonSafe(pollResp)) as {
       success?: boolean;
       error?: { message?: string };
+      departing?: AlibabaTrainRaw[];
       result?: { departing?: AlibabaTrainRaw[] };
     };
     if (polled?.success === false) {
@@ -387,14 +385,17 @@ export class NocheTravelClient {
         'NOCHE_USER:سرویس ریلی در حال حاضر پاسخ‌گو نیست؛ کمی بعد دوباره تلاش کنید.',
       );
     }
-    const departing = Array.isArray(polled?.result?.departing)
-      ? polled.result.departing
-      : [];
+    const departing = Array.isArray(polled?.departing)
+      ? polled.departing
+      : Array.isArray(polled?.result?.departing)
+        ? polled.result.departing
+        : [];
 
     return departing
       .filter((t) => (t.cost ?? t.fullPrice ?? 0) > 0)
       .map((t, idx) => {
-        const carrier = t.corporationName?.trim() || 'قطار';
+        const carrier =
+          t.companyName?.trim() || t.corporationName?.trim() || 'قطار';
         const wagon = t.wagonName?.trim() || '';
         const rial = t.cost ?? t.fullPrice ?? 0;
         const seats = t.seat ?? t.counting;
@@ -406,8 +407,13 @@ export class NocheTravelClient {
           carrier,
           origin: origin.nameFa,
           destination: dest.nameFa,
-          departureTime: extractTime(t.moveDateTime ?? t.exitDateTime),
-          arrivalTime: extractTime(t.arrivalDateTime) || undefined,
+          departureTime: extractTime(
+            t.departureDateTime ?? t.exitDateTime ?? t.moveDateTime,
+          ),
+          arrivalTime:
+            extractTime(t.arrivalDateTime) ||
+            t.timeOfArrival?.slice(0, 5) ||
+            undefined,
           priceToman: Math.round(rial / 10),
           seatsLeft: typeof seats === 'number' ? seats : undefined,
           className: wagon || undefined,
@@ -417,22 +423,16 @@ export class NocheTravelClient {
   }
 
   private async fetchBuses(
-    origin: IranCity,
-    dest: IranCity,
+    origin: TravelPlace,
+    dest: TravelPlace,
     isoDate: string,
     jalaliDate: string,
     passengers: number,
   ): Promise<NocheTravelItem[]> {
-    if (!origin.busCode || !dest.busCode) {
-      throw new Error(
-        'NOCHE_USER:برای یکی از این شهرها پایانه اتوبوس پشتیبانی نشده است.',
-      );
-    }
-
-    const bookingUrl = `https://www.alibaba.ir/bus/${origin.slug}-${dest.slug}?departing=${jalaliDate}`;
+    const bookingUrl = `https://www.alibaba.ir/bus/${origin.routeCode}-${dest.routeCode}?departing=${jalaliDate}`;
     const params = new URLSearchParams({
-      orginCityCode: origin.busCode,
-      destinationCityCode: dest.busCode,
+      orginCityCode: origin.searchCode,
+      destinationCityCode: dest.searchCode,
       requestDate: isoDate,
       passengerCount: String(passengers),
     });
