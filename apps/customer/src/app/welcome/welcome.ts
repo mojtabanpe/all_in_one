@@ -62,6 +62,16 @@ const LEVEL_NAMES: Record<StarterDeck['level'], string> = {
   C1: 'پیشرفته',
 };
 
+/** Tehran calendar day (`YYYY-MM-DD`), optionally shifted by whole days. */
+export function tehranIsoDate(now = new Date(), offsetDays = 0): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tehran',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(now.getTime() + offsetDays * 86_400_000));
+}
+
 /** Breakfast until 11, lunch until 16, dinner until 22, otherwise a snack. */
 export function mealTypeAt(hour: number): MealType {
   if (hour >= 5 && hour < 11) return 'BREAKFAST';
@@ -167,16 +177,44 @@ export function mealTypeAt(hour: number): MealType {
           <section aioCard aria-labelledby="welcome-heading">
             <div aioCardHeader>
               <h1 aioCardTitle id="welcome-heading" class="text-xl">
-                {{ 'اولین کار امروزت چیست؟' | aioTranslate }}
+                {{ 'اولین کارت چیست؟' | aioTranslate }}
               </h1>
               <p aioCardDescription>
                 {{
-                  'یکی از این‌ها را بردار یا کار خودت را بنویس. بعداً می‌توانی عوضش کنی.'
+                  'به‌طور پیش‌فرض برای فردا صبح ساعت ۹ ثبت می‌شود تا فردا یادت بیندازیم؛ اگر خواستی برای امروز بگذار.'
                     | aioTranslate
                 }}
               </p>
             </div>
             <div aioCardContent class="flex flex-col gap-3">
+              <div
+                class="grid grid-cols-2 gap-2"
+                role="group"
+                [attr.aria-label]="'زمان انجام کار' | aioTranslate"
+              >
+                <button
+                  aioBtn
+                  type="button"
+                  class="min-h-11"
+                  [variant]="taskDay() === 'tomorrow' ? 'default' : 'outline'"
+                  [attr.aria-pressed]="taskDay() === 'tomorrow'"
+                  [disabled]="busy()"
+                  (click)="taskDay.set('tomorrow')"
+                >
+                  {{ 'فردا صبح (۹:۰۰)' | aioTranslate }}
+                </button>
+                <button
+                  aioBtn
+                  type="button"
+                  class="min-h-11"
+                  [variant]="taskDay() === 'today' ? 'default' : 'outline'"
+                  [attr.aria-pressed]="taskDay() === 'today'"
+                  [disabled]="busy()"
+                  (click)="taskDay.set('today')"
+                >
+                  {{ 'امروز' | aioTranslate }}
+                </button>
+              </div>
               @for (title of taskIdeas; track title) {
                 <button
                   aioBtn
@@ -210,7 +248,11 @@ export function mealTypeAt(hour: number): MealType {
                   aioAsyncButton
                   type="submit"
                   class="min-h-11"
-                  label="ثبت برای امروز"
+                  [label]="
+                    taskDay() === 'tomorrow'
+                      ? 'ثبت برای فردا صبح'
+                      : 'ثبت برای امروز'
+                  "
                   busyLabel="در حال ثبت"
                   [busy]="busy()"
                   [disabled]="busy()"
@@ -391,6 +433,8 @@ export function mealTypeAt(hour: number): MealType {
                   [disabled]="push.busy()"
                   (click)="enableReminders()"
                 ></button>
+                <!-- Offer one-tap Telegram reminders from day 0 without waiting for web push to fail (PG-042). -->
+                <web-telegram-offer entry="notify_failed" />
                 <button
                   aioBtn
                   variant="ghost"
@@ -501,6 +545,8 @@ export class Welcome {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly reminderFailed = signal(false);
+  /** Default to tomorrow morning so day 1 always has an open task and a morning reminder (PG-042). */
+  protected readonly taskDay = signal<'tomorrow' | 'today'>('tomorrow');
   protected readonly step = computed(() => {
     if (this.target()) return 'reminder';
     if (this.state.isLoading() && this.chosen() === undefined) return 'loading';
@@ -614,10 +660,12 @@ export class Welcome {
       return Promise.resolve();
     }
     return this.run(async () => {
+      const tomorrow = this.taskDay() === 'tomorrow';
       await firstValueFrom(
         this.http.post(`${this.api}/planner/tasks`, {
           title,
-          date: toIsoDate(new Date()),
+          date: tehranIsoDate(new Date(), tomorrow ? 1 : 0),
+          ...(tomorrow ? { time: '09:00', reminders: ['TRIGGER:PT0M'] } : {}),
         }),
       );
       this.done(GOAL_APP_PATHS.planner);

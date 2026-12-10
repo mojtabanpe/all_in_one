@@ -92,13 +92,14 @@ describe('reminders sheet', () => {
     link.flush({ url: 'https://t.me/b' });
   });
 
-  it('adds nothing to the general reminders sheet until enabling fails', async () => {
+  it('offers Telegram from the start on the general reminders sheet too', async () => {
     const { element, http, status, click, track } = await setup('');
-    http.expectNone('/api/telegram/status');
-    expect(element.textContent).not.toContain('تلگرام');
-    await click('روشن‌کردن یادآوری‌ها');
     await status();
+    expect(element.textContent).toContain('روشن‌کردن یادآوری‌ها');
     expect(element.textContent).toContain('یادآور در تلگرام');
     expect(track.mock.calls).toEqual([['tg_offer_viewed_notify']]);
+    await click('روشن‌کردن یادآوری‌ها');
+    http.expectNone('/api/telegram/status');
+    expect(element.textContent).toContain('اجازهٔ اعلان بسته است');
   });
 });

@@ -19,7 +19,9 @@ describe('informational account SMS', () => {
   function setup({
     createdAt = daysAgo(1),
     notices = [] as { kind: string; createdAt: Date }[],
+    localDevices = [] as { lastAt: Date }[],
     established = false,
+    returnedAfterSignup = false,
     tasks = [] as { kind: string }[],
     cards = 0,
     access = { tier: 'trial', trialUntil: daysAgo(-5).toISOString() } as Record<
@@ -32,7 +34,13 @@ describe('informational account SMS', () => {
     const db = {
       user: {
         findMany: vi.fn(async () => [
-          { id: 'u1', phone: '+989121234567', createdAt, smsNotices: rows },
+          {
+            id: 'u1',
+            phone: '+989121234567',
+            createdAt,
+            smsNotices: rows,
+            localReminderDevices: localDevices,
+          },
         ]),
       },
       smsNotice: {
@@ -49,11 +57,23 @@ describe('informational account SMS', () => {
         }),
       },
       plannerTask: {
-        findFirst: vi.fn().mockResolvedValue(established ? {} : null),
+        findFirst: vi.fn(
+          async ({ where }: { where: Record<string, unknown> }) =>
+            where.createdAt
+              ? returnedAfterSignup
+                ? { userId: 'u1' }
+                : null
+              : established
+                ? { userId: 'u1' }
+                : null,
+        ),
       },
       englishCard: {
         findFirst: vi.fn().mockResolvedValue(null),
         count: vi.fn().mockResolvedValue(cards),
+      },
+      englishReviewDay: {
+        findFirst: vi.fn().mockResolvedValue(null),
       },
       mealLog: { findFirst: vi.fn().mockResolvedValue(null) },
       workoutLog: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -72,7 +92,7 @@ describe('informational account SMS', () => {
   const sent = (send: ReturnType<typeof setup>['send']) =>
     send.mock.calls.map(([kind, , params]) => [kind, params]);
 
-  it('only looks at confirmed phones without a push device that did not turn it off', async () => {
+  it('only looks at confirmed phones without a push subscription that did not turn it off', async () => {
     const { db, sweep } = setup();
     await sweep.tick(now);
     expect(db.user.findMany.mock.calls[0][0].where).toMatchObject({
@@ -80,14 +100,62 @@ describe('informational account SMS', () => {
       phone: { not: null },
       phoneVerifiedAt: { not: null },
       pushSubscriptions: { none: {} },
-      localReminderDevices: {
-        none: { lastAt: { gte: new Date(now.getTime() - 14 * 86_400_000) } },
-      },
       OR: [
         { progressNotification: null },
         { progressNotification: { sms: true } },
       ],
     });
+    expect(
+      db.user.findMany.mock.calls[0][0].select.localReminderDevices,
+    ).toMatchObject({
+      where: { lastAt: { gte: new Date(now.getTime() - 14 * 86_400_000) } },
+      select: { lastAt: true },
+    });
+  });
+
+  it('reaches unreturned Android local-reminder users on days 2 and 3, but skips those who returned (PG-042)', async () => {
+    templates.firstStep = true;
+    const unreturnedDay2 = setup({
+      createdAt: daysAgo(2),
+      localDevices: [{ lastAt: daysAgo(2) }],
+    });
+    await unreturnedDay2.sweep.tick(now);
+    expect(sent(unreturnedDay2.send)).toEqual([['FIRST_STEP', {}]]);
+
+    const returnedByDeviceDay2 = setup({
+      createdAt: daysAgo(2),
+      localDevices: [{ lastAt: daysAgo(1) }],
+    });
+    await returnedByDeviceDay2.sweep.tick(now);
+    expect(returnedByDeviceDay2.send).not.toHaveBeenCalled();
+
+    const unreturnedDay3 = setup({
+      createdAt: daysAgo(3),
+      localDevices: [{ lastAt: daysAgo(3) }],
+      tasks: [{ kind: 'TASK' }],
+    });
+    await unreturnedDay3.sweep.tick(now);
+    expect(sent(unreturnedDay3.send)).toEqual([
+      ['DAILY_SUMMARY', { count: '1' }],
+    ]);
+
+    const returnedByActionDay3 = setup({
+      createdAt: daysAgo(3),
+      localDevices: [{ lastAt: daysAgo(3) }],
+      returnedAfterSignup: true,
+      tasks: [{ kind: 'TASK' }],
+    });
+    await returnedByActionDay3.sweep.tick(now);
+    expect(returnedByActionDay3.send).not.toHaveBeenCalled();
+
+    // Day 1 ACCOUNT_READY and TRIAL_ENDING stay off for Android local-reminder users.
+    const day1Android = setup({
+      createdAt: daysAgo(1),
+      localDevices: [{ lastAt: daysAgo(1) }],
+    });
+    await day1Android.sweep.tick(now);
+    expect(day1Android.send).not.toHaveBeenCalled();
+    templates.firstStep = false;
   });
 
   it('tells an account that did nothing that it is ready, once, the day after signup', async () => {

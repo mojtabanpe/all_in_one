@@ -30,7 +30,11 @@ import {
   LOCAL_SCHEDULE_LIMIT,
   type LocalScheduleQuery,
 } from '@all-in-one/shared/schemas';
-import { PushService, type LocalReminderClient } from './push.service';
+import {
+  PushService,
+  withLocalReminderSource,
+  type LocalReminderClient,
+} from './push.service';
 import { storeFromUserAgent } from '../in-app-notifications';
 import { SmsNotices } from './sms-notices';
 import { TrialEndingPush } from './trial-ending';
@@ -77,7 +81,10 @@ class PushController {
       this.push.localSchedule(user.id, language),
       this.trialEnding.localReminder(user.id, language).catch(() => null),
     ]);
-    const schedule = (trial ? [...items, trial] : items)
+    const taggedTrial = trial
+      ? { ...trial, url: withLocalReminderSource(trial.url) }
+      : null;
+    const schedule = (taggedTrial ? [...items, taggedTrial] : items)
       .sort((a, b) => a.at - b.at)
       .slice(0, LOCAL_SCHEDULE_LIMIT);
     await this.push.recordLocalDevice(

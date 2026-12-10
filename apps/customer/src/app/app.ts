@@ -1,8 +1,10 @@
-import { Component, DestroyRef, inject } from '@angular/core';
+import { afterNextRender, Component, DestroyRef, inject } from '@angular/core';
 import { httpResource } from '@angular/common/http';
-import type {
-  BillingAccessState,
-  BillingRewardOffer,
+import {
+  LOCAL_REMINDER_SOURCE_PARAM,
+  LOCAL_REMINDER_SOURCE_VALUE,
+  type BillingAccessState,
+  type BillingRewardOffer,
 } from '@all-in-one/shared/schemas';
 import { API_BASE_URL, GrowthAnalytics } from '@all-in-one/web/shared';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -184,9 +186,11 @@ export class App {
     this.offers.value().some((offer) => offer.status === 'available');
 
   constructor() {
-    inject(GrowthAnalytics).startClientTracking();
+    const growth = inject(GrowthAnalytics);
+    growth.startClientTracking();
     inject(ReferralCapture).start();
     inject(AioKeyboard).start();
+    this.watchLocalReminderClicks(growth);
     // The service worker only focuses the open window (navigating first loses the
     // click's focus permission), so the running app routes to the notification here.
     inject(SwPush, { optional: true })
@@ -198,6 +202,34 @@ export class App {
         );
       });
     this.watchPendingPushClicks();
+  }
+
+  /** Records when the Android app was opened from a scheduled local reminder and strips the marker param (PG-042). */
+  private watchLocalReminderClicks(growth: GrowthAnalytics) {
+    if (typeof window === 'undefined') return;
+    const capture = () => {
+      const url = new URL(window.location.href);
+      if (
+        url.searchParams.get(LOCAL_REMINDER_SOURCE_PARAM) !==
+        LOCAL_REMINDER_SOURCE_VALUE
+      )
+        return;
+      void growth.track('local_reminder_clicked');
+      url.searchParams.delete(LOCAL_REMINDER_SOURCE_PARAM);
+      const next = `${url.pathname}${url.search}${url.hash}`;
+      try {
+        window.history.replaceState(window.history.state, '', next);
+      } catch {
+        /* Ignore history restrictions in constrained WebViews. */
+      }
+    };
+    afterNextRender(() => capture());
+    this.router.events
+      .pipe(
+        filter((e) => e instanceof NavigationEnd),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => capture());
   }
 
   private readonly router = inject(Router);

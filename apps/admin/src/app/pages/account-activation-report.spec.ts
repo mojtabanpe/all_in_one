@@ -166,6 +166,17 @@ describe('Account activation report', () => {
         { signupPlatform: 'web', metrics: overall },
         { signupPlatform: null, metrics: unknownMetrics },
       ],
+      byGoal: [
+        { goal: 'planner', metrics: overall },
+        { goal: 'english', metrics: unknownMetrics },
+        { goal: null, metrics: unknownMetrics },
+      ],
+      byReminderChannel: [
+        { channel: 'telegram', metrics: overall },
+        { channel: 'web_push', metrics: unknownMetrics },
+        { channel: 'android_local', metrics: unknownMetrics },
+        { channel: 'sms_only', metrics: unknownMetrics },
+      ],
     } satisfies GrowthAccountActivationReport;
     // A contract drift: individual fields must never be shown even if sent.
     request().flush({
@@ -174,10 +185,20 @@ describe('Account activation report', () => {
     });
     await fixture.whenStable();
 
-    const [total, source, platform] = element.querySelectorAll('table');
+    const [total, goal, channel, source, platform] =
+      element.querySelectorAll('table');
     expect(total.caption?.textContent).toContain('کل حساب‌ها در بازه');
+    expect(goal.caption?.textContent).toContain('به تفکیک هدف انتخاب‌شده');
+    expect(goal.textContent).toContain('برنامه‌ریز');
+    expect(goal.textContent).toContain('انگلیسی');
+    expect(goal.textContent).toContain('بدون هدف');
+    expect(channel.caption?.textContent).toContain('به تفکیک کانال یادآوری');
+    expect(channel.textContent).toContain('تلگرام');
+    expect(channel.textContent).toContain('اعلان وب');
+    expect(channel.textContent).toContain('اعلان محلی اندروید');
+    expect(channel.textContent).toContain('فقط پیامک');
     // PG-024: each table has a visible title and legend above it.
-    for (const table of [total, source, platform]) {
+    for (const table of [total, goal, channel, source, platform]) {
       const card = table.closest('section') as HTMLElement;
       const heading = card.querySelector('h3') as HTMLElement;
       expect(heading.textContent?.trim()).toBe(
@@ -353,7 +374,7 @@ describe('Account activation report', () => {
     expect(text).toContain('بدون بررسی دامنهٔ تست): ۲');
     expect(text).not.toContain('ممکن است کم‌شمارش باشد');
     expect(element.querySelector('[role="status"]')).toBeNull();
-    const platform = element.querySelectorAll('table')[2];
+    const platform = element.querySelectorAll('table')[4];
     expect(platform.tBodies[0].rows[0].cells[0].textContent).toContain('سایر');
     expect(
       element.querySelectorAll('table')[0].tBodies[0].rows[0].cells[4]

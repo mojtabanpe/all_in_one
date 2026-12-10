@@ -15,6 +15,8 @@ import {
 import type {
   GrowthAccountActivationReport,
   GrowthAccountActivationSource,
+  GrowthReminderChannel,
+  OnboardingGoal,
 } from '@all-in-one/shared/schemas';
 import { API_BASE_URL } from '@all-in-one/web/shared';
 
@@ -42,6 +44,32 @@ function sourceLabel(source: GrowthAccountActivationSource | null): {
       return { label: 'سایر', translate: true };
     default:
       return { label: source, translate: false };
+  }
+}
+
+function goalLabel(goal: OnboardingGoal | null): string {
+  switch (goal) {
+    case 'planner':
+      return 'برنامه‌ریز';
+    case 'english':
+      return 'انگلیسی';
+    case 'health':
+      return 'سلامت';
+    default:
+      return 'بدون هدف';
+  }
+}
+
+function reminderChannelLabel(channel: GrowthReminderChannel): string {
+  switch (channel) {
+    case 'telegram':
+      return 'تلگرام';
+    case 'web_push':
+      return 'اعلان وب';
+    case 'android_local':
+      return 'اعلان محلی اندروید';
+    case 'sms_only':
+      return 'فقط پیامک';
   }
 }
 
@@ -372,7 +400,13 @@ export class AccountActivationReport {
 
   protected readonly groups = computed(() => {
     if (!this.report.hasValue()) return [];
-    const { overall, bySource, bySignupPlatform } = this.report.value();
+    const {
+      overall,
+      bySource,
+      bySignupPlatform,
+      byGoal = [],
+      byReminderChannel = [],
+    } = this.report.value();
     return [
       {
         title: 'کل حساب‌ها در بازه',
@@ -385,6 +419,26 @@ export class AccountActivationReport {
             metrics: overall,
           },
         ],
+      },
+      {
+        title: 'به تفکیک هدف انتخاب‌شده',
+        heading: 'هدف انتخاب‌شده',
+        rows: byGoal.map(({ goal, metrics }) => ({
+          key: goal ?? 'none',
+          label: goalLabel(goal),
+          translate: true,
+          metrics,
+        })),
+      },
+      {
+        title: 'به تفکیک کانال یادآوری',
+        heading: 'کانال یادآوری',
+        rows: byReminderChannel.map(({ channel, metrics }) => ({
+          key: channel,
+          label: reminderChannelLabel(channel),
+          translate: true,
+          metrics,
+        })),
       },
       {
         title: 'به تفکیک منبع جذب',

@@ -47,6 +47,7 @@ describe('Growth data boundaries', () => {
       'notify_enabled',
       'notify_failed',
       'notify_declined',
+      'local_reminder_clicked',
     ])
       expect(growthEventSchema.safeParse({ ...event, name }).success).toBe(
         true,
@@ -156,6 +157,7 @@ describe('Growth data boundaries', () => {
         { name: 'welcome_viewed', visitors: 5n },
         { name: 'notify_prompt_viewed', visitors: 4n },
         { name: 'notify_enabled', visitors: 1n },
+        { name: 'local_reminder_clicked', visitors: 2n },
       ])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
@@ -228,6 +230,7 @@ describe('Growth data boundaries', () => {
       },
       signupClients: [{ client: 'direct_apk', accounts: 3 }],
       reminderDevices: [{ client: 'bazaar', accounts: 4, activeAccounts: 2 }],
+      localReminderClicks: 2,
       channels: [],
     });
   });

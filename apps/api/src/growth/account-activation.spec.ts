@@ -27,6 +27,8 @@ const row = (over: Record<string, unknown>) => ({
   level: 0,
   source: null,
   platform: null,
+  goal: null,
+  reminder_channel: null,
   accounts: 0n,
   excluded: 0n,
   untimed: 0n,
@@ -194,7 +196,7 @@ describe('Account activation aggregation', () => {
     const service = new GrowthService({
       $queryRaw: vi.fn().mockResolvedValue([
         row({
-          level: 3,
+          level: 15,
           accounts: 7n,
           excluded: 2n,
           untimed: 1n,
@@ -207,11 +209,44 @@ describe('Account activation aggregation', () => {
           s7: 0n,
           median: 75.04,
         }),
-        row({ level: 1, source: 'instagram', accounts: 2n, e0: 2n, s0: 1n }),
-        row({ level: 1, source: null, accounts: 4n, e0: 3n, s0: 1n }),
-        row({ level: 1, source: 'direct', accounts: 1n, e0: 1n }),
-        row({ level: 2, platform: 'bazaar', accounts: 5n, e0: 4n, s0: 2n }),
-        row({ level: 2, platform: null, accounts: 2n, e0: 2n }),
+        row({ level: 7, source: 'instagram', accounts: 2n, e0: 2n, s0: 1n }),
+        row({ level: 7, source: null, accounts: 4n, e0: 3n, s0: 1n }),
+        row({ level: 7, source: 'direct', accounts: 1n, e0: 1n }),
+        row({ level: 11, platform: 'bazaar', accounts: 5n, e0: 4n, s0: 2n }),
+        row({ level: 11, platform: null, accounts: 2n, e0: 2n }),
+        row({
+          level: 13,
+          goal: 'planner',
+          accounts: 4n,
+          e0: 4n,
+          s0: 2n,
+          e1: 3n,
+          s1: 1n,
+        }),
+        row({ level: 13, goal: null, accounts: 3n, e0: 2n, s0: 0n }),
+        row({
+          level: 14,
+          reminder_channel: 'telegram',
+          accounts: 2n,
+          e0: 2n,
+          s0: 2n,
+          e1: 2n,
+          s1: 1n,
+        }),
+        row({
+          level: 14,
+          reminder_channel: 'android_local',
+          accounts: 3n,
+          e0: 3n,
+          s0: 0n,
+        }),
+        row({
+          level: 14,
+          reminder_channel: 'sms_only',
+          accounts: 2n,
+          e0: 1n,
+          s0: 0n,
+        }),
       ]),
     } as never);
     const report = await service.accountActivation(range, now);
@@ -239,6 +274,15 @@ describe('Account activation aggregation', () => {
         expect.objectContaining({ signupPlatform: 'bazaar' }),
         expect.objectContaining({ signupPlatform: null }),
       ],
+      byGoal: [
+        expect.objectContaining({ goal: 'planner' }),
+        expect.objectContaining({ goal: null }),
+      ],
+      byReminderChannel: [
+        expect.objectContaining({ channel: 'android_local' }),
+        expect.objectContaining({ channel: 'sms_only' }),
+        expect.objectContaining({ channel: 'telegram' }),
+      ],
     });
     expect(report.bySource[1].metrics.firstAction).toEqual({
       eligible: 2,
@@ -253,7 +297,7 @@ describe('Account activation aggregation', () => {
 
   it('reports an empty window as zero counts, null rates and empty breakdowns', async () => {
     const service = new GrowthService({
-      $queryRaw: vi.fn().mockResolvedValue([row({ level: 3 })]),
+      $queryRaw: vi.fn().mockResolvedValue([row({ level: 15 })]),
     } as never);
     const empty = {
       eligible: 0,
@@ -276,6 +320,8 @@ describe('Account activation aggregation', () => {
       },
       bySource: [],
       bySignupPlatform: [],
+      byGoal: [],
+      byReminderChannel: [],
     });
   });
 });

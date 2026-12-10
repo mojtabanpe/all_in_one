@@ -54,6 +54,36 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('aio-toaster')).not.toBeNull();
   });
 
+  it('tracks Android local reminder clicks and strips aio_src from the URL', async () => {
+    const track = vi.fn().mockResolvedValue(undefined);
+    const startClientTracking = vi.fn();
+    const originalUrl = window.location.href;
+    window.history.replaceState(
+      {},
+      '',
+      '/planner?remind=task%3A1&aio_src=local_reminder',
+    );
+    try {
+      TestBed.configureTestingModule({
+        imports: [App],
+        providers: [
+          provideRouter([]),
+          provideServiceWorker('ngsw-worker.js', { enabled: false }),
+          {
+            provide: GrowthAnalytics,
+            useValue: { track, startClientTracking },
+          },
+        ],
+      });
+      const fixture = TestBed.createComponent(App);
+      await fixture.whenStable();
+      expect(track).toHaveBeenCalledWith('local_reminder_clicked');
+      expect(window.location.search).toBe('?remind=task%3A1');
+    } finally {
+      window.history.replaceState({}, '', originalUrl);
+    }
+  });
+
   it('counts the shared upgrade prompt once while it is open', () => {
     const track = vi.fn().mockResolvedValue(undefined);
     TestBed.configureTestingModule({

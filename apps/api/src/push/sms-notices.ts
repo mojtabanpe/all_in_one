@@ -70,6 +70,9 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
       const from = zonedInstant(today, '10:00', 'Asia/Tehran');
       const until = zonedInstant(today, '20:00', 'Asia/Tehran');
       if (!from || !until || now < from || now >= until) return;
+      const activeLocalSince = new Date(
+        now.getTime() - LOCAL_DEVICE_ACTIVE_DAYS * DAY,
+      );
       const accounts = await this.db.user.findMany({
         where: {
           role: 'CUSTOMER',
@@ -79,14 +82,6 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
             gte: new Date(now.getTime() - SMS_NOTICE_WINDOW_DAYS * DAY),
           },
           pushSubscriptions: { none: {} },
-          // An Android app with reminders on is reachable without SMS (directive 180).
-          localReminderDevices: {
-            none: {
-              lastAt: {
-                gte: new Date(now.getTime() - LOCAL_DEVICE_ACTIVE_DAYS * DAY),
-              },
-            },
-          },
           OR: [
             { progressNotification: null },
             { progressNotification: { sms: true } },
@@ -97,6 +92,10 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
           phone: true,
           createdAt: true,
           smsNotices: { select: { kind: true, createdAt: true } },
+          localReminderDevices: {
+            where: { lastAt: { gte: activeLocalSince } },
+            select: { lastAt: true },
+          },
         },
       });
       for (const account of accounts) {
@@ -110,9 +109,12 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
           continue;
         const sent = new Set(account.smsNotices.map((notice) => notice.kind));
         const signup = isoDateIn(account.createdAt, 'Asia/Tehran');
+        const localDevices = account.localReminderDevices ?? [];
+        const hasLocalDevice = localDevices.length > 0;
         const { id, phone } = account;
         try {
           if (
+            !hasLocalDevice &&
             !sent.has('ACCOUNT_READY') &&
             addDays(signup, 1) === today &&
             !(await this.established(id))
@@ -122,12 +124,14 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
             );
             continue;
           }
-          // Day two and still nothing of its own: only 4 of 41 new accounts came back on a later day (2026-11-19),
-          // and most have only a phone, so SMS is the one way to reach them.
+          // Day two and still nothing of its own: also reach Android users with local reminders who never returned
+          // after signup day (PG-042).
           if (
             smsTemplateReady('FIRST_STEP') &&
             !sent.has('FIRST_STEP') &&
             addDays(signup, 2) === today &&
+            (!hasLocalDevice ||
+              !(await this.returnedAfterSignup(id, signup, localDevices))) &&
             !(await this.established(id))
           ) {
             await this.deliver(id, 'FIRST_STEP', () =>
@@ -135,7 +139,12 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
             );
             continue;
           }
-          if (!sent.has('DAILY_SUMMARY') && addDays(signup, 3) === today) {
+          if (
+            !sent.has('DAILY_SUMMARY') &&
+            addDays(signup, 3) === today &&
+            (!hasLocalDevice ||
+              !(await this.returnedAfterSignup(id, signup, localDevices)))
+          ) {
             const count = await this.planned(id, today, now);
             if (count) {
               await this.deliver(id, 'DAILY_SUMMARY', () =>
@@ -144,7 +153,11 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
               continue;
             }
           }
-          if (!sent.has('TRIAL_ENDING') && (await this.trialEnding(id, now)))
+          if (
+            !hasLocalDevice &&
+            !sent.has('TRIAL_ENDING') &&
+            (await this.trialEnding(id, now))
+          )
             await this.deliver(id, 'TRIAL_ENDING', () =>
               this.sms.send('TRIAL_ENDING', phone, { days: '1' }),
             );
@@ -253,6 +266,56 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
     } catch {
       this.logger.warn('SMS delivery status poll failed');
     }
+  }
+
+  /**
+   * True if an Android account with local reminders opened the app or recorded an action on any Tehran calendar
+   * day after its signup day. Used to let unreturned Android accounts still receive day 2-3 SMS notices (PG-042).
+   */
+  private async returnedAfterSignup(
+    userId: string,
+    signup: string,
+    localDevices: { lastAt: Date }[],
+  ): Promise<boolean> {
+    if (
+      localDevices.some(
+        (device) => isoDateIn(device.lastAt, 'Asia/Tehran') > signup,
+      )
+    )
+      return true;
+    const nextDayStart = zonedInstant(
+      addDays(signup, 1),
+      '00:00',
+      'Asia/Tehran',
+    );
+    if (!nextDayStart) return false;
+    const found = await Promise.all([
+      this.db.plannerTask.findFirst({
+        where: { userId, seriesId: null, createdAt: { gte: nextDayStart } },
+        select: { userId: true },
+      }),
+      this.db.mealLog.findFirst({
+        where: { userId, createdAt: { gte: nextDayStart } },
+        select: { userId: true },
+      }),
+      this.db.workoutLog.findFirst({
+        where: { userId, createdAt: { gte: nextDayStart } },
+        select: { userId: true },
+      }),
+      this.db.englishReviewDay?.findFirst
+        ? this.db.englishReviewDay.findFirst({
+            where: {
+              userId,
+              OR: [
+                { firstReviewAt: { gte: nextDayStart } },
+                { lastReviewAt: { gte: nextDayStart } },
+              ],
+            },
+            select: { userId: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    return found.some(Boolean);
   }
 
   private async established(userId: string): Promise<boolean> {
