@@ -1,4 +1,8 @@
-import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Logger,
+  type ExecutionContext,
+} from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { AiGateway } from '@all-in-one/api/ai';
 import type { PrismaService } from '@all-in-one/api/db';
@@ -40,6 +44,24 @@ function mockExecutionContext(user: unknown): ExecutionContext {
       getRequest: () => ({ user }),
     }),
   } as unknown as ExecutionContext;
+}
+
+/** Digikala discovery search payload (PG-046 shape). */
+function digikalaDiscovery(products: unknown[]): unknown {
+  return {
+    status: 200,
+    data: {
+      widgets: [
+        {
+          type: 'vertical_product_listing',
+          data: {
+            total_hits: products.length,
+            widgets: products.map((data) => ({ type: 'product', data })),
+          },
+        },
+      ],
+    },
+  };
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -220,27 +242,25 @@ describe('NocheShoppingClient', () => {
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
       if (url.includes('api.digikala.com')) {
-        return jsonResponse({
-          data: {
-            products: [
-              {
-                id: 101,
-                title_fa: 'گوشی سامسونگ A55',
-                status: 'marketable',
-                url: { uri: '/product/dkp-101/' },
-                rating: { rate: 88 },
-                default_variant: { price: { selling_price: 250_000_000 } }, // 25M Toman
-              },
-              {
-                id: 102,
-                title_fa: 'گوشی گران خارج از بودجه',
-                status: 'marketable',
-                url: { uri: '/product/dkp-102/' },
-                default_variant: { price: { selling_price: 1_500_000_000 } }, // 150M Toman
-              },
-            ],
-          },
-        });
+        return jsonResponse(
+          digikalaDiscovery([
+            {
+              id: 101,
+              title_fa: 'گوشی سامسونگ A55',
+              status: 'marketable',
+              url: { uri: '/product/dkp-101/' },
+              rating: { rate: 88 },
+              default_variant: { price: { selling_price: 250_000_000 } }, // 25M Toman
+            },
+            {
+              id: 102,
+              title_fa: 'گوشی گران خارج از بودجه',
+              status: 'marketable',
+              url: { uri: '/product/dkp-102/' },
+              default_variant: { price: { selling_price: 1_500_000_000 } }, // 150M Toman
+            },
+          ]),
+        );
       }
       return jsonResponse({
         results: [
@@ -314,6 +334,150 @@ describe('NocheShoppingClient', () => {
     expect(res.items).toHaveLength(1);
     expect(res.warnings).toHaveLength(1);
     expect(res.warnings[0]).toContain('دیجی‌کالا');
+    expect(res.warnings[0]).toContain('403');
+  });
+
+  describe('Digikala edge cookie redirect and discovery endpoint (PG-046)', () => {
+    const product = {
+      id: 201,
+      title_fa: 'هدفون بی‌سیم',
+      status: 'marketable',
+      url: { uri: '/product/dkp-201/' },
+      images: {
+        main: { url: ['https://dkstatics-public.digikala.com/a.jpg'] },
+      },
+      default_variant: { price: { selling_price: 30_000_000 } },
+    };
+    const torobEmpty = () => jsonResponse({ results: [] });
+
+    it('replays the DigiCDN cookie after a 307 to the same URL and reuses it', async () => {
+      const digikalaCalls: {
+        url: string;
+        cookie: string | null;
+        redirect?: string;
+      }[] = [];
+      const fetchMock = vi.fn(
+        async (input: string | URL | Request, init?: RequestInit) => {
+          const url = String(input);
+          if (!url.includes('api.digikala.com')) return torobEmpty();
+          const cookie = new Headers(init?.headers).get('cookie');
+          digikalaCalls.push({ url, cookie, redirect: init?.redirect });
+          if (!cookie?.includes('digicdn_cookie=abc')) {
+            return new Response(null, {
+              status: 307,
+              headers: {
+                location: url,
+                'set-cookie':
+                  'digicdn_cookie=abc; Path=/; Domain=.digikala.com; HttpOnly; Secure',
+              },
+            });
+          }
+          return jsonResponse(digikalaDiscovery([product]));
+        },
+      );
+      const client = new NocheShoppingClient(
+        new NocheCache(),
+        fetchMock as unknown as NocheFetchFn,
+      );
+
+      const res = await client.search({ query: 'هدفون', sort: 'cheapest' });
+      expect(res.warnings).toEqual([]);
+      expect(res.items).toHaveLength(1);
+      expect(res.items[0]).toMatchObject({
+        source: 'digikala',
+        priceToman: 3_000_000,
+        url: 'https://www.digikala.com/product/dkp-201/',
+        imageUrl: 'https://dkstatics-public.digikala.com/a.jpg',
+      });
+      expect(digikalaCalls).toHaveLength(2);
+      expect(digikalaCalls[0].cookie).toBeNull();
+      expect(digikalaCalls[0].redirect).toBe('manual');
+      const searchUrl = new URL(digikalaCalls[1].url);
+      expect(searchUrl.pathname).toBe('/discovery/api/v2/search');
+      expect(searchUrl.searchParams.get('q')).toBe('هدفون');
+      expect(searchUrl.searchParams.get('sort')).toBe('20');
+
+      // A second, different search sends the saved cookie straight away.
+      await client.search({ query: 'کیبورد' });
+      expect(digikalaCalls).toHaveLength(3);
+      expect(digikalaCalls[2].cookie).toContain('digicdn_cookie=abc');
+    });
+
+    it('stops an endless edge redirect with a clear log reason and a warning', async () => {
+      const fetchMock = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (!url.includes('api.digikala.com')) return torobEmpty();
+        return new Response(null, { status: 307, headers: { location: url } });
+      });
+      const client = new NocheShoppingClient(
+        new NocheCache(),
+        fetchMock as unknown as NocheFetchFn,
+      );
+      const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      const res = await client.search({ query: 'هدفون' });
+      expect(res.items).toEqual([]);
+      expect(res.warnings).toHaveLength(1);
+      expect(res.warnings[0]).toContain('دیجی‌کالا');
+      // 1 first request + 3 followed redirects, then give up (no infinite loop).
+      expect(
+        fetchMock.mock.calls.filter(([u]) => String(u).includes('digikala')),
+      ).toHaveLength(4);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('redirect loop');
+      warn.mockRestore();
+    });
+
+    it('logs the hidden fetch cause and reports a 404 from a retired endpoint', async () => {
+      const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const failing = new NocheShoppingClient(
+        new NocheCache(),
+        vi.fn(async () => {
+          throw new TypeError('fetch failed', {
+            cause: new Error('redirect count exceeded'),
+          });
+        }) as unknown as NocheFetchFn,
+      );
+      const res = await failing.search({
+        query: 'هدفون',
+        sources: ['digikala'],
+      });
+      expect(res.warnings).toHaveLength(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain(
+        'fetch failed [cause: Error: redirect count exceeded]',
+      );
+
+      const notFound = new NocheShoppingClient(
+        new NocheCache(),
+        vi.fn(async () =>
+          jsonResponse({ status: 404 }, 404),
+        ) as unknown as NocheFetchFn,
+      );
+      const res404 = await notFound.search({
+        query: 'هدفون',
+        sources: ['digikala'],
+      });
+      expect(res404.warnings[0]).toContain('404');
+      warn.mockRestore();
+    });
+
+    it('still reads the legacy data.products shape', async () => {
+      const client = new NocheShoppingClient(
+        new NocheCache(),
+        vi.fn(async () =>
+          jsonResponse({ data: { products: [product] } }),
+        ) as unknown as NocheFetchFn,
+      );
+      const res = await client.search({
+        query: 'هدفون',
+        sources: ['digikala'],
+      });
+      expect(res.warnings).toEqual([]);
+      expect(res.items.map((i) => i.id)).toEqual(['dk-201']);
+    });
   });
 });
 
