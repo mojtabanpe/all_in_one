@@ -61,17 +61,15 @@ export function tehranDay(now = new Date(), offsetDays = 0): string {
             {{ push.message() | aioTranslate }}
           </p>
         }
-        <!-- Offer one-tap Telegram reminders from the start beside device push (PG-042). -->
-        <web-telegram-offer
-          [entry]="
-            failed()
-              ? 'notify_failed'
-              : review()
-                ? 'review_end'
-                : 'notify_failed'
-          "
-        />
       }
+      <!-- Offer one-tap Telegram reminders from the start beside device push, whether or not
+           device reminders are already on: Telegram reaches the user off this device too (PG-042).
+           It stays mounted across enable(), and hides itself when Telegram is linked or unavailable. -->
+      <web-telegram-offer
+        [entry]="
+          failed() ? 'notify_failed' : review() ? 'review_end' : 'notify_failed'
+        "
+      />
     </div>
   `,
 })
