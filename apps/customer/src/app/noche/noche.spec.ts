@@ -186,6 +186,13 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     fetchedAt: new Date().toISOString(),
   });
 
+  it('paints its own section colour and ambient light (applet-noche, PG-048)', () => {
+    const { el } = setup();
+    const root = el.querySelector<HTMLElement>('[data-testid="noche-root"]')!;
+    expect(root.classList).toContain('applet-noche');
+    expect(root.classList).toContain('lx-stage');
+  });
+
   it('renders the prompt as a wrapping, auto-growing textarea (no horizontal overflow)', () => {
     const { el } = setup();
     const box = el.querySelector<HTMLTextAreaElement>('#noche-prompt')!;
