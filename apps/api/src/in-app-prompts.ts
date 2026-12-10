@@ -92,16 +92,20 @@ export class InAppPrompts {
     });
     if (!user) return;
     const days = await activeDays();
-    // Nothing before the first action (166).
-    if (days < 1) return;
-    // Day one: only 4 of 41 new accounts came back on a later day (2026-11-19), so a step that needs two active days
-    // reaches almost nobody. Once the first step of /welcome is done, offer a way back: the Telegram bot, and for the
-    // English goal also reminders (its /welcome goes straight to the cards, so reminders were not offered there yet).
+    // English starters who already picked a deck get the evening reminder / Telegram sheet immediately so the
+    // 61% who stall before completing their first review still have a return hook (PG-042).
+    const englishStarted =
+      user.onboardingGoal === 'english' &&
+      (await this.db.englishCard.count({ where: { userId } })) > 0;
+    // Nothing before the first action (166), except English accounts that have already copied/added cards.
+    if (days < 1 && !englishStarted) return;
+    // Day one: once the first step of /welcome is done (or an English starter deck is copied), offer a way back:
+    // the Telegram bot, and for the English goal also reminders (20:00 Tehran + Telegram).
     // Everything else waits for day two.
     const dayOne =
       now.getTime() - user.createdAt.getTime() < 86_400_000 ||
       days < PROMPT_ACTIVE_DAYS;
-    if (dayOne && !user.onboardingCompletedAt) return;
+    if (dayOne && !user.onboardingCompletedAt && !englishStarted) return;
     const used = new Set(
       (
         await this.db.inAppNotification.findMany({

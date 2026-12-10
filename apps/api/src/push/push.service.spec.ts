@@ -926,13 +926,16 @@ describe('Local schedule for the Android app', () => {
     expect(today[1].title).toBe('Pomodoro complete. Time for a break.');
     expect(today[2].title).toBe('Dentist');
     expect(today[2].at).toBe(Date.parse('2026-11-19T13:00:00Z'));
-    // Saturday 2026-11-21, 18:00 Tehran: the weekly report.
+    // Saturday 2026-11-21, 18:00 Tehran: the weekly report, tagged for Android click telemetry (PG-042).
     expect(items.find((i) => i.id === 'progress:2026-11-21')).toMatchObject({
       at: Date.parse('2026-11-21T14:30:00Z'),
-      url: '/app/account#weekly-progress',
+      url: '/app/account?aio_src=local_reminder#weekly-progress',
     });
     expect(items.every((i) => i.at > now.getTime())).toBe(true);
     expect(items.every((i) => i.url.startsWith('/app/'))).toBe(true);
+    expect(items.every((i) => i.url.includes('aio_src=local_reminder'))).toBe(
+      true,
+    );
     expect(items.length).toBeLessThanOrEqual(60);
     expect([...items].sort((a, b) => a.at - b.at)).toEqual(items);
   });

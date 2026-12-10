@@ -27,6 +27,8 @@ import type {
 } from '@all-in-one/shared/schemas';
 import {
   DAILY_TASKS_DEFAULT_TIME,
+  LOCAL_REMINDER_SOURCE_PARAM,
+  LOCAL_REMINDER_SOURCE_VALUE,
   LOCAL_SCHEDULE_DAYS,
   LOCAL_SCHEDULE_LIMIT,
   type LocalReminder,
@@ -51,6 +53,20 @@ const PROGRESS_FIELDS = {
   dailyTasksTime: true,
   sms: true,
 } as const;
+
+/** Appends the local-reminder source query parameter while preserving existing query and hash (PG-042). */
+export function withLocalReminderSource(url: string): string {
+  const hashIndex = url.indexOf('#');
+  const base = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
+  const hash = hashIndex >= 0 ? url.slice(hashIndex) : '';
+  const queryIndex = base.indexOf('?');
+  const path = queryIndex >= 0 ? base.slice(0, queryIndex) : base;
+  const params = new URLSearchParams(
+    queryIndex >= 0 ? base.slice(queryIndex + 1) : '',
+  );
+  params.set(LOCAL_REMINDER_SOURCE_PARAM, LOCAL_REMINDER_SOURCE_VALUE);
+  return `${path}?${params.toString()}${hash}`;
+}
 
 @Injectable()
 export class PushService implements OnModuleInit, OnModuleDestroy {
@@ -502,7 +518,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       url: string,
     ) => {
       if (at !== undefined && at > now.getTime() && at <= end)
-        items.push({ id, at, title, url });
+        items.push({ id, at, title, url: withLocalReminderSource(url) });
     };
     const days = Array.from({ length: LOCAL_SCHEDULE_DAYS }, (_, i) =>
       addDays(today, i),

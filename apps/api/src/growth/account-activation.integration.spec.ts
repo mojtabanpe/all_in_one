@@ -127,6 +127,10 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
       const full = await account(tehran('2031-03-10', '10:00'), {
         signupSource: 'instagram',
         signupClient: 'bazaar',
+        onboardingGoal: 'planner',
+      });
+      await prisma.localReminderDevice.create({
+        data: { userId: full.id, client: 'bazaar', reminders: 2 },
       });
       await full.task(tehran('2031-03-10', '10:30'));
       await full.task(tehran('2031-03-10', '10:31'));
@@ -231,6 +235,25 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
         }),
         expect.objectContaining({ signupPlatform: 'myket' }),
         expect.objectContaining({ signupPlatform: 'other' }),
+      ]);
+      expect(report.byGoal).toEqual([
+        expect.objectContaining({ goal: null }),
+        expect.objectContaining({
+          goal: 'planner',
+          metrics: expect.objectContaining({
+            d1: { eligible: 1, successful: 1, percent: 100 },
+            d7: { eligible: 1, successful: 1, percent: 100 },
+          }),
+        }),
+      ]);
+      expect(report.byReminderChannel).toEqual([
+        expect.objectContaining({ channel: 'sms_only' }),
+        expect.objectContaining({
+          channel: 'android_local',
+          metrics: expect.objectContaining({
+            d1: { eligible: 1, successful: 1, percent: 100 },
+          }),
+        }),
       ]);
       expect(JSON.stringify(report)).not.toContain(full.id);
 
