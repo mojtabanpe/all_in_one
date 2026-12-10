@@ -17,8 +17,10 @@ import type {
   GrowthAccountActivationFilter,
   GrowthAccountActivationReport,
   GrowthAccountActivationSource,
+  GrowthReminderChannel,
   GrowthSmsNoticeReport,
   GrowthSmsNoticeRow,
+  OnboardingGoal,
 } from '@all-in-one/shared/schemas';
 import {
   GROWTH_CHURN_DAYS,
@@ -516,9 +518,12 @@ export class GrowthService {
       medianFirstActionMinutes:
         row?.median == null ? null : Math.round(row.median * 10) / 10,
     });
-    // Both keys come from bounded lists (at most 13 groups with null), so no group is ever dropped.
+    // All keys come from bounded lists (at most 13 groups with null), so no group is ever dropped.
     // Largest groups first; on a tie the recorded value before null, then by name.
-    const groups = (level: number, key: 'source' | 'platform') =>
+    const groups = (
+      level: number,
+      key: 'source' | 'platform' | 'goal' | 'reminder_channel',
+    ) =>
       rows
         .filter((row) => row.level === level)
         .sort(
@@ -527,7 +532,7 @@ export class GrowthService {
             Number(a[key] === null) - Number(b[key] === null) ||
             String(a[key]).localeCompare(String(b[key])),
         );
-    const overall = rows.find((row) => row.level === 3);
+    const overall = rows.find((row) => row.level === 15);
     return {
       from: filter.from,
       to: filter.to,
@@ -538,12 +543,20 @@ export class GrowthService {
         untimedReviewAccounts: count(overall?.untimed),
         phoneOnlyAccounts: count(overall?.phone_only),
       },
-      bySource: groups(1, 'source').map((row) => ({
+      bySource: groups(7, 'source').map((row) => ({
         source: row.source as GrowthAccountActivationSource | null,
         metrics: metrics(row),
       })),
-      bySignupPlatform: groups(2, 'platform').map((row) => ({
+      bySignupPlatform: groups(11, 'platform').map((row) => ({
         signupPlatform: row.platform as GrowthClient | 'other' | null,
+        metrics: metrics(row),
+      })),
+      byGoal: groups(13, 'goal').map((row) => ({
+        goal: row.goal as OnboardingGoal | null,
+        metrics: metrics(row),
+      })),
+      byReminderChannel: groups(14, 'reminder_channel').map((row) => ({
+        channel: row.reminder_channel as GrowthReminderChannel,
         metrics: metrics(row),
       })),
     };
@@ -834,6 +847,7 @@ export class GrowthService {
         accounts: Number(row.accounts),
         activeAccounts: Number(row.active),
       })),
+      localReminderClicks: count('local_reminder_clicked'),
       channels: channelRows.map((row) => ({
         source: row.source,
         medium: row.medium,
@@ -850,6 +864,8 @@ interface ActivationRow {
   level: number;
   source: string | null;
   platform: string | null;
+  goal: string | null;
+  reminder_channel: string | null;
   accounts: bigint;
   excluded: bigint;
   untimed: bigint;
@@ -889,7 +905,15 @@ export function accountActivationQuery(
           ELSE 'other' END AS source,
         CASE WHEN u."signupClient" IS NULL THEN NULL
           WHEN u."signupClient" = ANY(${[...GROWTH_CLIENTS]}::text[]) THEN u."signupClient"
-          ELSE 'other' END AS platform
+          ELSE 'other' END AS platform,
+        CASE WHEN u."onboardingGoal" IN ('planner', 'english', 'health')
+          THEN u."onboardingGoal"
+          ELSE NULL END AS goal,
+        CASE
+          WHEN EXISTS (SELECT 1 FROM telegram_links tl WHERE tl."userId" = u.id) THEN 'telegram'
+          WHEN EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps."userId" = u.id) THEN 'web_push'
+          WHEN EXISTS (SELECT 1 FROM local_reminder_devices ld WHERE ld."userId" = u.id) THEN 'android_local'
+          ELSE 'sms_only' END AS reminder_channel
       FROM users u
       WHERE u."createdAt" >= ((${filter.from}::date::timestamp AT TIME ZONE 'Asia/Tehran') AT TIME ZONE 'UTC')
         AND u."createdAt" < (((${filter.to}::date + 1)::timestamp AT TIME ZONE 'Asia/Tehran') AT TIME ZONE 'UTC')
@@ -919,7 +943,7 @@ export function accountActivationQuery(
       SELECT DISTINCT c.id FROM cohort c JOIN english_review_days r ON r."userId" = c.id
       WHERE r."firstReviewAt" IS NULL AND r.date BETWEEN c.day0 - 1 AND c.day0 + 8
     ), accounts AS (
-      SELECT c.source, c.platform, c.phone_only, u.id IS NOT NULL AS untimed,
+      SELECT c.source, c.platform, c.goal, c.reminder_channel, c.phone_only, u.id IS NOT NULL AS untimed,
         c.day0 < ${today}::date AS e0,
         c.day0 + 1 < ${today}::date AS e1,
         c.day0 + 7 < ${today}::date AS e7,
@@ -931,9 +955,9 @@ export function accountActivationQuery(
       FROM cohort c
       LEFT JOIN days d ON d.id = c.id
       LEFT JOIN untimed u ON u.id = c.id
-      GROUP BY c.id, c.source, c.platform, c.phone_only, c.day0, c.signed_at, u.id
+      GROUP BY c.id, c.source, c.platform, c.goal, c.reminder_channel, c.phone_only, c.day0, c.signed_at, u.id
     )
-    SELECT GROUPING(source, platform) AS level, source, platform,
+    SELECT GROUPING(source, platform, goal, reminder_channel) AS level, source, platform, goal, reminder_channel,
       COUNT(*) AS accounts,
       (SELECT COUNT(*) FROM base WHERE test) AS excluded,
       COUNT(*) FILTER (WHERE untimed) AS untimed,
@@ -945,6 +969,6 @@ export function accountActivationQuery(
       (percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes)
         FILTER (WHERE e0 AND s0 AND NOT untimed AND minutes IS NOT NULL))::float8 AS median
     FROM accounts
-    GROUP BY GROUPING SETS ((), (source), (platform))
+    GROUP BY GROUPING SETS ((), (source), (platform), (goal), (reminder_channel))
   `;
 }

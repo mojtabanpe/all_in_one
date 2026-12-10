@@ -131,14 +131,42 @@ describe('in-app prompts (hard steps done in a bottom sheet)', () => {
     ]);
   });
 
-  it('on day one waits until the first step is done (a copied deck is not a review)', async () => {
-    const { db, prompts } = setup({
+  it('on day one waits when an English user has no cards yet, but offers reminders right after copying a deck (PG-042)', async () => {
+    const empty = setup({
       age: 0.5,
       goal: 'english',
       completed: false,
     });
-    await prompts.offer('u', now, active(1));
-    expect(db.inAppNotification.upsert).not.toHaveBeenCalled();
+    await empty.prompts.offer('u', now, active(0));
+    expect(empty.db.inAppNotification.upsert).not.toHaveBeenCalled();
+
+    const copied = setup({
+      age: 0.5,
+      goal: 'english',
+      completed: false,
+    });
+    copied.db.englishCard.count.mockResolvedValue(12);
+    await copied.prompts.offer('u', now, active(0));
+    expect(copied.created()).toEqual([
+      expect.objectContaining({
+        key: 'prompt:push',
+        content: expect.objectContaining({
+          widget: { kind: 'push', data: { review: '20:00' } },
+        }),
+      }),
+    ]);
+
+    const copiedAndroid = setup({
+      age: 0.5,
+      goal: 'english',
+      completed: false,
+      localDevice: true,
+    });
+    copiedAndroid.db.englishCard.count.mockResolvedValue(12);
+    await copiedAndroid.prompts.offer('u', now, active(0));
+    expect(copiedAndroid.created().map((c) => c.key)).toEqual([
+      'prompt:telegram',
+    ]);
   });
 
   it('suggests a daily repeat for a one-off task added on several days, with its title', async () => {

@@ -139,14 +139,14 @@ describe('welcome page', () => {
     expect(choice.request.body).toEqual({ goal: 'planner' });
     choice.flush({ ...fresh, goal: 'planner' });
     await settle();
-    expect(fixture.nativeElement.textContent).toContain(
-      'اولین کار امروزت چیست؟',
-    );
+    expect(fixture.nativeElement.textContent).toContain('اولین کارت چیست؟');
 
     await click('مرتب کردن میز کار');
     const task = http.expectOne('/api/planner/tasks');
     expect(task.request.body.title).toBe('مرتب کردن میز کار');
     expect(task.request.body.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(task.request.body.time).toBe('09:00');
+    expect(task.request.body.reminders).toEqual(['TRIGGER:PT0M']);
     task.flush({});
     await settle();
     // No notification support here: straight to the planner.
@@ -155,6 +155,21 @@ describe('welcome page', () => {
       ['welcome_viewed'],
       ['notify_unsupported'],
     ]);
+  });
+
+  it('lets the user switch the first planner task from tomorrow morning to today', async () => {
+    const { http, settle, click } = setup();
+    http.expectOne('/api/onboarding').flush({ ...fresh, goal: 'planner' });
+    await settle();
+
+    await click('امروز');
+    await click('مرتب کردن میز کار');
+    const task = http.expectOne('/api/planner/tasks');
+    expect(task.request.body).toEqual({
+      title: 'مرتب کردن میز کار',
+      date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    });
+    task.flush({});
   });
 
   it('starts at the first action when the goal came from a landing page', async () => {
@@ -168,10 +183,10 @@ describe('welcome page', () => {
     );
   });
 
-  it('offers notifications after the first action and continues either way', async () => {
+  it('offers notifications and one-tap Telegram from day 0 after the first action', async () => {
     const enabled = signal(false);
     const enable = vi.fn(async () => enabled.set(true));
-    const { http, navigate, settle, click, success, track } = setup({
+    const { fixture, http, navigate, settle, click, success, track } = setup({
       supported: true,
       enabled,
       enable,
@@ -181,6 +196,12 @@ describe('welcome page', () => {
     await click('ده دقیقه پیاده‌روی');
     http.expectOne('/api/planner/tasks').flush({});
     await settle();
+    // Telegram reminder is offered immediately on day 0 without waiting for web push to fail.
+    http
+      .expectOne('/api/telegram/status')
+      .flush({ available: true, linked: false });
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('یادآور در تلگرام');
     expect(navigate).not.toHaveBeenCalled();
 
     await click('روشن کردن اعلان‌ها');
@@ -199,6 +220,7 @@ describe('welcome page', () => {
     expect(track.mock.calls).toEqual([
       ['welcome_viewed'],
       ['notify_prompt_viewed'],
+      ['tg_offer_viewed_notify'],
       ['notify_enabled'],
     ]);
   });
@@ -239,11 +261,15 @@ describe('welcome page', () => {
     await click('ده دقیقه پیاده‌روی');
     http.expectOne('/api/planner/tasks').flush({});
     await settle();
+    http
+      .expectOne('/api/telegram/status')
+      .flush({ available: true, linked: false });
+    await settle();
 
     await click('روشن کردن اعلان‌ها');
     expect(enable).toHaveBeenCalledTimes(1);
     expect(navigate).not.toHaveBeenCalled();
-    // The failed step offers the Telegram reminder instead.
+    // The failed state keeps offering Telegram too.
     http
       .expectOne('/api/telegram/status')
       .flush({ available: true, linked: false });
@@ -255,6 +281,7 @@ describe('welcome page', () => {
     expect(track.mock.calls).toEqual([
       ['welcome_viewed'],
       ['notify_prompt_viewed'],
+      ['tg_offer_viewed_notify'],
       ['notify_failed'],
       ['tg_offer_viewed_notify'],
     ]);

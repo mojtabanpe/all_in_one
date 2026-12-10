@@ -70,7 +70,13 @@ export const GROWTH_EVENTS = [
   'tg_offer_viewed_notify',
   'tg_offer_clicked_review_end',
   'tg_offer_clicked_notify',
+  // Android local-reminder click/return telemetry (PG-042).
+  'local_reminder_clicked',
 ] as const;
+
+/** Query parameter appended to Android local reminder URLs so taps record return clicks (PG-042). */
+export const LOCAL_REMINDER_SOURCE_PARAM = 'aio_src';
+export const LOCAL_REMINDER_SOURCE_VALUE = 'local_reminder';
 const campaignValue = z.string().check(
   z.minLength(1),
   z.maxLength(200),
@@ -200,6 +206,8 @@ export interface GrowthSummary {
     accounts: number;
     activeAccounts: number;
   }[];
+  /** Unique visitors in the 30-day window who opened the app from an Android local reminder (PG-042). */
+  localReminderClicks?: number;
   channels: GrowthChannel[];
 }
 
@@ -437,8 +445,17 @@ export type GrowthAccountActivationSource = Exclude<
   (typeof GROWTH_QA_SOURCES)[number]
 >;
 
+/** Primary active reminder channel of an account (mutually exclusive priority order, PG-042). */
+export const GROWTH_REMINDER_CHANNELS = [
+  'telegram',
+  'web_push',
+  'android_local',
+  'sms_only',
+] as const;
+export type GrowthReminderChannel = (typeof GROWTH_REMINDER_CHANNELS)[number];
+
 /**
- * Aggregate counts only. Both breakdowns are bounded lists (at most 20 groups) and always keep the
+ * Aggregate counts only. Breakdowns are bounded lists (at most 20 groups) and always keep the
  * `null` group when it has accounts; a platform outside `GROWTH_CLIENTS` is reported as `other`.
  */
 export interface GrowthAccountActivationReport {
@@ -452,6 +469,14 @@ export interface GrowthAccountActivationReport {
   }[];
   bySignupPlatform: {
     signupPlatform: GrowthClient | 'other' | null;
+    metrics: GrowthAccountActivationMetrics;
+  }[];
+  byGoal?: {
+    goal: OnboardingGoal | null;
+    metrics: GrowthAccountActivationMetrics;
+  }[];
+  byReminderChannel?: {
+    channel: GrowthReminderChannel;
     metrics: GrowthAccountActivationMetrics;
   }[];
 }

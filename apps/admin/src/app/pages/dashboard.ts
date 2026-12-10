@@ -627,6 +627,15 @@ const SMS_KIND_LABELS: Record<string, string> = {
                     </tbody>
                   </table>
                 </div>
+                <p class="text-sm text-muted-foreground">
+                  {{
+                    'بازگشت از کلیک اعلان محلی اندروید (۳۰ روز اخیر):'
+                      | aioTranslate
+                  }}
+                  <bdi class="font-medium text-foreground">{{
+                    fa(growth.value().localReminderClicks ?? 0)
+                  }}</bdi>
+                </p>
               </div>
             </section>
           }
