@@ -10,6 +10,7 @@ import {
   VerifyEmailPage,
 } from '@all-in-one/web/shared';
 import { welcomeGuard } from './welcome/welcome-gate';
+import { nocheGuard } from './noche/noche.guard';
 
 export const appRoutes: Route[] = [
   {
@@ -100,6 +101,12 @@ export const appRoutes: Route[] = [
           import('@all-in-one/applets/expenses/web').then(
             (m) => m.expensesRoutes,
           ),
+      },
+      {
+        path: 'noche',
+        canActivate: [nocheGuard],
+        loadComponent: () => import('./noche/noche').then((m) => m.NochePage),
+        title: 'نوچه',
       },
     ],
   },

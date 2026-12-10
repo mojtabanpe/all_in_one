@@ -15,6 +15,7 @@ export function observeFirstActions(
   };
   return {
     user: sink.user,
+    role: sink.role,
     tool: (name, spec, run) =>
       sink.tool(name, spec, async (args) => {
         const result = await run(args);

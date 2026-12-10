@@ -44,6 +44,7 @@ import {
   PushSettings,
 } from '@all-in-one/web/shared';
 import {
+  canAccessNocheRole,
   resolveEnabledApplets,
   type AssistantContext,
   type BillingAccessState,
@@ -54,6 +55,7 @@ import { Pwa } from './pwa';
 import { AiPaywall } from './billing/ai-paywall';
 import {
   lucideCalendarCheck,
+  lucideCompass,
   lucideCrown,
   lucideDownload,
   lucideHeartPulse,
@@ -93,6 +95,7 @@ const TRIAL_NOTICE_DAYS = 3;
     AioInAppNotifications,
     provideIcons({
       lucideCalendarCheck,
+      lucideCompass,
       lucideCrown,
       lucideDownload,
       lucideHeartPulse,
@@ -266,6 +269,9 @@ export class Layout {
   /** The assistant focuses on the applet the user is in. */
   protected readonly assistantContext = computed<AssistantContext>(() => {
     const first = this.url().split(/[/?#]/)[1];
+    if (first === 'noche' && canAccessNocheRole(this.auth.user()?.role)) {
+      return 'noche';
+    }
     return first === 'planner' ||
       first === 'health' ||
       first === 'english' ||
@@ -308,6 +314,13 @@ export class Layout {
         label: 'مخارج',
         icon: 'lucideWallet',
         link: '/expenses',
+      });
+    }
+    if (canAccessNocheRole(user?.role)) {
+      items.push({
+        label: 'نوچه',
+        icon: 'lucideCompass',
+        link: '/noche',
       });
     }
     return items;

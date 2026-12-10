@@ -24,6 +24,7 @@ import { MonitorModule } from '../monitor/monitor.module';
 import { AssistantModule } from '../assistant/assistant.module';
 import { ExtensionModule } from '../extension/extension.module';
 import { McpModule } from '../mcp/mcp.module';
+import { NocheModule } from '../noche/noche.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { CatalogSeeder } from './catalog-seeder';
@@ -52,6 +53,7 @@ import { BillingModule } from '../billing/billing.module';
     McpModule,
     AssistantModule,
     ExtensionModule,
+    NocheModule,
     // Telegram bot (directive 168)
     TelegramModule,
     PrivateVpnModule,

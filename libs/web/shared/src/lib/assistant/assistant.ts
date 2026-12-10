@@ -85,6 +85,11 @@ const SUGGESTIONS: Record<AssistantContext, string[]> = {
     '۸۵ هزار تومان خرید سوپرمارکت ثبت کن',
     'بیشترین هزینه‌ام مربوط به چه دسته‌ای بوده؟',
   ],
+  noche: [
+    'گوشی تا ۱۰۰ میلیون در دیجی‌کالا و ترب بگرد',
+    'بلیط پرواز تهران به کرمان برای فردا پیدا کن',
+    'کارت‌های رصد من الان چه قیمتی دارن؟',
+  ],
 };
 
 /** The conversation survives closing the sheet and switching pages (not reloads). */
@@ -419,6 +424,7 @@ export class Assistant implements OnDestroy {
         health: 'applet-health',
         english: 'applet-english',
         expenses: 'applet-expenses',
+        noche: '',
         home: '',
       })[this.context()],
   );

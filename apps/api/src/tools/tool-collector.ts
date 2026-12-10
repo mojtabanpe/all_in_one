@@ -1,5 +1,5 @@
 import type { ToolDefinition } from '@all-in-one/api/ai';
-import type { McpScope } from '@all-in-one/shared/schemas';
+import type { McpScope, Role } from '@all-in-one/shared/schemas';
 import * as z from 'zod';
 import {
   type ToolArgs,
@@ -15,6 +15,7 @@ export const TOOL_GROUPS = [
   'english',
   'health',
   'expenses',
+  'noche',
 ] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
@@ -23,6 +24,7 @@ export function toolGroup(scope: McpScope): ToolGroup {
   if (area === 'cards' || area === 'readings') return 'english';
   if (area === 'health' || area === 'exercise') return 'health';
   if (area === 'expenses') return 'expenses';
+  if (area === 'noche') return 'noche';
   return 'planner';
 }
 
@@ -39,7 +41,10 @@ interface Entry {
 export class ToolCollector implements ToolSink {
   private readonly entries = new Map<string, Entry>();
 
-  constructor(readonly user: string) {}
+  constructor(
+    readonly user: string,
+    readonly role?: Role,
+  ) {}
 
   tool<S extends z.ZodRawShape | z.ZodType>(
     name: string,
@@ -71,6 +76,13 @@ export class ToolCollector implements ToolSink {
 
   group(name: string): ToolGroup | undefined {
     return this.entries.get(name)?.group;
+  }
+
+  /** Tool groups that actually have at least one registered tool for this caller. */
+  availableGroups(): ToolGroup[] {
+    const present = new Set<ToolGroup>();
+    for (const entry of this.entries.values()) present.add(entry.group);
+    return TOOL_GROUPS.filter((g) => present.has(g));
   }
 
   /** OpenAI function definitions, of the given sections only when `groups` is passed. */

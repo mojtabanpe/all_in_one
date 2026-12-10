@@ -1,0 +1,37 @@
+/// Pinned shopping or travel watch card on the Noocheh ("نوچه") dashboard.
+/// Alerts (`notifyOnChange`) are strictly opt-in and OFF by default.
+model NocheWatch {
+  id                       String    @id @default(uuid(7)) @db.Uuid
+  userId                   String    @db.Uuid
+  user                     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 'shopping' | 'travel'
+  domain                   String    @db.VarChar(16)
+  title                    String    @db.VarChar(160)
+  /// Normalized query parameters (JSON) used to run the search.
+  queryJson                Json
+  /// Strict owner rule: OFF by default; alerts send ONLY when explicitly enabled by user.
+  notifyOnChange           Boolean   @default(false)
+  /// Optional target price in Toman for price-drop alert.
+  targetPriceToman         Int?
+  /// Refresh cadence in hours (clamped 2..6).
+  refreshIntervalHours     Int       @default(4)
+  paused                   Boolean   @default(false)
+  /// Latest snapshot metrics & top items (JSON array, max 5 items).
+  lowestPriceToman         Int?
+  previousLowestPriceToman Int?
+  resultCount              Int       @default(0)
+  previousResultCount      Int?
+  topItemsJson             Json?
+  /// 'idle' | 'ok' | 'empty' | 'error'
+  lastStatus               String    @default("idle") @db.VarChar(16)
+  lastError                String?   @db.VarChar(240)
+  lastCheckedAt            DateTime?
+  lastNotifiedAt           DateTime?
+  lastNotifiedPriceToman   Int?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([paused, lastCheckedAt])
+  @@map("noche_watches")
+}

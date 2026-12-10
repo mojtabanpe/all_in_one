@@ -102,6 +102,9 @@ export const envSchema = z.object({
 
   /** Planner: let calendar feeds reach private addresses (local testing only). */
   PLANNER_ICS_ALLOW_PRIVATE: z.enum(['true', 'false']).optional(),
+  /** Noocheh ("نوچه") rollout gate: defaults to admin_only (Phase 1). */
+  NOCHE_ACCESS_MODE: z.enum(['admin_only', 'beta', 'public']).optional(),
+  NOCHE_BETA_USER_IDS: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
