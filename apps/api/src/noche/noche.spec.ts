@@ -12,6 +12,8 @@ import {
   NocheShoppingClient,
   type NocheFetchFn,
 } from './noche-shopping.client';
+import { ALIBABA_TRAIN_STATIONS } from './alibaba-train-stations';
+import { NocheLocationsService, pickPlace } from './noche-locations';
 import { NocheTravelClient } from './noche-travel.client';
 import {
   interpretUnderstanding,
@@ -44,6 +46,69 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json' },
+  });
+}
+
+/** Test copies of Alibaba's location answers (airports list and bus terminal search). */
+const AIRPORTS = [
+  ['تهران', 'THR', 'Tehran'],
+  ['کرمان', 'KER', 'Kerman'],
+  ['سیرجان', 'SYJ', 'Sirjan'],
+  ['کیش', 'KIH', 'Kish'],
+  ['گناباد', 'MDN', 'Gonabad'],
+  ['گناباد', 'GND', 'Gonabad'],
+] as const;
+const BUS_CITIES = [
+  ['تهران', '11320000', 'استان تهران'],
+  ['کرمان', '45310000', 'استان کرمان'],
+  ['سیرجان', '45390000', 'استان کرمان'],
+  ['کرمانشاه', '71310000', 'استان کرمانشاه'],
+  // Test-only pair: one town name in two provinces.
+  ['آبادی نمونه', '93990001', 'استان یزد'],
+  ['آبادی نمونه (فارس )', '41990002', 'استان فارس'],
+] as const;
+
+function alibabaLocationsFetch(
+  route?: (url: string, init?: RequestInit) => Response | undefined,
+) {
+  return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const routed = route?.(url, init);
+    if (routed) return routed;
+    if (url.endsWith('/basic-info/airports/domestic')) {
+      return jsonResponse({
+        success: true,
+        result: AIRPORTS.map(([name, domainCode, en]) => ({
+          name,
+          domainCode,
+          displayName: [
+            { language: 'en-US', value: en },
+            { language: 'fa-IR', value: name },
+          ],
+          isPopular: false,
+        })),
+      });
+    }
+    if (url.includes('/bus/stations?filter=')) {
+      const filter = decodeURIComponent(url.split('filter=')[1]);
+      const term = /ct:'([^']*)'/.exec(filter)?.[1] ?? '';
+      const items = BUS_CITIES.filter(([name]) => name.includes(term)).map(
+        ([name, domainCode, province], id) => ({
+          id,
+          parentId: null,
+          domainCode,
+          name,
+          province: { name: province },
+          country: { domainCode: 'IRN' },
+          displayNames: [{ language: 'fa-IR', value: name }],
+        }),
+      );
+      return jsonResponse({
+        success: true,
+        result: { items, totalRecordCount: items.length },
+      });
+    }
+    return jsonResponse({}, 404);
   });
 }
 
@@ -497,7 +562,10 @@ describe('NocheUnderstandService (PG-044 AI query step)', () => {
     const chat = vi.fn(async () => ({ content, toolCalls: [] }));
     return {
       chat,
-      service: new NocheUnderstandService({ chat } as unknown as AiGateway),
+      service: new NocheUnderstandService(
+        { chat } as unknown as AiGateway,
+        new NocheLocationsService(new NocheCache(), alibabaLocationsFetch()),
+      ),
     };
   }
 
@@ -590,13 +658,19 @@ describe('NocheUnderstandService (PG-044 AI query step)', () => {
       destination: 'مشهد',
       date: '2026-12-11',
     };
+    for (const destination of ['', 'تهرون']) {
+      expect(
+        interpretUnderstanding({ ...base, destination }, today),
+      ).toMatchObject({
+        kind: 'clarify',
+        domain: 'travel',
+        question: 'از کدوم شهر به کدوم شهر؟',
+      });
+    }
+    // Cities outside the old fixed list are kept for the Alibaba lookup.
     expect(
-      interpretUnderstanding({ ...base, destination: 'ناکجا' }, today),
-    ).toMatchObject({
-      kind: 'clarify',
-      domain: 'travel',
-      question: 'از کدوم شهر به کدوم شهر؟',
-    });
+      interpretUnderstanding({ ...base, origin: 'سیرجان' }, today),
+    ).toMatchObject({ kind: 'travel', travel: { origin: 'سیرجان' } });
     expect(
       interpretUnderstanding({ ...base, date: '2026-12-01' }, today),
     ).toMatchObject({ kind: 'clarify', question: 'برای چه روزی؟' });
@@ -634,5 +708,284 @@ describe('NocheUnderstandService (PG-044 AI query step)', () => {
     expect(
       interpretUnderstanding({ kind: 'unsupported' }, today),
     ).toMatchObject({ kind: 'unsupported' });
+  });
+});
+
+describe('NocheLocationsService (PG-045: any city Alibaba serves)', () => {
+  const locations = () =>
+    new NocheLocationsService(
+      new NocheCache(),
+      alibabaLocationsFetch() as unknown as NocheFetchFn,
+    );
+
+  it('finds a city outside the old fixed list (Sirjan) for every travel mode', async () => {
+    expect(resolveIranCity('سیرجان')).toBeNull();
+    const service = locations();
+    await expect(service.resolve('سیرجان', 'flight')).resolves.toEqual({
+      status: 'ok',
+      place: { nameFa: 'سیرجان', searchCode: 'SYJ', routeCode: 'SYJ' },
+    });
+    await expect(service.resolve('Sirjan', 'flight')).resolves.toMatchObject({
+      status: 'ok',
+      place: { searchCode: 'SYJ' },
+    });
+    await expect(service.resolve('سیرجان', 'train')).resolves.toEqual({
+      status: 'ok',
+      place: { nameFa: 'سیرجان', searchCode: '125', routeCode: 'SYJ' },
+    });
+    await expect(service.resolve('سيرجان', 'bus')).resolves.toEqual({
+      status: 'ok',
+      place: {
+        nameFa: 'سیرجان',
+        searchCode: '45390000',
+        routeCode: '45390000',
+      },
+    });
+    // The province the user adds is understood, not treated as a second city.
+    await expect(service.resolve('سیرجان کرمان', 'bus')).resolves.toMatchObject(
+      { status: 'ok', place: { nameFa: 'سیرجان' } },
+    );
+    await expect(
+      service.resolve('سیرجان کرمان', 'flight'),
+    ).resolves.toMatchObject({ status: 'ok', place: { routeCode: 'SYJ' } });
+  });
+
+  it('asks which one when a name fits several cities, and accepts the answer with its province', async () => {
+    const service = locations();
+    await expect(service.resolve('آبادی نمونه', 'bus')).resolves.toEqual({
+      status: 'ambiguous',
+      options: ['آبادی نمونه یزد', 'آبادی نمونه فارس'],
+    });
+    await expect(
+      service.resolve('آبادی نمونه فارس', 'bus'),
+    ).resolves.toMatchObject({
+      status: 'ok',
+      place: { searchCode: '41990002' },
+    });
+    // Two airports of one city are one choice; an exact name beats a longer one.
+    await expect(service.resolve('گناباد', 'flight')).resolves.toMatchObject({
+      status: 'ok',
+    });
+    await expect(service.resolve('کرمان', 'bus')).resolves.toMatchObject({
+      status: 'ok',
+      place: { searchCode: '45310000' },
+    });
+    expect(
+      pickPlace('کرمانش', [
+        {
+          name: 'کرمانشاه',
+          names: ['کرمانشاه'],
+          place: { nameFa: 'کرمانشاه', searchCode: '1', routeCode: 'K' },
+        },
+      ]),
+    ).toMatchObject({ status: 'ok', place: { nameFa: 'کرمانشاه' } });
+  });
+
+  it('says per mode when Alibaba has the city but not that kind of ticket, and when it has no such city', async () => {
+    const service = locations();
+    await expect(service.resolve('کیش', 'train')).resolves.toEqual({
+      status: 'no_service',
+      nameFa: 'کیش',
+    });
+    await expect(service.resolve('ناکجاآباد', 'bus')).resolves.toEqual({
+      status: 'not_found',
+    });
+
+    const client = new NocheTravelClient(
+      new NocheCache(),
+      alibabaLocationsFetch() as unknown as NocheFetchFn,
+    );
+    const noTrain = await client.search({
+      mode: 'train',
+      origin: 'تهران',
+      destination: 'کیش',
+      date: '2026-12-15',
+    });
+    expect(noTrain.items).toEqual([]);
+    expect(noTrain.warnings).toEqual([
+      'علی‌بابا برای «کیش» قطار ندارد؛ پرواز یا اتوبوس را امتحان کن.',
+    ]);
+    const unknown = await client.search({
+      mode: 'bus',
+      origin: 'ناکجاآباد',
+      destination: 'تهران',
+      date: '2026-12-15',
+    });
+    expect(unknown.warnings[0]).toContain('در علی‌بابا پیدا نکردم');
+    expect(unknown.warnings[0]).not.toContain('فهرست');
+  });
+
+  it('searches Sirjan to Tehran by bus and train with Alibaba codes and correct booking links', async () => {
+    const calls: string[] = [];
+    const fetchMock = alibabaLocationsFetch((url, init) => {
+      if (url.includes('/api/v2/bus/available')) {
+        calls.push(url);
+        return jsonResponse({
+          result: {
+            availableList: [
+              {
+                proposalId: 'bus-1',
+                companyName: 'تعاونی ۱۶',
+                busType: 'VIP',
+                departureDateTime: '2026-12-15T10:30:00',
+                price: 16_800_000,
+                availableSeats: 21,
+              },
+            ],
+          },
+        });
+      }
+      if (url.endsWith('/api/v2/train/available')) {
+        calls.push(String(init?.body));
+        return jsonResponse({ success: true, result: { requestId: 'TR-1' } });
+      }
+      if (url.includes('/api/v1/train/available/TR-1')) {
+        // Alibaba answers this one without the usual { result } wrapper.
+        return jsonResponse({
+          departing: [
+            {
+              trainNumber: 720,
+              wagonName: '4 ستاره',
+              companyName: 'جوپار',
+              moveDatetime: '2026-12-15T00:00:00',
+              departureDateTime: '2026-12-15T20:00:00',
+              timeOfArrival: '09:50:00',
+              cost: 21_150_000,
+              seat: 3,
+            },
+          ],
+        });
+      }
+      return undefined;
+    });
+    const client = new NocheTravelClient(
+      new NocheCache(),
+      fetchMock as unknown as NocheFetchFn,
+    );
+
+    const bus = await client.search({
+      mode: 'bus',
+      origin: 'سیرجان',
+      destination: 'تهران',
+      date: '2026-12-15',
+    });
+    expect(bus.warnings).toEqual([]);
+    expect(bus.originName).toBe('سیرجان');
+    expect(bus.items).toHaveLength(1);
+    expect(bus.items[0].priceToman).toBe(1_680_000);
+    expect(calls[0]).toContain('orginCityCode=45390000');
+    expect(calls[0]).toContain('destinationCityCode=11320000');
+    expect(bus.items[0].url).toMatch(
+      /^https:\/\/www\.alibaba\.ir\/bus\/45390000-11320000\?departing=\d{4}-\d{2}-\d{2}$/,
+    );
+
+    const train = await client.search({
+      mode: 'train',
+      origin: 'سیرجان',
+      destination: 'Tehran',
+      date: '2026-12-15',
+    });
+    expect(train.warnings).toEqual([]);
+    expect(JSON.parse(calls[1])).toMatchObject({ origin: 125, destination: 1 });
+    expect(train.items).toHaveLength(1);
+    expect(train.items[0]).toMatchObject({
+      carrier: 'جوپار',
+      departureTime: '20:00',
+      arrivalTime: '09:50',
+      priceToman: 2_115_000,
+    });
+    expect(train.items[0].url).toContain(
+      'https://www.alibaba.ir/train/SYJ-THR?adult=1',
+    );
+  });
+
+  it('keeps the train station snapshot usable: unique codes, big cities and Sirjan present', () => {
+    const codes = ALIBABA_TRAIN_STATIONS.map(([, , code]) => code);
+    expect(new Set(codes).size).toBe(codes.length);
+    const byName = new Map(
+      ALIBABA_TRAIN_STATIONS.map(([name, route, code]) => [
+        name,
+        [route, code],
+      ]),
+    );
+    expect(byName.get('تهران')).toEqual(['THR', 1]);
+    expect(byName.get('مشهد')).toEqual(['MHD', 191]);
+    expect(byName.get('سیرجان')).toEqual(['SYJ', 125]);
+  });
+});
+
+describe('NocheUnderstandService city check (PG-045)', () => {
+  const now = new Date('2026-12-10T08:00:00Z');
+  function serviceFor(reply: Record<string, unknown>) {
+    const chat = vi.fn(async () => ({
+      content: JSON.stringify(reply),
+      toolCalls: [],
+    }));
+    return new NocheUnderstandService(
+      { chat } as unknown as AiGateway,
+      new NocheLocationsService(
+        new NocheCache(),
+        alibabaLocationsFetch() as unknown as NocheFetchFn,
+      ),
+    );
+  }
+  const travel = {
+    kind: 'travel',
+    summary: 'اتوبوس سیرجان به تهران',
+    mode: 'bus',
+    origin: 'سیرجان',
+    destination: 'تهرون',
+    date: '2026-12-11',
+    passengers: 1,
+  };
+
+  it('accepts Sirjan and returns the names Alibaba uses', async () => {
+    await expect(
+      serviceFor(travel).understand('admin-1', { text: 'x' }, now),
+    ).resolves.toEqual({
+      kind: 'travel',
+      summary: 'اتوبوس سیرجان به تهران',
+      travel: {
+        mode: 'bus',
+        origin: 'سیرجان',
+        destination: 'تهران',
+        date: '2026-12-11',
+        passengers: 1,
+      },
+    });
+  });
+
+  it('asks one short question for an ambiguous, unserved or unknown city', async () => {
+    await expect(
+      serviceFor({ ...travel, origin: 'آبادی نمونه' }).understand(
+        'admin-1',
+        { text: 'x' },
+        now,
+      ),
+    ).resolves.toEqual({
+      kind: 'clarify',
+      domain: 'travel',
+      question: 'منظورت کدام است: آبادی نمونه یزد، آبادی نمونه فارس؟',
+    });
+    await expect(
+      serviceFor({ ...travel, mode: 'train', origin: 'کیش' }).understand(
+        'admin-1',
+        { text: 'x' },
+        now,
+      ),
+    ).resolves.toMatchObject({
+      kind: 'clarify',
+      question: 'علی‌بابا برای «کیش» قطار ندارد؛ پرواز یا اتوبوس را امتحان کن.',
+    });
+    await expect(
+      serviceFor({ ...travel, destination: 'ناکجاآباد' }).understand(
+        'admin-1',
+        { text: 'x' },
+        now,
+      ),
+    ).resolves.toMatchObject({
+      kind: 'clarify',
+      question: expect.stringContaining('ناکجاآباد'),
+    });
   });
 });

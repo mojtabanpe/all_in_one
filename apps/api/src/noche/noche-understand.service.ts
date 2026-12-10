@@ -11,7 +11,8 @@ import {
   type NocheUnderstandInput,
   type NocheUnderstanding,
 } from '@all-in-one/shared/schemas';
-import { resolveIranCity } from './iran-cities';
+import { normalizeCityKey, resolveIranCity } from './iran-cities';
+import { NocheLocationsService, placeMessage } from './noche-locations';
 
 /** Days of the calendar listed in the prompt, so the model never converts Jalali dates itself. */
 const CALENDAR_DAYS = 45;
@@ -72,6 +73,7 @@ Rules:
 - A message with no shopping or travel request (chit-chat, complaints, nonsense like "ببین چی فرستاده") is "clarify" with question "${NOCHE_ASK_WHAT}".
 - A clear request outside shopping and travel (hotels, food delivery, news, coding) is "unsupported".
 - The message may contain an earlier request followed by the user's answer to your question; combine both.
+- Any Iranian city or town is allowed (e.g. سیرجان, بافق), not only big cities. Write the city as the user gave it; keep a province the user adds (e.g. "سیرجان کرمان").
 - Never invent a product, city or date the user did not give.
 
 Calendar (Gregorian = Jalali weekday), first line is today in Tehran:
@@ -82,6 +84,12 @@ function cleanText(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null;
   const text = value.replace(/\s+/g, ' ').trim();
   return text && text.length <= max ? text : null;
+}
+
+/** A typed city, with well-known spellings ("تهرون", "mashhad") turned into the Persian name. */
+function cityName(value: unknown): string | null {
+  const text = cleanText(value, 40);
+  return text ? (resolveIranCity(text)?.nameFa ?? text) : null;
 }
 
 function price(value: unknown): number | undefined {
@@ -101,7 +109,10 @@ function domainOf(value: unknown): NocheDomain | undefined {
 export class NocheUnderstandService {
   private readonly logger = new Logger(NocheUnderstandService.name);
 
-  constructor(private readonly gateway: AiGateway) {}
+  constructor(
+    private readonly gateway: AiGateway,
+    private readonly locations: NocheLocationsService,
+  ) {}
 
   async understand(
     userId: string,
@@ -131,7 +142,43 @@ export class NocheUnderstandService {
         domain: input.domain,
       };
     }
-    return interpretUnderstanding(parsed, today, input.domain);
+    const understood = interpretUnderstanding(parsed, today, input.domain);
+    return understood.kind === 'travel'
+      ? this.resolveCities(understood)
+      : understood;
+  }
+
+  /** Checks both cities against Alibaba; an unclear or unserved city becomes one short question. */
+  private async resolveCities(
+    understood: Extract<NocheUnderstanding, { kind: 'travel' }>,
+  ): Promise<NocheUnderstanding> {
+    const { travel } = understood;
+    const [origin, destination] = await Promise.all([
+      this.locations.resolve(travel.origin, travel.mode),
+      this.locations.resolve(travel.destination, travel.mode),
+    ]);
+    if (origin.status !== 'ok')
+      return {
+        kind: 'clarify',
+        question: placeMessage(origin, travel.origin, travel.mode),
+        domain: 'travel',
+      };
+    if (destination.status !== 'ok')
+      return {
+        kind: 'clarify',
+        question: placeMessage(destination, travel.destination, travel.mode),
+        domain: 'travel',
+      };
+    if (origin.place.routeCode === destination.place.routeCode)
+      return { kind: 'clarify', question: ASK_ROUTE, domain: 'travel' };
+    return {
+      ...understood,
+      travel: {
+        ...travel,
+        origin: origin.place.nameFa,
+        destination: destination.place.nameFa,
+      },
+    };
   }
 }
 
@@ -176,9 +223,14 @@ export function interpretUnderstanding(
       )
         ? (raw['mode'] as NocheTravelMode)
         : null;
-      const origin = resolveIranCity(String(raw['origin'] ?? ''));
-      const destination = resolveIranCity(String(raw['destination'] ?? ''));
-      if (!origin || !destination || origin.slug === destination.slug)
+      // Spelling only here; whether Alibaba serves the city is checked in understand().
+      const origin = cityName(raw['origin']);
+      const destination = cityName(raw['destination']);
+      if (
+        !origin ||
+        !destination ||
+        normalizeCityKey(origin) === normalizeCityKey(destination)
+      )
         return { kind: 'clarify', question: ASK_ROUTE, domain: 'travel' };
       if (!mode)
         return { kind: 'clarify', question: ASK_MODE, domain: 'travel' };
@@ -199,12 +251,11 @@ export function interpretUnderstanding(
       return {
         kind: 'travel',
         summary:
-          cleanText(raw['summary'], 160) ??
-          `${origin.nameFa} به ${destination.nameFa}`,
+          cleanText(raw['summary'], 160) ?? `${origin} به ${destination}`,
         travel: {
           mode,
-          origin: origin.nameFa,
-          destination: destination.nameFa,
+          origin,
+          destination,
           date,
           passengers,
         },
