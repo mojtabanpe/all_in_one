@@ -68,7 +68,7 @@ export interface NochePreviewTarget {
       [description]="
         'اگر صفحه بالا نیامد، آن را در تب جدید باز کن.' | aioTranslate
       "
-      contentClass="sm:max-w-4xl"
+      contentClass="applet-noche sm:max-w-4xl"
     >
       <ng-template aioDialogBody>
         @if (frameUrl(); as src) {

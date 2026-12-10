@@ -123,7 +123,10 @@ const SECONDARY_BTN =
     }),
   ],
   template: `
-    <div class="aio-applet-layout mx-auto max-w-5xl min-w-0 space-y-6 pb-24">
+    <div
+      data-testid="noche-root"
+      class="applet-noche lx-stage aio-applet-layout mx-auto max-w-5xl min-w-0 space-y-6 pb-24"
+    >
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-3">
           <span
