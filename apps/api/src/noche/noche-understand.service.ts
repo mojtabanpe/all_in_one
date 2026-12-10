@@ -1,0 +1,216 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { AiGateway, parseJsonReply } from '@all-in-one/api/ai';
+import { addDays, isoDateIn } from '@all-in-one/applets/planner/contracts';
+import {
+  MAX_NOCHE_PRICE_TOMAN,
+  NOCHE_DOMAINS,
+  NOCHE_TRAVEL_MODES,
+  type NocheDomain,
+  type NocheShoppingQuery,
+  type NocheTravelMode,
+  type NocheUnderstandInput,
+  type NocheUnderstanding,
+} from '@all-in-one/shared/schemas';
+import { resolveIranCity } from './iran-cities';
+
+/** Days of the calendar listed in the prompt, so the model never converts Jalali dates itself. */
+const CALENDAR_DAYS = 45;
+/** Furthest travel date accepted (Alibaba sells about this far ahead). */
+const MAX_TRAVEL_DAYS = 365;
+
+export const NOCHE_ASK_WHAT = 'دنبال چه کالا یا بلیطی هستی؟';
+const ASK_PRODUCT = 'دنبال چه کالایی هستی؟ اسم، برند یا مدلش رو بگو.';
+const ASK_ROUTE = 'از کدوم شهر به کدوم شهر؟';
+const ASK_DATE = 'برای چه روزی؟';
+const ASK_MODE = 'با هواپیما، قطار یا اتوبوس؟';
+const UNSUPPORTED =
+  'نوچه فعلاً فقط در خرید کالا و بلیط سفر (هواپیما، قطار، اتوبوس) کمک می‌کند.';
+
+const WEEKDAYS_FA = [
+  'یکشنبه',
+  'دوشنبه',
+  'سه‌شنبه',
+  'چهارشنبه',
+  'پنجشنبه',
+  'جمعه',
+  'شنبه',
+];
+
+const jalali = new Intl.DateTimeFormat('en-u-ca-persian', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  timeZone: 'Asia/Tehran',
+});
+
+function calendarLine(iso: string): string {
+  const noon = new Date(`${iso}T12:00:00+03:30`);
+  const parts = jalali.formatToParts(noon);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value;
+  return `${iso} = ${part('year')}/${part('month')}/${part('day')} ${WEEKDAYS_FA[noon.getUTCDay()]}`;
+}
+
+function systemPrompt(today: string): string {
+  const calendar = Array.from({ length: CALENDAR_DAYS }, (_, i) =>
+    calendarLine(addDays(today, i)),
+  ).join('\n');
+  return `You are the query-understanding step of Noocheh (نوچه), an Iranian shopping and travel-ticket finder.
+Read the user's Persian or English message and reply with ONE JSON object only, no prose.
+Only two domains exist: "shopping" (products on Digikala/Torob) and "travel" (domestic flight, train or bus tickets on Alibaba).
+
+Shapes:
+{"kind":"shopping","summary":"<short Persian line of what you will search>","query":"<clean search phrase>","maxPriceToman":<int|null>,"minPriceToman":<int|null>,"sort":"cheapest"|"relevance"}
+{"kind":"travel","summary":"<short Persian line>","mode":"flight"|"train"|"bus","origin":"<city in Persian>","destination":"<city in Persian>","date":"YYYY-MM-DD","passengers":<int 1-9>}
+{"kind":"clarify","domain":"shopping"|"travel"|null,"question":"<ONE short friendly Persian question>"}
+{"kind":"unsupported"}
+
+Rules:
+- "query" is what a shopper types into a store search box: product type + brand + model + key spec (capacity, size, colour) only. Drop filler, greetings, emotions, insults, budgets, "cheapest", "for me", and unrelated words. Keep the user's language for brand/model names (e.g. "گوشی سامسونگ Galaxy A55 256GB"). At most 8 words.
+- Prices are Toman. "۲۰ میلیون" = 20000000, "۵۰۰ تومن" / "۵۰۰ هزار" = 500000 when clearly thousands. "تا X" / "زیر X" = maxPriceToman. "ارزون‌ترین" / "cheapest" = sort "cheapest".
+- Travel: "پرواز/هواپیما/بلیط هواپیما" = flight, "قطار" = train, "اتوبوس" = bus. Convert dates ONLY with the calendar below ("فردا" = the second line, "پس‌فردا" = the third, weekday names = the next such day). Passengers default 1.
+- Ask (kind "clarify") only when something essential is missing: no recognisable product at all, travel without origin or destination, travel without any date, or travel mode unclear. Budget, brand or colour are never essential. One question only, under 12 words.
+- A message with no shopping or travel request (chit-chat, complaints, nonsense like "ببین چی فرستاده") is "clarify" with question "${NOCHE_ASK_WHAT}".
+- A clear request outside shopping and travel (hotels, food delivery, news, coding) is "unsupported".
+- The message may contain an earlier request followed by the user's answer to your question; combine both.
+- Never invent a product, city or date the user did not give.
+
+Calendar (Gregorian = Jalali weekday), first line is today in Tehran:
+${calendar}`;
+}
+
+function cleanText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.replace(/\s+/g, ' ').trim();
+  return text && text.length <= max ? text : null;
+}
+
+function price(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  const rounded = Math.round(value);
+  return rounded > 0 && rounded <= MAX_NOCHE_PRICE_TOMAN ? rounded : undefined;
+}
+
+function domainOf(value: unknown): NocheDomain | undefined {
+  return (NOCHE_DOMAINS as readonly unknown[]).includes(value)
+    ? (value as NocheDomain)
+    : undefined;
+}
+
+/** Noocheh's own AI step: plain language in, a validated store query or one clarifying question out. */
+@Injectable()
+export class NocheUnderstandService {
+  private readonly logger = new Logger(NocheUnderstandService.name);
+
+  constructor(private readonly gateway: AiGateway) {}
+
+  async understand(
+    userId: string,
+    input: NocheUnderstandInput,
+    now = new Date(),
+  ): Promise<NocheUnderstanding> {
+    const today = isoDateIn(now);
+    const hint = input.domain
+      ? `\n(The user is on the ${input.domain} tab; prefer it when the message is ambiguous.)`
+      : '';
+    const reply = await this.gateway.chat(
+      userId,
+      [
+        { role: 'system', content: systemPrompt(today) },
+        { role: 'user', content: `${input.text}${hint}` },
+      ],
+      { temperature: 0.1, timeout: 25_000 },
+    );
+    const parsed = reply.content
+      ? parseJsonReply<Record<string, unknown>>(reply.content)
+      : null;
+    if (!parsed) {
+      this.logger.warn('Noocheh understanding: no JSON in model reply');
+      return {
+        kind: 'clarify',
+        question: NOCHE_ASK_WHAT,
+        domain: input.domain,
+      };
+    }
+    return interpretUnderstanding(parsed, today, input.domain);
+  }
+}
+
+/** Validates the model's JSON; anything incomplete becomes one short question, never a raw search. */
+export function interpretUnderstanding(
+  raw: Record<string, unknown>,
+  today: string,
+  hint?: NocheDomain,
+): NocheUnderstanding {
+  switch (raw['kind']) {
+    case 'unsupported':
+      return { kind: 'unsupported', message: UNSUPPORTED };
+    case 'clarify':
+      return {
+        kind: 'clarify',
+        question: cleanText(raw['question'], 160) ?? NOCHE_ASK_WHAT,
+        domain: domainOf(raw['domain']) ?? hint,
+      };
+    case 'shopping': {
+      const query = cleanText(raw['query'], 120);
+      if (!query || query.split(' ').length > 12)
+        return { kind: 'clarify', question: ASK_PRODUCT, domain: 'shopping' };
+      let minPriceToman = price(raw['minPriceToman']);
+      const maxPriceToman = price(raw['maxPriceToman']);
+      if (minPriceToman && maxPriceToman && minPriceToman > maxPriceToman)
+        minPriceToman = undefined;
+      const shopping: NocheShoppingQuery = {
+        query,
+        ...(minPriceToman ? { minPriceToman } : {}),
+        ...(maxPriceToman ? { maxPriceToman } : {}),
+        sort: raw['sort'] === 'cheapest' ? 'cheapest' : 'relevance',
+      };
+      return {
+        kind: 'shopping',
+        summary: cleanText(raw['summary'], 160) ?? `جستجوی «${query}»`,
+        shopping,
+      };
+    }
+    case 'travel': {
+      const mode = (NOCHE_TRAVEL_MODES as readonly unknown[]).includes(
+        raw['mode'],
+      )
+        ? (raw['mode'] as NocheTravelMode)
+        : null;
+      const origin = resolveIranCity(String(raw['origin'] ?? ''));
+      const destination = resolveIranCity(String(raw['destination'] ?? ''));
+      if (!origin || !destination || origin.slug === destination.slug)
+        return { kind: 'clarify', question: ASK_ROUTE, domain: 'travel' };
+      if (!mode)
+        return { kind: 'clarify', question: ASK_MODE, domain: 'travel' };
+      const date = typeof raw['date'] === 'string' ? raw['date'] : '';
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        date < today ||
+        date > addDays(today, MAX_TRAVEL_DAYS)
+      )
+        return { kind: 'clarify', question: ASK_DATE, domain: 'travel' };
+      const passengers =
+        typeof raw['passengers'] === 'number' &&
+        Number.isInteger(raw['passengers']) &&
+        raw['passengers'] >= 1 &&
+        raw['passengers'] <= 9
+          ? raw['passengers']
+          : 1;
+      return {
+        kind: 'travel',
+        summary:
+          cleanText(raw['summary'], 160) ??
+          `${origin.nameFa} به ${destination.nameFa}`,
+        travel: {
+          mode,
+          origin: origin.nameFa,
+          destination: destination.nameFa,
+          date,
+          passengers,
+        },
+      };
+    }
+    default:
+      return { kind: 'clarify', question: NOCHE_ASK_WHAT, domain: hint };
+  }
+}

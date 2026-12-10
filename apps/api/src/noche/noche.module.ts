@@ -5,6 +5,7 @@ import { NocheCache } from './noche-cache';
 import { NocheController } from './noche.controller';
 import { NocheShoppingClient } from './noche-shopping.client';
 import { NocheTravelClient } from './noche-travel.client';
+import { NocheUnderstandService } from './noche-understand.service';
 import { NocheWatchService } from './noche-watch.service';
 
 @Module({
@@ -17,6 +18,7 @@ import { NocheWatchService } from './noche-watch.service';
     NocheShoppingClient,
     NocheTravelClient,
     NocheWatchService,
+    NocheUnderstandService,
   ],
   exports: [
     NocheAccessService,

@@ -4,22 +4,31 @@ import { firstValueFrom } from 'rxjs';
 import {
   lucideBell,
   lucideBellOff,
+  lucideChevronDown,
   lucideCompass,
   lucideExternalLink,
+  lucideEye,
+  lucideImageOff,
+  lucideMessageCircleQuestion,
   lucidePin,
   lucidePlane,
   lucideRefreshCw,
   lucideSearch,
+  lucideSend,
   lucideShoppingBag,
+  lucideSlidersHorizontal,
   lucideSparkles,
   lucideTrash2,
+  lucideX,
 } from '@ng-icons/lucide';
 import {
   type NocheDomain,
+  type NocheShoppingQuery,
   type NocheShoppingResult,
   type NocheShoppingSource,
   type NocheTravelMode,
   type NocheTravelResult,
+  type NocheUnderstanding,
   type NocheWatchDto,
 } from '@all-in-one/shared/schemas';
 import {
@@ -34,6 +43,7 @@ import {
   AioNativeSelectOption,
   AioSpinner,
   AioSwitch,
+  AioTextarea,
   aioToast,
   AioTranslate,
   provideIcons,
@@ -43,11 +53,34 @@ import {
   apiErrorMessage,
   AssistantStore,
 } from '@all-in-one/web/shared';
+import {
+  NochePreview,
+  type NochePreviewTarget,
+  previewableUrl,
+} from './noche-preview';
 
+/** Max characters sent to the AI step (matches the API schema). */
+const MAX_PROMPT = 600;
+
+/** Tomorrow's calendar day in Tehran as YYYY-MM-DD. */
 function tomorrowIso(): string {
-  const d = new Date(Date.now() + 86_400_000);
-  return d.toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tehran',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(Date.now() + 86_400_000));
 }
+
+const EXAMPLES = [
+  'گوشی سامسونگ A55 تا ۲۰ میلیون',
+  'پرواز تهران به مشهد فردا',
+  'قطار تهران به اصفهان برای ۲ نفر',
+];
+
+/** Secondary action: always bordered so it reads as a button on every surface. */
+const SECONDARY_BTN =
+  'min-h-11 gap-2 border-primary/30 text-primary hover:bg-primary/10';
 
 @Component({
   selector: 'customer-noche',
@@ -63,50 +96,64 @@ function tomorrowIso(): string {
     AioNativeSelectOption,
     AioSpinner,
     AioSwitch,
+    AioTextarea,
     AioTranslate,
+    NochePreview,
   ],
   providers: [
     provideIcons({
       lucideBell,
       lucideBellOff,
+      lucideChevronDown,
       lucideCompass,
       lucideExternalLink,
+      lucideEye,
+      lucideImageOff,
+      lucideMessageCircleQuestion,
       lucidePin,
       lucidePlane,
       lucideRefreshCw,
       lucideSearch,
+      lucideSend,
       lucideShoppingBag,
+      lucideSlidersHorizontal,
       lucideSparkles,
       lucideTrash2,
+      lucideX,
     }),
   ],
   template: `
-    <div class="aio-applet-layout mx-auto max-w-5xl space-y-6 pb-24">
-      <header
-        class="flex flex-wrap items-start justify-between gap-4 border-b border-border/60 pb-5"
-      >
-        <div class="space-y-1.5">
-          <div class="flex flex-wrap items-center gap-2">
-            <aio-icon name="lucideCompass" size="lg" class="text-primary" />
-            <h1 class="text-2xl font-bold tracking-tight">
-              {{ 'نوچه' | aioTranslate }}
-            </h1>
-            <span aioBadge variant="secondary">
-              {{ 'فقط ادمین (پیش‌نمایش)' | aioTranslate }}
-            </span>
+    <div class="aio-applet-layout mx-auto max-w-5xl min-w-0 space-y-6 pb-24">
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-3">
+          <span
+            class="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary"
+          >
+            <aio-icon name="lucideCompass" size="lg" />
+          </span>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-2xl font-bold tracking-tight">
+                {{ 'نوچه' | aioTranslate }}
+              </h1>
+              <span aioBadge variant="secondary">
+                {{ 'فقط ادمین (پیش‌نمایش)' | aioTranslate }}
+              </span>
+            </div>
+            <p class="text-sm text-muted-foreground">
+              {{
+                'بگو چی می‌خوای؛ نوچه می‌فهمه، می‌گرده و ارزون‌ترین‌ها رو نشون می‌ده.'
+                  | aioTranslate
+              }}
+            </p>
           </div>
-          <p class="text-sm text-muted-foreground">
-            {{
-              'دستیار جست‌وجوی خرید (دیجی‌کالا و ترب)، بلیط و مسافرت، و داشبورد کارت‌های رصد زنده'
-                | aioTranslate
-            }}
-          </p>
         </div>
 
         <button
           aioBtn
           type="button"
-          class="min-h-11 gap-2"
+          variant="outline"
+          [class]="secondaryBtn"
           (click)="openAssistant()"
         >
           <aio-icon name="lucideSparkles" size="sm" />
@@ -114,114 +161,311 @@ function tomorrowIso(): string {
         </button>
       </header>
 
-      <!-- Quick search & pin card -->
-      <section aioCard class="space-y-5 p-5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap gap-2">
+      <!-- AI prompt: plain language in, Noocheh's own step builds the store query or asks one question. -->
+      <section aioCard class="min-w-0 space-y-4 p-4 sm:p-5">
+        <form class="min-w-0 space-y-3" (submit)="askNoocheh($event)">
+          <label aioLabel for="noche-prompt" class="text-base font-semibold">
+            {{ 'چی لازم داری؟' | aioTranslate }}
+          </label>
+          <textarea
+            aioTextarea
+            id="noche-prompt"
+            rows="2"
+            wrap="soft"
+            [attr.maxlength]="maxPrompt"
+            class="block max-h-40 min-h-20 w-full min-w-0 resize-none overflow-x-hidden overflow-y-auto leading-relaxed whitespace-pre-wrap wrap-anywhere [field-sizing:content]"
+            [placeholder]="
+              'مثلاً: یه گوشی سامسونگ خوب تا ۲۰ میلیون، یا بلیط قطار تهران به مشهد پنجشنبه'
+                | aioTranslate
+            "
+            [value]="prompt()"
+            [disabled]="thinking()"
+            (input)="prompt.set($any($event.target).value)"
+            (keydown.enter)="submitOnEnter($event)"
+          ></textarea>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex min-w-0 flex-wrap gap-2">
+              @for (example of examples; track example) {
+                <button
+                  type="button"
+                  class="min-h-9 max-w-full truncate rounded-full border border-border bg-muted/50 px-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                  [disabled]="thinking()"
+                  (click)="useExample(example)"
+                >
+                  {{ example | aioTranslate }}
+                </button>
+              }
+            </div>
             <button
               aioBtn
+              type="submit"
+              size="lg"
+              class="w-full gap-2 sm:w-auto"
+              data-testid="noche-ask"
+              [disabled]="thinking() || searching() || !prompt().trim()"
+            >
+              @if (thinking()) {
+                <aio-spinner size="sm" />
+                <span>{{ 'نوچه داره می‌فهمه…' | aioTranslate }}</span>
+              } @else {
+                <aio-icon name="lucideSparkles" size="sm" />
+                <span>{{ 'بگرد' | aioTranslate }}</span>
+              }
+            </button>
+          </div>
+        </form>
+
+        @if (question(); as q) {
+          <form
+            class="min-w-0 space-y-3 rounded-2xl border border-primary/30 bg-primary/5 p-3.5"
+            data-testid="noche-clarify"
+            (submit)="answerQuestion($event)"
+          >
+            <p class="flex items-start gap-2 text-sm font-medium">
+              <aio-icon
+                name="lucideMessageCircleQuestion"
+                size="sm"
+                class="mt-0.5 shrink-0 text-primary"
+              />
+              <span class="min-w-0 break-words">{{ q }}</span>
+            </p>
+            <div class="flex min-w-0 flex-col gap-2 sm:flex-row">
+              <input
+                aioInput
+                id="noche-answer"
+                type="text"
+                maxlength="200"
+                class="min-h-11 min-w-0 flex-1"
+                [attr.aria-label]="'جواب به نوچه' | aioTranslate"
+                [placeholder]="'جوابت رو بنویس…' | aioTranslate"
+                [value]="answer()"
+                [disabled]="thinking()"
+                (input)="answer.set($any($event.target).value)"
+              />
+              <div class="flex gap-2">
+                <button
+                  aioBtn
+                  type="submit"
+                  class="min-h-11 flex-1 gap-2 sm:flex-none"
+                  [disabled]="thinking() || !answer().trim()"
+                >
+                  <aio-icon name="lucideSend" size="sm" />
+                  <span>{{ 'جواب بده' | aioTranslate }}</span>
+                </button>
+                <button
+                  aioBtn
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  [attr.aria-label]="'شروع دوباره' | aioTranslate"
+                  (click)="resetConversation()"
+                >
+                  <aio-icon name="lucideX" size="sm" />
+                </button>
+              </div>
+            </div>
+          </form>
+        }
+
+        @if (notice(); as n) {
+          <p
+            class="rounded-xl border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground"
+          >
+            {{ n }}
+          </p>
+        }
+
+        @if (understood(); as summary) {
+          <p
+            class="flex min-w-0 items-start gap-2 text-sm"
+            data-testid="noche-understood"
+          >
+            <aio-icon
+              name="lucideSparkles"
+              size="sm"
+              class="mt-0.5 shrink-0 text-primary"
+            />
+            <span class="min-w-0 break-words">
+              <span class="text-muted-foreground">{{
+                'نوچه فهمید:' | aioTranslate
+              }}</span>
+              {{ summary }}
+            </span>
+          </p>
+        }
+      </section>
+
+      <!-- Results and the exact search fields (filled by the AI step, editable by hand). -->
+      <section aioCard class="min-w-0 space-y-4 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="tablist"
+            class="inline-flex rounded-2xl border border-border bg-muted/60 p-1"
+          >
+            <button
               type="button"
-              class="min-h-11 gap-2"
-              [variant]="activeTab() === 'shopping' ? 'default' : 'outline'"
+              role="tab"
+              class="inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-medium transition-colors"
+              [class]="
+                activeTab() === 'shopping'
+                  ? 'bg-card text-primary shadow-sm ring-1 ring-primary/30'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              [attr.aria-selected]="activeTab() === 'shopping'"
               (click)="activeTab.set('shopping')"
             >
               <aio-icon name="lucideShoppingBag" size="sm" />
-              <span>{{ 'خرید (دیجی‌کالا و ترب)' | aioTranslate }}</span>
+              <span>{{ 'خرید' | aioTranslate }}</span>
             </button>
             <button
-              aioBtn
               type="button"
-              class="min-h-11 gap-2"
-              [variant]="activeTab() === 'travel' ? 'default' : 'outline'"
+              role="tab"
+              class="inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-medium transition-colors"
+              [class]="
+                activeTab() === 'travel'
+                  ? 'bg-card text-primary shadow-sm ring-1 ring-primary/30'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              [attr.aria-selected]="activeTab() === 'travel'"
               (click)="activeTab.set('travel')"
             >
               <aio-icon name="lucidePlane" size="sm" />
-              <span>{{ 'بلیط و مسافرت' | aioTranslate }}</span>
+              <span>{{ 'بلیط و سفر' | aioTranslate }}</span>
             </button>
           </div>
+
+          <button
+            aioBtn
+            type="button"
+            variant="outline"
+            [class]="secondaryBtn"
+            [attr.aria-expanded]="showDetails()"
+            aria-controls="noche-details"
+            (click)="showDetails.set(!showDetails())"
+          >
+            <aio-icon name="lucideSlidersHorizontal" size="sm" />
+            <span>{{ 'جزئیات جست‌وجو' | aioTranslate }}</span>
+            <aio-icon
+              name="lucideChevronDown"
+              size="sm"
+              class="transition-transform"
+              [class.rotate-180]="showDetails()"
+            />
+          </button>
         </div>
 
         @if (activeTab() === 'shopping') {
-          <form
-            class="grid gap-3 sm:grid-cols-12"
-            (submit)="runShoppingSearch($event)"
-          >
-            <div class="space-y-1.5 sm:col-span-5">
-              <label aioLabel for="noche-shop-query">{{
-                'نام کالا یا مدل' | aioTranslate
-              }}</label>
-              <input
-                aioInput
-                id="noche-shop-query"
-                type="text"
-                class="min-h-11 w-full"
-                [value]="shopQuery()"
-                (input)="shopQuery.set($any($event.target).value)"
-                placeholder="مثلاً: گوشی سامسونگ A55"
-              />
-            </div>
+          @if (showDetails()) {
+            <form
+              id="noche-details"
+              class="grid min-w-0 gap-3 rounded-2xl border border-border bg-muted/30 p-3.5 sm:grid-cols-12"
+              (submit)="runShoppingSearch($event)"
+            >
+              <div class="min-w-0 space-y-1.5 sm:col-span-4">
+                <label aioLabel for="noche-shop-query">{{
+                  'نام کالا یا مدل' | aioTranslate
+                }}</label>
+                <input
+                  aioInput
+                  id="noche-shop-query"
+                  type="text"
+                  maxlength="120"
+                  class="min-h-11 w-full min-w-0"
+                  [value]="shopQuery()"
+                  (input)="shopQuery.set($any($event.target).value)"
+                  placeholder="مثلاً: گوشی سامسونگ A55"
+                />
+              </div>
 
-            <div class="space-y-1.5 sm:col-span-3">
-              <label aioLabel for="noche-shop-budget">{{
-                'سقف بودجه (تومان)' | aioTranslate
-              }}</label>
-              <input
-                aioInput
-                id="noche-shop-budget"
-                type="number"
-                min="0"
-                class="min-h-11 w-full"
-                [value]="shopMaxBudget()"
-                (input)="shopMaxBudget.set($any($event.target).value)"
-                placeholder="مثلاً: 100000000"
-              />
-            </div>
+              <div class="min-w-0 space-y-1.5 sm:col-span-3">
+                <label aioLabel for="noche-shop-budget">{{
+                  'سقف بودجه (تومان)' | aioTranslate
+                }}</label>
+                <input
+                  aioInput
+                  id="noche-shop-budget"
+                  type="number"
+                  inputmode="numeric"
+                  min="0"
+                  class="min-h-11 w-full min-w-0"
+                  [value]="shopMaxBudget()"
+                  (input)="shopMaxBudget.set($any($event.target).value)"
+                  placeholder="مثلاً: 20000000"
+                />
+              </div>
 
-            <div class="space-y-1.5 sm:col-span-2">
-              <label aioLabel for="noche-shop-source">{{
-                'منبع' | aioTranslate
-              }}</label>
-              <aio-native-select
-                inputId="noche-shop-source"
-                [value]="shopSource()"
-                (valueChange)="shopSource.set($any($event))"
-              >
-                <option aioNativeSelectOption value="all">
-                  {{ 'دیجی‌کالا و ترب' | aioTranslate }}
-                </option>
-                <option aioNativeSelectOption value="digikala">
-                  {{ 'فقط دیجی‌کالا' | aioTranslate }}
-                </option>
-                <option aioNativeSelectOption value="torob">
-                  {{ 'فقط ترب' | aioTranslate }}
-                </option>
-              </aio-native-select>
-            </div>
+              <div class="min-w-0 space-y-1.5 sm:col-span-2">
+                <label aioLabel for="noche-shop-source">{{
+                  'منبع' | aioTranslate
+                }}</label>
+                <aio-native-select
+                  inputId="noche-shop-source"
+                  [value]="shopSource()"
+                  (valueChange)="shopSource.set($any($event))"
+                >
+                  <option aioNativeSelectOption value="all">
+                    {{ 'دیجی‌کالا و ترب' | aioTranslate }}
+                  </option>
+                  <option aioNativeSelectOption value="digikala">
+                    {{ 'فقط دیجی‌کالا' | aioTranslate }}
+                  </option>
+                  <option aioNativeSelectOption value="torob">
+                    {{ 'فقط ترب' | aioTranslate }}
+                  </option>
+                </aio-native-select>
+              </div>
 
-            <div class="flex items-end sm:col-span-2">
-              <button
-                aioBtn
-                type="submit"
-                class="min-h-11 w-full gap-2"
-                [disabled]="searching() || !shopQuery().trim()"
-              >
-                @if (searching()) {
-                  <aio-spinner size="sm" />
-                } @else {
-                  <aio-icon name="lucideSearch" size="sm" />
-                }
-                <span>{{ 'جست‌وجو' | aioTranslate }}</span>
-              </button>
-            </div>
-          </form>
+              <div class="min-w-0 space-y-1.5 sm:col-span-3">
+                <label aioLabel for="noche-shop-sort">{{
+                  'مرتب‌سازی' | aioTranslate
+                }}</label>
+                <aio-native-select
+                  inputId="noche-shop-sort"
+                  [value]="shopSort()"
+                  (valueChange)="shopSort.set($any($event))"
+                >
+                  <option aioNativeSelectOption value="relevance">
+                    {{ 'مرتبط‌ترین' | aioTranslate }}
+                  </option>
+                  <option aioNativeSelectOption value="cheapest">
+                    {{ 'ارزان‌ترین' | aioTranslate }}
+                  </option>
+                </aio-native-select>
+              </div>
+
+              <div class="sm:col-span-12">
+                <button
+                  aioBtn
+                  type="submit"
+                  class="min-h-11 w-full gap-2 sm:w-auto"
+                  [disabled]="searching() || !shopQuery().trim()"
+                >
+                  @if (searching()) {
+                    <aio-spinner size="sm" />
+                  } @else {
+                    <aio-icon name="lucideSearch" size="sm" />
+                  }
+                  <span>{{ 'جست‌وجو' | aioTranslate }}</span>
+                </button>
+              </div>
+            </form>
+          }
+
+          @if (searching() && !shoppingResult()) {
+            <div class="flex justify-center py-8"><aio-spinner /></div>
+          }
 
           @if (shoppingResult(); as result) {
-            <div class="space-y-3 border-t border-border/60 pt-4">
+            <div class="min-w-0 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-2 text-sm">
-                  <span class="font-medium">
+                <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                  <span class="font-medium break-words">
+                    «{{ result.query.query }}»
+                  </span>
+                  <span class="text-muted-foreground">
                     {{ result.items.length.toLocaleString('fa-IR') }}
-                    {{ 'گزینهٔ برتر' | aioTranslate }}
+                    {{ 'گزینه' | aioTranslate }}
                   </span>
                   @if (result.lowestPriceToman) {
                     <span aioBadge variant="secondary">
@@ -229,10 +473,8 @@ function tomorrowIso(): string {
                       {{ formatToman(result.lowestPriceToman) }}
                     </span>
                   }
-                  @if (result.cached) {
-                    <span aioBadge variant="outline">{{
-                      'از کش مشترک' | aioTranslate
-                    }}</span>
+                  @if (searching()) {
+                    <aio-spinner size="sm" />
                   }
                 </div>
 
@@ -240,12 +482,12 @@ function tomorrowIso(): string {
                   aioBtn
                   type="button"
                   variant="outline"
-                  class="min-h-11 gap-2"
+                  [class]="secondaryBtn"
                   [disabled]="pinning()"
                   (click)="pinShopping(result)"
                 >
                   <aio-icon name="lucidePin" size="sm" />
-                  <span>{{ 'پین در داشبورد رصد' | aioTranslate }}</span>
+                  <span>{{ 'پین در رصدهای من' | aioTranslate }}</span>
                 </button>
               </div>
 
@@ -262,49 +504,89 @@ function tomorrowIso(): string {
                   {{ 'نتیجه‌ای با این فیلتر پیدا نشد.' | aioTranslate }}
                 </p>
               } @else {
-                <div class="grid gap-3 sm:grid-cols-2">
+                <div
+                  class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+                >
                   @for (item of result.items; track item.id) {
                     <article
-                      class="flex flex-col justify-between gap-2 rounded-2xl border border-border/60 bg-background/60 p-3.5"
+                      class="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
+                      data-testid="noche-product"
                     >
-                      <div class="space-y-1">
-                        <div class="flex items-center justify-between gap-2">
-                          <span aioBadge variant="outline">
-                            {{
-                              item.source === 'digikala' ? 'دیجی‌کالا' : 'ترب'
-                            }}
-                          </span>
-                          @if (item.shopText) {
-                            <span class="text-xs text-muted-foreground">{{
-                              item.shopText
-                            }}</span>
-                          } @else if (item.rating) {
-                            <span class="text-xs text-muted-foreground"
-                              >امتیاز
-                              {{ item.rating.toLocaleString('fa-IR') }}</span
-                            >
-                          }
-                        </div>
-                        <h3 class="line-clamp-2 text-sm font-medium leading-6">
-                          {{ item.title }}
-                        </h3>
+                      <div
+                        class="relative flex aspect-square items-center justify-center bg-white p-2"
+                      >
+                        @if (item.imageUrl && !brokenImages().has(item.id)) {
+                          <img
+                            class="size-full object-contain"
+                            [src]="item.imageUrl"
+                            [alt]="item.title"
+                            loading="lazy"
+                            decoding="async"
+                            referrerpolicy="no-referrer"
+                            (error)="markImageBroken(item.id)"
+                          />
+                        } @else {
+                          <aio-icon
+                            name="lucideImageOff"
+                            size="lg"
+                            class="text-muted-foreground/50"
+                          />
+                        }
+                        <span
+                          aioBadge
+                          variant="outline"
+                          class="absolute start-2 top-2 bg-card/90"
+                        >
+                          {{ item.source === 'digikala' ? 'دیجی‌کالا' : 'ترب' }}
+                        </span>
                       </div>
 
-                      <div class="flex items-center justify-between gap-2 pt-1">
-                        <span class="text-sm font-bold text-primary">
-                          {{ formatToman(item.priceToman) }}
-                        </span>
-                        <a
-                          aioBtn
-                          variant="ghost"
-                          class="min-h-11 gap-1.5 text-xs"
-                          [href]="item.url"
-                          target="_blank"
-                          rel="noopener noreferrer"
+                      <div class="flex min-w-0 flex-1 flex-col gap-2 p-3">
+                        <h3
+                          class="line-clamp-2 min-h-12 text-sm leading-6 font-medium break-words"
+                          [title]="item.title"
                         >
-                          <span>{{ 'مشاهده' | aioTranslate }}</span>
-                          <aio-icon name="lucideExternalLink" size="xs" />
-                        </a>
+                          {{ item.title }}
+                        </h3>
+                        <div class="mt-auto space-y-0.5">
+                          <p class="text-base font-bold text-primary">
+                            {{ formatToman(item.priceToman) }}
+                          </p>
+                          @if (item.shopText) {
+                            <p class="truncate text-xs text-muted-foreground">
+                              {{ item.shopText }}
+                            </p>
+                          } @else if (item.rating) {
+                            <p class="text-xs text-muted-foreground">
+                              {{ 'امتیاز' | aioTranslate }}
+                              {{ item.rating.toLocaleString('fa-IR') }}
+                            </p>
+                          }
+                        </div>
+                        <div class="grid gap-2">
+                          @if (canPreview(item.url)) {
+                            <button
+                              aioBtn
+                              type="button"
+                              variant="outline"
+                              [class]="secondaryBtn + ' w-full text-xs'"
+                              (click)="openPreview(item.title, item.url)"
+                            >
+                              <aio-icon name="lucideEye" size="sm" />
+                              <span>{{ 'پیش‌نمایش' | aioTranslate }}</span>
+                            </button>
+                          }
+                          <a
+                            aioBtn
+                            class="min-h-11 w-full gap-2 text-xs"
+                            [href]="item.url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <span>{{ 'خرید در فروشگاه' | aioTranslate }}</span>
+                            <aio-icon name="lucideExternalLink" size="sm" />
+                          </a>
+                        </div>
                       </div>
                     </article>
                   }
@@ -313,124 +595,137 @@ function tomorrowIso(): string {
             </div>
           }
         } @else {
-          <form
-            class="grid gap-3 sm:grid-cols-12"
-            (submit)="runTravelSearch($event)"
-          >
-            <div class="space-y-1.5 sm:col-span-2">
-              <label aioLabel for="noche-travel-mode">{{
-                'نوع سفر' | aioTranslate
-              }}</label>
-              <aio-native-select
-                inputId="noche-travel-mode"
-                [value]="travelMode()"
-                (valueChange)="travelMode.set($any($event))"
-              >
-                <option aioNativeSelectOption value="flight">
-                  {{ 'پرواز' | aioTranslate }}
-                </option>
-                <option aioNativeSelectOption value="train">
-                  {{ 'قطار' | aioTranslate }}
-                </option>
-                <option aioNativeSelectOption value="bus">
-                  {{ 'اتوبوس' | aioTranslate }}
-                </option>
-              </aio-native-select>
-            </div>
+          @if (showDetails()) {
+            <form
+              id="noche-details"
+              class="grid min-w-0 gap-3 rounded-2xl border border-border bg-muted/30 p-3.5 sm:grid-cols-12"
+              (submit)="runTravelSearch($event)"
+            >
+              <div class="min-w-0 space-y-1.5 sm:col-span-2">
+                <label aioLabel for="noche-travel-mode">{{
+                  'نوع سفر' | aioTranslate
+                }}</label>
+                <aio-native-select
+                  inputId="noche-travel-mode"
+                  [value]="travelMode()"
+                  (valueChange)="travelMode.set($any($event))"
+                >
+                  <option aioNativeSelectOption value="flight">
+                    {{ 'پرواز' | aioTranslate }}
+                  </option>
+                  <option aioNativeSelectOption value="train">
+                    {{ 'قطار' | aioTranslate }}
+                  </option>
+                  <option aioNativeSelectOption value="bus">
+                    {{ 'اتوبوس' | aioTranslate }}
+                  </option>
+                </aio-native-select>
+              </div>
 
-            <div class="space-y-1.5 sm:col-span-2">
-              <label aioLabel for="noche-travel-origin">{{
-                'مبدا' | aioTranslate
-              }}</label>
-              <input
-                aioInput
-                id="noche-travel-origin"
-                type="text"
-                class="min-h-11 w-full"
-                [value]="travelOrigin()"
-                (input)="travelOrigin.set($any($event.target).value)"
-                placeholder="تهران"
-              />
-            </div>
+              <div class="min-w-0 space-y-1.5 sm:col-span-3">
+                <label aioLabel for="noche-travel-origin">{{
+                  'مبدا' | aioTranslate
+                }}</label>
+                <input
+                  aioInput
+                  id="noche-travel-origin"
+                  type="text"
+                  maxlength="60"
+                  class="min-h-11 w-full min-w-0"
+                  [value]="travelOrigin()"
+                  (input)="travelOrigin.set($any($event.target).value)"
+                  placeholder="تهران"
+                />
+              </div>
 
-            <div class="space-y-1.5 sm:col-span-2">
-              <label aioLabel for="noche-travel-dest">{{
-                'مقصد' | aioTranslate
-              }}</label>
-              <input
-                aioInput
-                id="noche-travel-dest"
-                type="text"
-                class="min-h-11 w-full"
-                [value]="travelDest()"
-                (input)="travelDest.set($any($event.target).value)"
-                placeholder="کرمان"
-              />
-            </div>
+              <div class="min-w-0 space-y-1.5 sm:col-span-3">
+                <label aioLabel for="noche-travel-dest">{{
+                  'مقصد' | aioTranslate
+                }}</label>
+                <input
+                  aioInput
+                  id="noche-travel-dest"
+                  type="text"
+                  maxlength="60"
+                  class="min-h-11 w-full min-w-0"
+                  [value]="travelDest()"
+                  (input)="travelDest.set($any($event.target).value)"
+                  placeholder="مشهد"
+                />
+              </div>
 
-            <div class="space-y-1.5 sm:col-span-3">
-              <label aioLabel for="noche-travel-date">{{
-                'تاریخ حرکت' | aioTranslate
-              }}</label>
-              <aio-date-input
-                inputId="noche-travel-date"
-                [value]="travelDate()"
-                (valueChange)="travelDate.set($event || travelDate())"
-              />
-            </div>
+              <div class="min-w-0 space-y-1.5 sm:col-span-2">
+                <label aioLabel for="noche-travel-date">{{
+                  'تاریخ حرکت' | aioTranslate
+                }}</label>
+                <aio-date-input
+                  inputId="noche-travel-date"
+                  [value]="travelDate()"
+                  (valueChange)="travelDate.set($event || travelDate())"
+                />
+              </div>
 
-            <div class="space-y-1.5 sm:col-span-1">
-              <label aioLabel for="noche-travel-pax">{{
-                'مسافر' | aioTranslate
-              }}</label>
-              <input
-                aioInput
-                id="noche-travel-pax"
-                type="number"
-                min="1"
-                max="9"
-                class="min-h-11 w-full"
-                [value]="travelPassengers()"
-                (input)="travelPassengers.set($any($event.target).value)"
-              />
-            </div>
+              <div class="min-w-0 space-y-1.5 sm:col-span-2">
+                <label aioLabel for="noche-travel-pax">{{
+                  'مسافر' | aioTranslate
+                }}</label>
+                <input
+                  aioInput
+                  id="noche-travel-pax"
+                  type="number"
+                  inputmode="numeric"
+                  min="1"
+                  max="9"
+                  class="min-h-11 w-full min-w-0"
+                  [value]="travelPassengers()"
+                  (input)="travelPassengers.set($any($event.target).value)"
+                />
+              </div>
 
-            <div class="flex items-end sm:col-span-2">
-              <button
-                aioBtn
-                type="submit"
-                class="min-h-11 w-full gap-2"
-                [disabled]="
-                  searching() || !travelOrigin().trim() || !travelDest().trim()
-                "
-              >
-                @if (searching()) {
-                  <aio-spinner size="sm" />
-                } @else {
-                  <aio-icon name="lucideSearch" size="sm" />
-                }
-                <span>{{ 'جست‌وجو' | aioTranslate }}</span>
-              </button>
-            </div>
-          </form>
+              <div class="sm:col-span-12">
+                <button
+                  aioBtn
+                  type="submit"
+                  class="min-h-11 w-full gap-2 sm:w-auto"
+                  [disabled]="
+                    searching() ||
+                    !travelOrigin().trim() ||
+                    !travelDest().trim()
+                  "
+                >
+                  @if (searching()) {
+                    <aio-spinner size="sm" />
+                  } @else {
+                    <aio-icon name="lucideSearch" size="sm" />
+                  }
+                  <span>{{ 'جست‌وجو' | aioTranslate }}</span>
+                </button>
+              </div>
+            </form>
+          }
+
+          @if (searching() && !travelResult()) {
+            <div class="flex justify-center py-8"><aio-spinner /></div>
+          }
 
           @if (travelResult(); as result) {
-            <div class="space-y-3 border-t border-border/60 pt-4">
+            <div class="min-w-0 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-2 text-sm">
+                <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
                   <span class="font-medium">
-                    {{ result.originName }} به {{ result.destinationName }}
+                    {{ result.originName }} ← {{ result.destinationName }}
                   </span>
+                  <span class="text-muted-foreground">{{
+                    result.jalaliDate
+                  }}</span>
                   @if (result.lowestPriceToman) {
                     <span aioBadge variant="secondary">
                       {{ 'شروع از:' | aioTranslate }}
                       {{ formatToman(result.lowestPriceToman) }}
                     </span>
                   }
-                  @if (result.cached) {
-                    <span aioBadge variant="outline">{{
-                      'از کش مشترک' | aioTranslate
-                    }}</span>
+                  @if (searching()) {
+                    <aio-spinner size="sm" />
                   }
                 </div>
 
@@ -438,12 +733,12 @@ function tomorrowIso(): string {
                   aioBtn
                   type="button"
                   variant="outline"
-                  class="min-h-11 gap-2"
+                  [class]="secondaryBtn"
                   [disabled]="pinning()"
                   (click)="pinTravel(result)"
                 >
                   <aio-icon name="lucidePin" size="sm" />
-                  <span>{{ 'پین در داشبورد رصد' | aioTranslate }}</span>
+                  <span>{{ 'پین در رصدهای من' | aioTranslate }}</span>
                 </button>
               </div>
 
@@ -463,43 +758,64 @@ function tomorrowIso(): string {
                   }}
                 </p>
               } @else {
-                <div class="grid gap-3 sm:grid-cols-2">
+                <div class="grid min-w-0 gap-3 sm:grid-cols-2">
                   @for (item of result.items; track item.id) {
                     <article
-                      class="flex flex-col justify-between gap-2 rounded-2xl border border-border/60 bg-background/60 p-3.5"
+                      class="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-sm"
                     >
-                      <div class="space-y-1">
-                        <div class="flex items-center justify-between gap-2">
-                          <span aioBadge variant="outline">{{
-                            item.carrier
-                          }}</span>
-                          <span class="text-xs text-muted-foreground">
-                            @if (item.departureTime) {
-                              ساعت {{ item.departureTime }}
-                            }
-                            @if (item.seatsLeft) {
-                              ، {{ item.seatsLeft.toLocaleString('fa-IR') }}
-                              صندلی
-                            }
-                          </span>
+                      <div
+                        class="flex min-w-0 items-start justify-between gap-2"
+                      >
+                        <div class="min-w-0 space-y-1">
+                          <h3 class="text-sm font-semibold break-words">
+                            {{ item.carrier }}
+                          </h3>
+                          <p class="text-xs text-muted-foreground break-words">
+                            {{ item.title }}
+                          </p>
                         </div>
-                        <h3 class="text-sm font-medium">{{ item.title }}</h3>
+                        <div class="shrink-0 text-end">
+                          @if (item.departureTime) {
+                            <p class="text-lg font-bold">
+                              {{ item.departureTime }}
+                            </p>
+                          }
+                          @if (item.seatsLeft) {
+                            <p class="text-xs text-muted-foreground">
+                              {{ item.seatsLeft.toLocaleString('fa-IR') }}
+                              {{ 'صندلی' | aioTranslate }}
+                            </p>
+                          }
+                        </div>
                       </div>
 
-                      <div class="flex items-center justify-between gap-2 pt-1">
-                        <span class="text-sm font-bold text-primary">
-                          {{ formatToman(item.priceToman) }}
-                        </span>
+                      <p class="text-base font-bold text-primary">
+                        {{ formatToman(item.priceToman) }}
+                      </p>
+
+                      <div class="grid grid-cols-2 gap-2">
+                        @if (canPreview(item.url)) {
+                          <button
+                            aioBtn
+                            type="button"
+                            variant="outline"
+                            [class]="secondaryBtn + ' text-xs'"
+                            (click)="openPreview(item.title, item.url)"
+                          >
+                            <aio-icon name="lucideEye" size="sm" />
+                            <span>{{ 'پیش‌نمایش' | aioTranslate }}</span>
+                          </button>
+                        }
                         <a
                           aioBtn
-                          variant="ghost"
-                          class="min-h-11 gap-1.5 text-xs"
+                          class="min-h-11 gap-2 text-xs"
+                          [class.col-span-2]="!canPreview(item.url)"
                           [href]="item.url"
                           target="_blank"
                           rel="noopener noreferrer"
                         >
                           <span>{{ 'خرید در علی‌بابا' | aioTranslate }}</span>
-                          <aio-icon name="lucideExternalLink" size="xs" />
+                          <aio-icon name="lucideExternalLink" size="sm" />
                         </a>
                       </div>
                     </article>
@@ -509,12 +825,21 @@ function tomorrowIso(): string {
             </div>
           }
         }
+
+        @if (!shownResult() && !searching() && !showDetails()) {
+          <p class="py-4 text-center text-sm text-muted-foreground">
+            {{
+              'هنوز جست‌وجویی نکردی. بالا بنویس چی لازم داری، یا «جزئیات جست‌وجو» رو باز کن.'
+                | aioTranslate
+            }}
+          </p>
+        }
       </section>
 
       <!-- Watch cards dashboard ("رصدهای من") -->
-      <section class="space-y-4">
+      <section class="min-w-0 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
+          <div class="min-w-0">
             <h2 class="text-lg font-semibold">
               {{ 'رصدهای من' | aioTranslate }}
             </h2>
@@ -550,21 +875,27 @@ function tomorrowIso(): string {
             </h3>
             <p class="max-w-md text-xs text-muted-foreground">
               {{
-                'بالا یک کالا یا بلیط جست‌وجو کنید و روی «پین در داشبورد رصد» بزنید، یا از دستیار نوچه بخواهید آن را پین کند.'
+                'بالا یک کالا یا بلیط جست‌وجو کنید و روی «پین در رصدهای من» بزنید، یا از دستیار نوچه بخواهید آن را پین کند.'
                   | aioTranslate
               }}
             </p>
           </section>
         } @else {
-          <div class="grid gap-4 md:grid-cols-2">
+          <div class="grid min-w-0 gap-4 md:grid-cols-2">
             @for (watch of watchList(); track watch.id) {
-              <article aioCard class="flex flex-col justify-between gap-4 p-4">
-                <div class="space-y-3">
+              <article
+                aioCard
+                class="flex min-w-0 flex-col justify-between gap-4 p-4"
+              >
+                <div class="min-w-0 space-y-3">
                   <div class="flex items-start justify-between gap-2">
-                    <div class="space-y-1">
+                    <div class="min-w-0 space-y-1">
                       <div class="flex flex-wrap items-center gap-1.5">
                         <span aioBadge variant="secondary">
-                          {{ watch.domain === 'shopping' ? 'خرید' : 'بلیط' }}
+                          {{
+                            (watch.domain === 'shopping' ? 'خرید' : 'بلیط')
+                              | aioTranslate
+                          }}
                         </span>
                         @if (
                           watch.lowestPriceToman !== null &&
@@ -577,19 +908,20 @@ function tomorrowIso(): string {
                           </span>
                         }
                       </div>
-                      <h3 class="text-base font-semibold leading-6">
+                      <h3 class="text-base leading-6 font-semibold break-words">
                         {{ watch.title }}
                       </h3>
                     </div>
 
-                    <div class="flex items-center gap-1">
+                    <div class="flex shrink-0 items-center gap-1.5">
                       <button
                         aioBtn
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="icon"
-                        class="size-11"
+                        class="text-primary"
                         [attr.aria-label]="'به‌روزرسانی' | aioTranslate"
+                        [title]="'به‌روزرسانی' | aioTranslate"
                         [disabled]="busyWatchId() === watch.id"
                         (click)="refreshWatch(watch.id)"
                       >
@@ -598,10 +930,11 @@ function tomorrowIso(): string {
                       <button
                         aioBtn
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="icon"
-                        class="size-11 text-destructive"
+                        class="border-destructive/40 text-destructive hover:bg-destructive/10"
                         [attr.aria-label]="'حذف کارت رصد' | aioTranslate"
+                        [title]="'حذف کارت رصد' | aioTranslate"
                         [disabled]="busyWatchId() === watch.id"
                         (click)="deleteWatch(watch.id)"
                       >
@@ -626,7 +959,8 @@ function tomorrowIso(): string {
                       {{ watch.resultCount.toLocaleString('fa-IR') }}
                       {{ 'گزینه' | aioTranslate }}
                       @if (watch.lastCheckedAt) {
-                        ، بررسی: {{ formatCheckedAt(watch.lastCheckedAt) }}
+                        ، {{ 'بررسی:' | aioTranslate }}
+                        {{ formatCheckedAt(watch.lastCheckedAt) }}
                       }
                     </span>
                   </div>
@@ -640,22 +974,28 @@ function tomorrowIso(): string {
                   }
 
                   @if (watch.topItems.length > 0) {
-                    <ul class="space-y-1.5 border-t border-border/50 pt-2.5">
+                    <ul class="space-y-1 border-t border-border/60 pt-2">
                       @for (
                         item of watch.topItems.slice(0, 3);
                         track item.url + item.title
                       ) {
-                        <li
-                          class="flex items-center justify-between gap-2 text-xs"
-                        >
-                          <a
-                            class="min-w-0 flex-1 truncate hover:underline"
-                            [href]="item.url"
-                            target="_blank"
-                            rel="noopener noreferrer"
+                        <li class="flex min-w-0 items-center gap-2 text-xs">
+                          <button
+                            type="button"
+                            class="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 text-start text-primary underline-offset-4 hover:underline"
+                            (click)="openItem(item.title, item.url)"
                           >
-                            {{ item.title }}
-                          </a>
+                            <aio-icon
+                              [name]="
+                                canPreview(item.url)
+                                  ? 'lucideEye'
+                                  : 'lucideExternalLink'
+                              "
+                              size="xs"
+                              class="shrink-0"
+                            />
+                            <span class="truncate">{{ item.title }}</span>
+                          </button>
                           <span class="shrink-0 font-medium">
                             {{ formatToman(item.priceToman) }}
                           </span>
@@ -668,7 +1008,7 @@ function tomorrowIso(): string {
                 <!-- Explicit opt-in "خبرم کن" control -->
                 <div class="space-y-2.5 border-t border-border/60 pt-3">
                   <div class="flex items-center justify-between gap-3">
-                    <div class="flex items-center gap-2 text-xs">
+                    <div class="flex min-w-0 items-center gap-2 text-xs">
                       <aio-icon
                         [name]="
                           watch.notifyOnChange ? 'lucideBell' : 'lucideBellOff'
@@ -676,8 +1016,8 @@ function tomorrowIso(): string {
                         size="sm"
                         [class]="
                           watch.notifyOnChange
-                            ? 'text-primary'
-                            : 'text-muted-foreground'
+                            ? 'shrink-0 text-primary'
+                            : 'shrink-0 text-muted-foreground'
                         "
                       />
                       <span class="font-medium">{{
@@ -694,12 +1034,14 @@ function tomorrowIso(): string {
                   </div>
 
                   @if (watch.notifyOnChange) {
-                    <div class="flex items-center gap-2">
+                    <div class="flex min-w-0 items-center gap-2">
                       <input
                         aioInput
                         type="number"
+                        inputmode="numeric"
                         min="0"
-                        class="min-h-11 flex-1 text-xs"
+                        class="min-h-11 min-w-0 flex-1 text-xs"
+                        [attr.aria-label]="'قیمت هدف به تومان' | aioTranslate"
                         [value]="targetDraftValue(watch)"
                         (input)="
                           setTargetDraft(watch.id, $any($event.target).value)
@@ -710,7 +1052,7 @@ function tomorrowIso(): string {
                         aioBtn
                         type="button"
                         variant="outline"
-                        class="min-h-11 text-xs"
+                        [class]="secondaryBtn + ' text-xs'"
                         [disabled]="busyWatchId() === watch.id"
                         (click)="saveTargetPrice(watch)"
                       >
@@ -724,6 +1066,11 @@ function tomorrowIso(): string {
           </div>
         }
       </section>
+
+      <customer-noche-preview
+        [(open)]="previewOpen"
+        [target]="previewTarget()"
+      />
     </div>
   `,
 })
@@ -732,24 +1079,51 @@ export class NochePage {
   private readonly api = inject(API_BASE_URL);
   private readonly assistant = inject(AssistantStore);
 
+  protected readonly examples = EXAMPLES;
+  protected readonly maxPrompt = MAX_PROMPT;
+  protected readonly secondaryBtn = SECONDARY_BTN;
+
   protected readonly activeTab = signal<NocheDomain>('shopping');
   protected readonly searching = signal(false);
   protected readonly pinning = signal(false);
   protected readonly busyWatchId = signal<string | null>(null);
+  protected readonly showDetails = signal(false);
+
+  // AI step state
+  protected readonly prompt = signal('');
+  protected readonly thinking = signal(false);
+  /** The request so far, including answers to Noocheh's questions. */
+  private readonly conversation = signal('');
+  protected readonly question = signal<string | null>(null);
+  protected readonly answer = signal('');
+  protected readonly understood = signal<string | null>(null);
+  protected readonly notice = signal<string | null>(null);
 
   // Shopping form state
   protected readonly shopQuery = signal('');
   protected readonly shopMaxBudget = signal('');
   protected readonly shopSource = signal<'all' | NocheShoppingSource>('all');
+  protected readonly shopSort = signal<'relevance' | 'cheapest'>('relevance');
   protected readonly shoppingResult = signal<NocheShoppingResult | null>(null);
+  protected readonly brokenImages = signal<ReadonlySet<string>>(new Set());
 
   // Travel form state
   protected readonly travelMode = signal<NocheTravelMode>('flight');
   protected readonly travelOrigin = signal('تهران');
-  protected readonly travelDest = signal('کرمان');
+  protected readonly travelDest = signal('مشهد');
   protected readonly travelDate = signal(tomorrowIso());
   protected readonly travelPassengers = signal('1');
   protected readonly travelResult = signal<NocheTravelResult | null>(null);
+
+  protected readonly shownResult = computed(() =>
+    this.activeTab() === 'shopping'
+      ? this.shoppingResult()
+      : this.travelResult(),
+  );
+
+  // In-app store preview (bottom sheet on phones, modal on larger screens)
+  protected readonly previewOpen = signal(false);
+  protected readonly previewTarget = signal<NochePreviewTarget | null>(null);
 
   // Per-watch target price draft values
   protected readonly targetDrafts = signal<Record<string, string>>({});
@@ -765,8 +1139,121 @@ export class NochePage {
     this.assistant.ask('سلام نوچه! می‌خوام برام یه خرید یا بلیط رو بگردی.');
   }
 
+  protected useExample(example: string): void {
+    this.prompt.set(example);
+    void this.askNoocheh();
+  }
+
+  protected submitOnEnter(event: Event): void {
+    const key = event as KeyboardEvent;
+    if (key.shiftKey || key.isComposing) return;
+    event.preventDefault();
+    void this.askNoocheh();
+  }
+
+  /** Sends the plain request to Noocheh's AI step; never straight to a store. */
+  protected async askNoocheh(event?: Event): Promise<void> {
+    event?.preventDefault();
+    const text = this.prompt().trim();
+    if (!text || this.thinking()) return;
+    this.conversation.set(text);
+    await this.understand(text);
+  }
+
+  protected async answerQuestion(event: Event): Promise<void> {
+    event.preventDefault();
+    const reply = this.answer().trim();
+    const asked = this.question();
+    if (!reply || !asked || this.thinking()) return;
+    const combined =
+      `${this.conversation()}\nسؤال نوچه: ${asked}\nجواب من: ${reply}`.slice(
+        -MAX_PROMPT,
+      );
+    this.conversation.set(combined);
+    await this.understand(combined);
+  }
+
+  protected resetConversation(): void {
+    this.question.set(null);
+    this.answer.set('');
+    this.conversation.set('');
+    this.notice.set(null);
+  }
+
+  private async understand(text: string): Promise<void> {
+    this.thinking.set(true);
+    this.notice.set(null);
+    try {
+      const result = await firstValueFrom(
+        this.http.post<NocheUnderstanding>(`${this.api}/noche/understand`, {
+          text,
+          domain: this.activeTab(),
+        }),
+      );
+      await this.apply(result);
+    } catch (error) {
+      aioToast.error(
+        apiErrorMessage(
+          error,
+          'نوچه الان نتونست درخواستت رو بفهمه؛ از «جزئیات جست‌وجو» دستی بگرد.',
+        ),
+      );
+    } finally {
+      this.thinking.set(false);
+    }
+  }
+
+  private async apply(result: NocheUnderstanding): Promise<void> {
+    switch (result.kind) {
+      case 'clarify':
+        if (result.domain) this.activeTab.set(result.domain);
+        this.question.set(result.question);
+        this.answer.set('');
+        return;
+      case 'unsupported':
+        this.question.set(null);
+        this.notice.set(result.message);
+        return;
+      case 'shopping':
+        this.question.set(null);
+        this.answer.set('');
+        this.understood.set(result.summary);
+        this.fillShopping(result.shopping);
+        this.activeTab.set('shopping');
+        await this.searchShopping();
+        return;
+      case 'travel': {
+        this.question.set(null);
+        this.answer.set('');
+        this.understood.set(result.summary);
+        const travel = result.travel;
+        this.travelMode.set(travel.mode);
+        this.travelOrigin.set(travel.origin);
+        this.travelDest.set(travel.destination);
+        this.travelDate.set(travel.date);
+        this.travelPassengers.set(String(travel.passengers ?? 1));
+        this.activeTab.set('travel');
+        await this.searchTravel();
+        return;
+      }
+    }
+  }
+
+  private fillShopping(query: NocheShoppingQuery): void {
+    this.shopQuery.set(query.query);
+    this.shopMaxBudget.set(
+      query.maxPriceToman ? String(query.maxPriceToman) : '',
+    );
+    this.shopSort.set(query.sort ?? 'relevance');
+  }
+
   protected async runShoppingSearch(event: Event): Promise<void> {
     event.preventDefault();
+    this.understood.set(null);
+    await this.searchShopping();
+  }
+
+  private async searchShopping(): Promise<void> {
     const query = this.shopQuery().trim();
     if (!query) return;
 
@@ -780,7 +1267,7 @@ export class NochePage {
           ? { maxPriceToman: Math.round(budget) }
           : {}),
         ...(source !== 'all' ? { sources: [source] } : {}),
-        sort: 'cheapest' as const,
+        sort: this.shopSort(),
       };
       const result = await firstValueFrom(
         this.http.post<NocheShoppingResult>(
@@ -788,6 +1275,7 @@ export class NochePage {
           body,
         ),
       );
+      this.brokenImages.set(new Set());
       this.shoppingResult.set(result);
     } catch (error) {
       aioToast.error(apiErrorMessage(error, 'جست‌وجوی خرید با خطا مواجه شد.'));
@@ -798,6 +1286,11 @@ export class NochePage {
 
   protected async runTravelSearch(event: Event): Promise<void> {
     event.preventDefault();
+    this.understood.set(null);
+    await this.searchTravel();
+  }
+
+  private async searchTravel(): Promise<void> {
     const origin = this.travelOrigin().trim();
     const destination = this.travelDest().trim();
     if (!origin || !destination) return;
@@ -823,6 +1316,29 @@ export class NochePage {
     } finally {
       this.searching.set(false);
     }
+  }
+
+  protected markImageBroken(id: string): void {
+    this.brokenImages.update((ids) => new Set(ids).add(id));
+  }
+
+  protected canPreview(url: string): boolean {
+    return previewableUrl(url) !== null;
+  }
+
+  /** Opens the store page inside the app, only on the user's request. */
+  protected openPreview(title: string, url: string): void {
+    if (!previewableUrl(url)) return;
+    this.previewTarget.set({ title, url });
+    this.previewOpen.set(true);
+  }
+
+  protected openItem(title: string, url: string): void {
+    if (previewableUrl(url)) {
+      this.openPreview(title, url);
+      return;
+    }
+    globalThis.open?.(url, '_blank', 'noopener,noreferrer');
   }
 
   protected async pinShopping(result: NocheShoppingResult): Promise<void> {
