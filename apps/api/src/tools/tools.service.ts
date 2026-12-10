@@ -32,11 +32,16 @@ import {
   TickTickReconciliationService,
 } from '@all-in-one/applets/planner/api';
 import { ExpensesService } from '@all-in-one/applets/expenses/api';
+import { NocheAccessService } from '../noche/noche-access';
+import { NocheShoppingClient } from '../noche/noche-shopping.client';
+import { NocheTravelClient } from '../noche/noche-travel.client';
+import { NocheWatchService } from '../noche/noche-watch.service';
 import { englishTools } from './english-tools';
 import { expensesTools } from './expenses-tools';
 import { healthBodyTools } from './health-body-tools';
 import { healthCoachTools } from './health-coach-tools';
 import { healthTools } from './health-tools';
+import { nocheTools } from './noche-tools';
 import { plannerTools } from './planner-tools';
 import type { ToolSink } from './tool-kit';
 
@@ -68,6 +73,10 @@ export class ToolsService {
     private readonly videoUpload: ExerciseVideoUploadService,
     private readonly onboarding: OnboardingService,
     private readonly expenses: ExpensesService,
+    private readonly nocheAccess: NocheAccessService,
+    private readonly nocheShopping: NocheShoppingClient,
+    private readonly nocheTravel: NocheTravelClient,
+    private readonly nocheWatches: NocheWatchService,
   ) {}
 
   register(sink: ToolSink): void {
@@ -235,5 +244,17 @@ export class ToolsService {
     healthTools(sink, { health: this.health, ai: this.healthAi });
     healthBodyTools(sink, { body: this.body });
     expensesTools(sink, { expenses: this.expenses });
+    if (
+      this.nocheAccess.canAccessUser(
+        sink.role ? { id: sink.user, role: sink.role } : null,
+      )
+    ) {
+      nocheTools(sink, {
+        access: this.nocheAccess,
+        shopping: this.nocheShopping,
+        travel: this.nocheTravel,
+        watches: this.nocheWatches,
+      });
+    }
   }
 }

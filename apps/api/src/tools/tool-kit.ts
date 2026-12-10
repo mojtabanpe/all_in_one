@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common';
-import type { McpScope } from '@all-in-one/shared/schemas';
+import type { McpScope, Role } from '@all-in-one/shared/schemas';
 import type * as z from 'zod';
 
 export type ToolKind = 'read' | 'create' | 'update' | 'delete';
@@ -27,6 +27,8 @@ export type ToolArgs<S> = S extends z.ZodRawShape
 export interface ToolSink {
   /** The user every tool acts for. */
   readonly user: string;
+  /** Role of the calling user when known (used to gate admin-only tools such as Noocheh). */
+  readonly role?: Role;
   tool<S extends z.ZodRawShape | z.ZodType>(
     name: string,
     spec: ToolSpec<S>,

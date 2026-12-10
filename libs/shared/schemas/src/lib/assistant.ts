@@ -6,6 +6,7 @@ export const ASSISTANT_CONTEXTS = [
   'health',
   'english',
   'expenses',
+  'noche',
 ] as const;
 export type AssistantContext = (typeof ASSISTANT_CONTEXTS)[number];
 

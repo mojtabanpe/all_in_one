@@ -12,6 +12,8 @@ export const MCP_SCOPES = [
   'health:write',
   'expenses:read',
   'expenses:write',
+  'noche:read',
+  'noche:write',
   'exercise:video:write',
 ] as const;
 export type McpScope = (typeof MCP_SCOPES)[number];
@@ -27,6 +29,8 @@ export const MCP_SCOPE_LABELS: Record<McpScope, string> = {
   'health:write': 'ثبت و ویرایش وعده‌ها، ورزش‌ها، پروفایل و برنامه غذایی',
   'expenses:read': 'دیدن مخارج، دسته‌بندی‌ها و گزارش‌های مالی',
   'expenses:write': 'ثبت، ویرایش و دسته‌بندی هوشمند مخارج و بودجه‌ها',
+  'noche:read': 'جست‌وجوی خرید و بلیط و دیدن کارت‌های رصد نوچه (فقط مدیر)',
+  'noche:write': 'ساخت، ویرایش و حذف کارت‌های رصد نوچه (فقط مدیر)',
   'exercise:video:write': 'مدیریت ویدیوهای کاتالوگ تمرین (فقط مدیر)',
 };
 

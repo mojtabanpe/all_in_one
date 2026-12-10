@@ -1,4 +1,5 @@
 import { OnboardingService } from '../app/onboarding.service';
+import { NocheModule } from '../noche/noche.module';
 import { PushModule } from '../push/push.module';
 import { Module } from '@nestjs/common';
 import { EnglishApiModule } from '@all-in-one/applets/english-learning/api';
@@ -15,6 +16,7 @@ import { ExerciseVideoUploadService } from './exercise-video-upload.service';
     HealthApiModule,
     ExpensesApiModule,
     PushModule,
+    NocheModule,
   ],
   providers: [ToolsService, ExerciseVideoUploadService, OnboardingService],
   exports: [ToolsService],
