@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Logger,
   type ExecutionContext,
@@ -12,6 +13,7 @@ import { nocheTools } from '../tools/noche-tools';
 import { isoToJalaliSlug, resolveIranCity } from './iran-cities';
 import { NocheAccessGuard, NocheAccessService } from './noche-access';
 import { NocheCache } from './noche-cache';
+import { checkTravelRange, daysBetween, parseTravelDates } from './noche-dates';
 import {
   NocheShoppingClient,
   type NocheFetchFn,
@@ -1690,5 +1692,330 @@ describe('NocheController admin lock covers Divar and prices (PG-047)', () => {
     expect(Reflect.getMetadata('path', proto['latestPrices'] as object)).toBe(
       'prices',
     );
+  });
+});
+
+describe('Noocheh travel date ranges (PG-049)', () => {
+  // 2026-12-10 is a Thursday in Tehran.
+  const today = '2026-12-10';
+  const now = new Date('2026-12-10T08:00:00Z');
+  const owner =
+    'من میخوام از تهران برم سیرجون با هواپیما از امروز تا ۴ روز دیگه رو چک کن';
+
+  it('reads the owner sentence as five days, today to four days later', () => {
+    expect(parseTravelDates(owner, today)).toEqual({
+      date: '2026-12-10',
+      dateTo: '2026-12-14',
+    });
+  });
+
+  it.each([
+    ['فردا پرواز مشهد', { date: '2026-12-11' }],
+    ['پس‌فردا', { date: '2026-12-12' }],
+    ['پس فردا', { date: '2026-12-12' }],
+    ['۳ تا ۵ روز دیگه', { date: '2026-12-13', dateTo: '2026-12-15' }],
+    ['سه تا پنج روز دیگر', { date: '2026-12-13', dateTo: '2026-12-15' }],
+    ['تا 3 روز آینده', { date: '2026-12-10', dateTo: '2026-12-13' }],
+    ['از فردا تا ۴ روز دیگه', { date: '2026-12-11', dateTo: '2026-12-14' }],
+    ['از امروز تا پس‌فردا', { date: '2026-12-10', dateTo: '2026-12-12' }],
+    ['آخر هفته', { date: '2026-12-10', dateTo: '2026-12-11' }],
+    ['آخر هفته آینده', { date: '2026-12-17', dateTo: '2026-12-18' }],
+    ['هفته‌ی آینده', { date: '2026-12-12', dateTo: '2026-12-18' }],
+    ['هفتهٔ بعد', { date: '2026-12-12', dateTo: '2026-12-18' }],
+    ['این هفته', { date: '2026-12-10', dateTo: '2026-12-11' }],
+    ['۴ روز آینده', { date: '2026-12-10', dateTo: '2026-12-13' }],
+    ['۴ روز دیگه', { date: '2026-12-14' }],
+  ])('parses «%s»', (text, expected) => {
+    expect(parseTravelDates(text, today)).toEqual(expected);
+  });
+
+  it('leaves texts without a known phrase to the model', () => {
+    expect(parseTravelDates('پرواز تهران مشهد ۲۵ آذر', today)).toBeNull();
+    expect(parseTravelDates('قطار اصفهان برای ۲ نفر', today)).toBeNull();
+  });
+
+  it('checks ranges: past refused, order fixed, long ranges cut to seven days', () => {
+    expect(checkTravelRange('2026-12-09', undefined, today, 365)).toBeNull();
+    expect(checkTravelRange('2026-12-09', '2026-12-12', today, 365)).toBeNull();
+    expect(checkTravelRange('2026-12-14', '2026-12-10', today, 365)).toEqual({
+      date: '2026-12-10',
+      dateTo: '2026-12-14',
+      capped: false,
+    });
+    expect(checkTravelRange('2026-12-10', '2026-12-30', today, 365)).toEqual({
+      date: '2026-12-10',
+      dateTo: '2026-12-16',
+      capped: true,
+    });
+    expect(checkTravelRange('2026-12-12', '2026-12-12', today, 365)).toEqual({
+      date: '2026-12-12',
+      capped: false,
+    });
+    expect(checkTravelRange('2028-01-01', undefined, today, 365)).toBeNull();
+    expect(checkTravelRange('bad', undefined, today, 365)).toBeNull();
+    expect(daysBetween('2026-12-30', '2027-01-02')).toEqual([
+      '2026-12-30',
+      '2026-12-31',
+      '2027-01-01',
+      '2027-01-02',
+    ]);
+  });
+
+  const flight = {
+    kind: 'travel',
+    summary: 'پرواز تهران به سیرجان',
+    mode: 'flight',
+    origin: 'تهران',
+    destination: 'سیرجان',
+    date: '2026-12-10',
+    dateTo: null,
+    passengers: 1,
+  };
+
+  it('uses the range from the text even when the model gave one day', () => {
+    expect(interpretUnderstanding(flight, today, undefined, owner)).toEqual({
+      kind: 'travel',
+      summary: 'پرواز تهران به سیرجان',
+      travel: {
+        mode: 'flight',
+        origin: 'تهران',
+        destination: 'سیرجان',
+        date: '2026-12-10',
+        passengers: 1,
+      },
+      dateTo: '2026-12-14',
+    });
+  });
+
+  it('keeps a model range, cuts a long one with a note, and asks about past dates', () => {
+    expect(
+      interpretUnderstanding(
+        { ...flight, date: '2026-12-12', dateTo: '2026-12-15' },
+        today,
+        undefined,
+        'از شنبه تا سه‌شنبه',
+      ),
+    ).toMatchObject({ travel: { date: '2026-12-12' }, dateTo: '2026-12-15' });
+    const long = interpretUnderstanding(
+      { ...flight, dateTo: '2026-12-31' },
+      today,
+      undefined,
+      'تا آخر ماه',
+    );
+    expect(long).toMatchObject({ dateTo: '2026-12-16' });
+    expect((long as { note?: string }).note).toContain('۷ روز');
+    expect(
+      interpretUnderstanding(
+        { ...flight, date: '2026-12-01' },
+        today,
+        undefined,
+        'اول آذر',
+      ),
+    ).toEqual({ kind: 'clarify', question: 'برای چه روزی؟', domain: 'travel' });
+    // A single day stays a single day.
+    expect(
+      interpretUnderstanding(flight, today, undefined, 'امروز'),
+    ).not.toHaveProperty('dateTo');
+  });
+
+  it('turns the owner sentence into Tehran to Sirjan flights for five days', async () => {
+    const chat = vi.fn(async () => ({
+      content: JSON.stringify(flight),
+      toolCalls: [],
+    }));
+    const service = new NocheUnderstandService(
+      { chat } as unknown as AiGateway,
+      new NocheLocationsService(
+        new NocheCache(),
+        alibabaLocationsFetch() as unknown as NocheFetchFn,
+      ),
+      {} as unknown as NocheDivarClient,
+    );
+    await expect(
+      service.understand('admin-1', { text: owner }, now),
+    ).resolves.toMatchObject({
+      kind: 'travel',
+      travel: {
+        mode: 'flight',
+        origin: 'تهران',
+        destination: 'سیرجان',
+        date: '2026-12-10',
+      },
+      dateTo: '2026-12-14',
+    });
+    const [, messages] = chat.mock.calls[0] as unknown as [
+      string,
+      { content: string }[],
+    ];
+    expect(messages[0].content).toContain('"dateTo"');
+  });
+
+  function rangeFetch() {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const flightsFor: Record<string, number> = {};
+    const base = alibabaLocationsFetch((url, init) => {
+      if (url.endsWith('/flights/domestic/available')) {
+        const body = JSON.parse(String(init?.body)) as {
+          departureDate: string;
+          origin: string;
+          destination: string;
+        };
+        flightsFor[body.departureDate] =
+          (flightsFor[body.departureDate] ?? 0) + 1;
+        return jsonResponse({
+          success: true,
+          result: { requestId: `REQ-${body.departureDate}` },
+        });
+      }
+      const poll = /available\/REQ-(\d{4}-\d{2}-\d{2})$/.exec(url);
+      if (poll) {
+        const day = Number(poll[1].slice(-2));
+        return jsonResponse({
+          success: true,
+          result: {
+            isCompleted: true,
+            departing:
+              poll[1] === '2026-12-12'
+                ? []
+                : [
+                    {
+                      uniqueKey: `fl-${poll[1]}`,
+                      airlineName: 'ماهان',
+                      flightNumber: '10',
+                      leaveDateTime: `${poll[1]}T08:00:00`,
+                      // Rial; the 13th is cheapest.
+                      priceAdult: (40 + Math.abs(day - 13) * 5) * 1_000_000,
+                      seat: 5,
+                      isAllowedToBuy: true,
+                    },
+                  ],
+          },
+        });
+      }
+      return undefined;
+    });
+    const fetchFn = vi.fn(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((r) => setTimeout(r, 5));
+        try {
+          return await base(input, init);
+        } finally {
+          inFlight--;
+        }
+      },
+    );
+    return { fetchFn, flightsFor, maxInFlight: () => maxInFlight };
+  }
+
+  it('searches every day of the range, two at a time, and marks the cheapest day', async () => {
+    const { fetchFn, flightsFor } = rangeFetch();
+    const client = new NocheTravelClient(
+      new NocheCache(),
+      fetchFn as unknown as NocheFetchFn,
+    );
+    const query = {
+      mode: 'flight' as const,
+      origin: 'تهران',
+      destination: 'سیرجان',
+      date: '2026-12-10',
+      dateTo: '2026-12-14',
+      passengers: 1,
+    };
+    const res = await client.searchRange(query, now);
+    expect(res.days.map((d) => d.query.date)).toEqual([
+      '2026-12-10',
+      '2026-12-11',
+      '2026-12-12',
+      '2026-12-13',
+      '2026-12-14',
+    ]);
+    expect(res.originName).toBe('تهران');
+    expect(res.destinationName).toBe('سیرجان');
+    expect(res.days[2].items).toEqual([]);
+    expect(res.cheapestDate).toBe('2026-12-13');
+    expect(res.lowestPriceToman).toBe(4_000_000);
+    expect(res.capped).toBe(false);
+    expect(res.warnings).toEqual([]);
+    expect(res.query).toMatchObject({
+      date: '2026-12-10',
+      dateTo: '2026-12-14',
+    });
+    expect(Object.keys(flightsFor)).toHaveLength(5);
+
+    // Every day comes from the per-day cache the second time.
+    const again = await client.searchRange(query, now);
+    expect(again.days.every((d) => d.cached)).toBe(true);
+    expect(Object.values(flightsFor)).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it('never runs more than two Alibaba searches at once', async () => {
+    const { fetchFn, maxInFlight } = rangeFetch();
+    const client = new NocheTravelClient(
+      new NocheCache(),
+      fetchFn as unknown as NocheFetchFn,
+    );
+    await client.searchRange(
+      {
+        mode: 'flight',
+        origin: 'تهران',
+        destination: 'سیرجان',
+        date: '2026-12-10',
+        dateTo: '2026-12-16',
+      },
+      now,
+    );
+    // Two day-workers; each has at most one request open.
+    expect(maxInFlight()).toBeLessThanOrEqual(2);
+  });
+
+  it('cuts a long range to seven days with a note and refuses past ranges', async () => {
+    const { fetchFn } = rangeFetch();
+    const client = new NocheTravelClient(
+      new NocheCache(),
+      fetchFn as unknown as NocheFetchFn,
+    );
+    const res = await client.searchRange(
+      {
+        mode: 'flight',
+        origin: 'تهران',
+        destination: 'سیرجان',
+        date: '2026-12-10',
+        dateTo: '2026-12-31',
+      },
+      now,
+    );
+    expect(res.days).toHaveLength(7);
+    expect(res.capped).toBe(true);
+    expect(res.query.dateTo).toBe('2026-12-16');
+    expect(res.warnings[0]).toContain('۷ روز');
+    await expect(
+      client.searchRange(
+        {
+          mode: 'flight',
+          origin: 'تهران',
+          destination: 'سیرجان',
+          date: '2026-12-01',
+          dateTo: '2026-12-05',
+        },
+        now,
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('keeps the range route behind the admin lock', async () => {
+    const { NocheController } = await import('./noche.controller');
+    expect(Reflect.getMetadata('__guards__', NocheController)).toContain(
+      NocheAccessGuard,
+    );
+    const proto = NocheController.prototype as unknown as Record<
+      string,
+      unknown
+    >;
+    expect(
+      Reflect.getMetadata('path', proto['searchTravelRange'] as object),
+    ).toBe('search/travel/range');
   });
 });

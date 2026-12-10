@@ -315,6 +315,99 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     ).toBe(false);
   });
 
+  it('searches every day of a range and shows the results grouped by day (PG-049)', async () => {
+    const { http, el, settle, typePrompt, ask } = setup();
+    typePrompt(
+      'میخوام از تهران برم سیرجون با هواپیما از امروز تا ۴ روز دیگه رو چک کن',
+    );
+    ask();
+    http.expectOne('/api/noche/understand').flush({
+      kind: 'travel',
+      summary: 'پرواز تهران به سیرجان',
+      travel: {
+        mode: 'flight',
+        origin: 'تهران',
+        destination: 'سیرجان',
+        date: '2026-12-10',
+        passengers: 1,
+      },
+      dateTo: '2026-12-14',
+    });
+    await settle();
+    http.expectNone('/api/noche/search/travel');
+    const search = http.expectOne('/api/noche/search/travel/range');
+    expect(search.request.body).toEqual({
+      mode: 'flight',
+      origin: 'تهران',
+      destination: 'سیرجان',
+      date: '2026-12-10',
+      dateTo: '2026-12-14',
+      passengers: 1,
+    });
+    const dates = [
+      '2026-12-10',
+      '2026-12-11',
+      '2026-12-12',
+      '2026-12-13',
+      '2026-12-14',
+    ];
+    const prices = [5_000_000, 4_500_000, 0, 4_000_000, 4_500_000];
+    search.flush({
+      query: search.request.body,
+      originName: 'تهران',
+      destinationName: 'سیرجان',
+      days: dates.map((date, i) => ({
+        query: { ...search.request.body, date, dateTo: undefined },
+        originName: 'تهران',
+        destinationName: 'سیرجان',
+        jalaliDate: `1405-09-${19 + i}`,
+        items: prices[i]
+          ? [
+              {
+                id: `fl-${date}`,
+                provider: 'alibaba',
+                mode: 'flight',
+                title: 'پرواز ماهان 10',
+                carrier: 'ماهان',
+                origin: 'تهران',
+                destination: 'سیرجان',
+                departureTime: '08:00',
+                priceToman: prices[i],
+                url: 'https://www.alibaba.ir/flights/THR-SYJ',
+              },
+            ]
+          : [],
+        lowestPriceToman: prices[i] || null,
+        cached: false,
+        warnings: [],
+        fetchedAt: '2026-12-10T10:00:00Z',
+      })),
+      lowestPriceToman: 4_000_000,
+      cheapestDate: '2026-12-13',
+      capped: false,
+      warnings: [],
+      fetchedAt: '2026-12-10T10:00:00Z',
+    });
+    await settle();
+
+    const days = [...el.querySelectorAll('[data-testid="noche-travel-day"]')];
+    expect(days).toHaveLength(5);
+    // In date order, each with its own Persian day heading.
+    expect(days[0].querySelector('h3')!.textContent).toContain('پنجشنبه');
+    expect(days[1].querySelector('h3')!.textContent).toContain('جمعه');
+    expect(days[2].textContent).toContain('در این روز بلیطی پیدا نشد');
+    // Only the cheapest day is marked.
+    const cheapest = el.querySelectorAll(
+      '[data-testid="noche-travel-cheapest"]',
+    );
+    expect(cheapest).toHaveLength(1);
+    expect(days[3].contains(cheapest[0])).toBe(true);
+    const header = el.querySelector('[data-testid="noche-travel-range"]')!;
+    expect(header.textContent).toContain('تهران ← سیرجان');
+    expect(header.textContent).toContain('۵');
+    expect(header.textContent).toContain('۴٬۰۰۰٬۰۰۰');
+  });
+
   it('shows product images (no referrer, lazy) with a placeholder when an image fails', async () => {
     const { http, el, settle, typePrompt, ask } = setup();
     typePrompt('گوشی سامسونگ');

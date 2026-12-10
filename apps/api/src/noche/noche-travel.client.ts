@@ -1,11 +1,22 @@
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import type {
-  NocheTravelItem,
-  NocheTravelQuery,
-  NocheTravelResult,
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
+import { isoDateIn } from '@all-in-one/applets/planner/contracts';
+import {
+  MAX_NOCHE_TRAVEL_RANGE_DAYS,
+  type NocheTravelItem,
+  type NocheTravelQuery,
+  type NocheTravelRangeQuery,
+  type NocheTravelRangeResult,
+  type NocheTravelResult,
 } from '@all-in-one/shared/schemas';
 import { isoToJalaliSlug } from './iran-cities';
 import { NocheCache } from './noche-cache';
+import { checkTravelRange, daysBetween } from './noche-dates';
 import {
   NocheLocationsService,
   placeMessage,
@@ -18,6 +29,10 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_LIMIT = 8;
 const POLL_DELAY_MS = 900;
 const MAX_POLLS = 3;
+/** Days searched at the same time in a range search, to stay polite to Alibaba. */
+const RANGE_CONCURRENCY = 2;
+/** Furthest departure day a range may reach. */
+const MAX_TRAVEL_DAYS = 365;
 
 const ALIBABA_HEADERS = {
   Accept: 'application/json, text/plain, */*',
@@ -165,6 +180,74 @@ export class NocheTravelClient {
     );
 
     return { ...value, cached };
+  }
+
+  /**
+   * One search per day from `date` to `dateTo` (PG-049), at most MAX_NOCHE_TRAVEL_RANGE_DAYS days,
+   * two at a time; each day uses the normal per-day cache.
+   */
+  async searchRange(
+    input: NocheTravelRangeQuery,
+    now = new Date(),
+  ): Promise<NocheTravelRangeResult> {
+    const today = isoDateIn(now);
+    const checked = checkTravelRange(
+      input.date,
+      input.dateTo,
+      today,
+      MAX_TRAVEL_DAYS,
+    );
+    if (!checked)
+      throw new BadRequestException(
+        'این بازهٔ تاریخ قابل جست‌وجو نیست؛ روزهای گذشته یا دورتر از یک سال را نمی‌شود گشت.',
+      );
+    const lastDay = checked.dateTo ?? checked.date;
+    const dates = daysBetween(checked.date, lastDay);
+    const { dateTo: _ignored, ...single } = input;
+
+    const days: NocheTravelResult[] = new Array(dates.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < dates.length) {
+        const i = next++;
+        days[i] = await this.search({ ...single, date: dates[i] });
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(RANGE_CONCURRENCY, dates.length) }, worker),
+    );
+
+    let lowestPriceToman: number | null = null;
+    let cheapestDate: string | null = null;
+    for (const day of days) {
+      if (
+        day.lowestPriceToman !== null &&
+        (lowestPriceToman === null || day.lowestPriceToman < lowestPriceToman)
+      ) {
+        lowestPriceToman = day.lowestPriceToman;
+        cheapestDate = day.query.date;
+      }
+    }
+    const first = days[0];
+    return {
+      query: {
+        ...(first?.query ?? single),
+        date: checked.date,
+        dateTo: lastDay,
+      },
+      originName: first?.originName ?? input.origin,
+      destinationName: first?.destinationName ?? input.destination,
+      days,
+      lowestPriceToman,
+      cheapestDate,
+      capped: checked.capped,
+      warnings: checked.capped
+        ? [
+            `بازه بیشتر از ${MAX_NOCHE_TRAVEL_RANGE_DAYS.toLocaleString('fa-IR')} روز بود؛ فقط ${MAX_NOCHE_TRAVEL_RANGE_DAYS.toLocaleString('fa-IR')} روز اول جست‌وجو شد.`,
+          ]
+        : [],
+      fetchedAt: new Date().toISOString(),
+    };
   }
 
   private async fetchRoute(
