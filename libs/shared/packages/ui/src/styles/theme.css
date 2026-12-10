@@ -166,6 +166,8 @@ html[lang='en'] *,
   --health: oklch(0.53 0.15 152);
   /* 2026-11-17 (owner): amber, so expenses no longer looks like health's green. */
   --expenses: oklch(0.55 0.15 55);
+  /* 2026-12-10 (owner): Noocheh gets its own rose, unlike every other section. */
+  --noche: oklch(0.52 0.19 355);
   --streak: oklch(0.56 0.14 62);
   --gem: oklch(0.54 0.14 235);
 
@@ -276,6 +278,20 @@ html[lang='en'] *,
   --lx-2: oklch(0.9 0.08 40 / 0.8);
   --lx-3: oklch(0.93 0.08 100 / 0.75);
   --lx-4: oklch(0.92 0.06 15 / 0.7);
+}
+
+.applet-noche {
+  --primary: var(--noche);
+  --primary-foreground: oklch(0.99 0 0);
+  --primary-edge: oklch(0.43 0.17 355);
+  --ring: var(--noche);
+  --accent: oklch(0.52 0.19 355 / 0.12);
+  --accent-foreground: oklch(0.44 0.17 355);
+  /* Rose and coral light (2026-12-10, owner): Noocheh's background differs from the other sections. */
+  --lx-1: oklch(0.88 0.1 355 / 0.9);
+  --lx-2: oklch(0.9 0.08 20 / 0.8);
+  --lx-3: oklch(0.92 0.07 320 / 0.75);
+  --lx-4: oklch(0.93 0.07 50 / 0.7);
 }
 
 /*
