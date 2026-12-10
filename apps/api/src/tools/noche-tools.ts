@@ -1,15 +1,20 @@
 import * as z from 'zod';
 import {
   createNocheWatchSchema,
+  MAX_NOCHE_DIVAR_PRICE_TOMAN,
   MAX_NOCHE_PRICE_TOMAN,
+  NOCHE_DIVAR_CATEGORIES,
   NOCHE_DOMAINS,
   NOCHE_SHOPPING_SOURCES,
   NOCHE_TRAVEL_MODES,
+  nocheDivarQuerySchema,
   nocheShoppingQuerySchema,
   nocheTravelQuerySchema,
   updateNocheWatchSchema,
 } from '@all-in-one/shared/schemas';
 import type { NocheAccessService } from '../noche/noche-access';
+import type { NocheDivarClient } from '../noche/noche-divar.client';
+import type { NochePricesClient } from '../noche/noche-prices.client';
 import type { NocheShoppingClient } from '../noche/noche-shopping.client';
 import type { NocheTravelClient } from '../noche/noche-travel.client';
 import type { NocheWatchService } from '../noche/noche-watch.service';
@@ -20,7 +25,28 @@ export interface NocheToolDeps {
   shopping: NocheShoppingClient;
   travel: NocheTravelClient;
   watches: NocheWatchService;
+  divar: NocheDivarClient;
+  prices: NochePricesClient;
 }
+
+const divarQueryInput = {
+  query: z.string().min(1).max(120),
+  city: z.string().min(2).max(60),
+  category: z.enum(NOCHE_DIVAR_CATEGORIES).optional(),
+  minPriceToman: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_NOCHE_DIVAR_PRICE_TOMAN)
+    .optional(),
+  maxPriceToman: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_NOCHE_DIVAR_PRICE_TOMAN)
+    .optional(),
+  limit: z.number().int().min(1).max(20).optional(),
+};
 
 /**
  * Assistant and MCP tools for Noocheh ("نوچه"): shopping (Digikala & Torob),
@@ -93,6 +119,36 @@ export function nocheTools(sink: ToolSink, deps: NocheToolDeps): void {
   );
 
   sink.tool(
+    'noche_search_divar',
+    {
+      description:
+        'Search Divar (divar.ir) classified ads in one Iranian city, optionally by category and price range in Toman. Read-only: returns titles, asking prices, place/age and links; never seller phone numbers.',
+      scope: 'noche:read',
+      kind: 'read',
+      input: divarQueryInput,
+    },
+    async (args) => {
+      await deps.access.assertCanAccessUserId(sink.user);
+      return deps.divar.search(parseWith(nocheDivarQuerySchema, args));
+    },
+  );
+
+  sink.tool(
+    'noche_prices',
+    {
+      description:
+        'Current Iranian open-market dollar and euro rates, gold coin prices, 18k/24k gold per gram, mesghal and the world gold ounce, with change, source and fetch time. Report numbers only; never give investment advice.',
+      scope: 'noche:read',
+      kind: 'read',
+      input: {},
+    },
+    async () => {
+      await deps.access.assertCanAccessUserId(sink.user);
+      return deps.prices.latest();
+    },
+  );
+
+  sink.tool(
     'noche_list_watches',
     {
       description:
@@ -111,7 +167,7 @@ export function nocheTools(sink: ToolSink, deps: NocheToolDeps): void {
     'noche_pin_watch',
     {
       description:
-        'Pin a shopping or travel search as a watch card on the Noocheh dashboard. IMPORTANT: notifyOnChange defaults to false. NEVER set notifyOnChange=true unless the user explicitly asks to be notified (e.g. «خبرم کن» or «اطلاع بده»).',
+        'Pin a shopping, travel or Divar search as a watch card on the Noocheh dashboard. IMPORTANT: notifyOnChange defaults to false. NEVER set notifyOnChange=true unless the user explicitly asks to be notified (e.g. «خبرم کن» or «اطلاع بده»).',
       scope: 'noche:write',
       kind: 'create',
       input: {
@@ -157,6 +213,7 @@ export function nocheTools(sink: ToolSink, deps: NocheToolDeps): void {
             limit: z.number().int().min(1).max(10).optional(),
           })
           .optional(),
+        divar: z.object(divarQueryInput).optional(),
         notifyOnChange: z.boolean().optional(),
         targetPriceToman: z
           .number()

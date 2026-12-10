@@ -33,6 +33,8 @@ import {
 } from '@all-in-one/applets/planner/api';
 import { ExpensesService } from '@all-in-one/applets/expenses/api';
 import { NocheAccessService } from '../noche/noche-access';
+import { NocheDivarClient } from '../noche/noche-divar.client';
+import { NochePricesClient } from '../noche/noche-prices.client';
 import { NocheShoppingClient } from '../noche/noche-shopping.client';
 import { NocheTravelClient } from '../noche/noche-travel.client';
 import { NocheWatchService } from '../noche/noche-watch.service';
@@ -77,6 +79,8 @@ export class ToolsService {
     private readonly nocheShopping: NocheShoppingClient,
     private readonly nocheTravel: NocheTravelClient,
     private readonly nocheWatches: NocheWatchService,
+    private readonly nocheDivar: NocheDivarClient,
+    private readonly nochePrices: NochePricesClient,
   ) {}
 
   register(sink: ToolSink): void {
@@ -254,6 +258,8 @@ export class ToolsService {
         shopping: this.nocheShopping,
         travel: this.nocheTravel,
         watches: this.nocheWatches,
+        divar: this.nocheDivar,
+        prices: this.nochePrices,
       });
     }
   }

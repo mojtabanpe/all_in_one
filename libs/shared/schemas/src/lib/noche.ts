@@ -14,8 +14,12 @@ export function canAccessNocheRole(
   return role === 'ADMIN';
 }
 
-export const NOCHE_DOMAINS = ['shopping', 'travel'] as const;
+/** Searchable areas that can also be pinned as watch cards. PG-047 adds Divar. */
+export const NOCHE_DOMAINS = ['shopping', 'travel', 'divar'] as const;
 export type NocheDomain = (typeof NOCHE_DOMAINS)[number];
+/** Tabs in the Noocheh page: the searchable domains plus gold and currency prices. */
+export const NOCHE_TABS = [...NOCHE_DOMAINS, 'prices'] as const;
+export type NocheTab = (typeof NOCHE_TABS)[number];
 
 export const NOCHE_SHOPPING_SOURCES = ['digikala', 'torob'] as const;
 export type NocheShoppingSource = (typeof NOCHE_SHOPPING_SOURCES)[number];
@@ -27,6 +31,8 @@ export const NOCHE_WATCH_STATUSES = ['idle', 'ok', 'empty', 'error'] as const;
 export type NocheWatchStatus = (typeof NOCHE_WATCH_STATUSES)[number];
 
 export const MAX_NOCHE_PRICE_TOMAN = 2_000_000_000;
+/** Divar prices (cars, homes) go far beyond shop prices; still a safe integer. */
+export const MAX_NOCHE_DIVAR_PRICE_TOMAN = 1_000_000_000_000;
 export const MAX_NOCHE_WATCHES_PER_USER = 20;
 
 const priceTomanField = z
@@ -59,6 +65,42 @@ export const nocheTravelQuerySchema = z.object({
 });
 export type NocheTravelQuery = z.infer<typeof nocheTravelQuerySchema>;
 
+/**
+ * Divar categories Noocheh may filter by (PG-047). Checked live against
+ * Divar's search; anything else searches all categories.
+ */
+export const NOCHE_DIVAR_CATEGORIES = [
+  'real-estate',
+  'apartment-sell',
+  'apartment-rent',
+  'vehicles',
+  'cars',
+  'motorcycles',
+  'electronic-devices',
+  'mobile-phones',
+  'laptops',
+  'home-kitchen',
+  'services',
+  'tools-materials-equipment',
+  'jobs',
+] as const;
+export type NocheDivarCategory = (typeof NOCHE_DIVAR_CATEGORIES)[number];
+
+const divarPriceField = z
+  .number()
+  .check(z.int(), z.minimum(0), z.maximum(MAX_NOCHE_DIVAR_PRICE_TOMAN));
+
+export const nocheDivarQuerySchema = z.object({
+  query: z.string().check(z.trim(), z.minLength(1), z.maxLength(120)),
+  /** City name as the user wrote it (Persian or Divar's English slug). */
+  city: z.string().check(z.trim(), z.minLength(2), z.maxLength(60)),
+  category: z.optional(z.enum(NOCHE_DIVAR_CATEGORIES)),
+  minPriceToman: z.optional(divarPriceField),
+  maxPriceToman: z.optional(divarPriceField),
+  limit: z.optional(z.number().check(z.int(), z.minimum(1), z.maximum(20))),
+});
+export type NocheDivarQuery = z.infer<typeof nocheDivarQuerySchema>;
+
 export const createNocheWatchSchema = z.object({
   domain: z.enum(NOCHE_DOMAINS),
   title: z.optional(
@@ -66,6 +108,7 @@ export const createNocheWatchSchema = z.object({
   ),
   shopping: z.optional(nocheShoppingQuerySchema),
   travel: z.optional(nocheTravelQuerySchema),
+  divar: z.optional(nocheDivarQuerySchema),
   /** Strict owner rule: OFF by default; must be explicitly requested by user ("خبرم کن"). */
   notifyOnChange: z.optional(z.boolean()),
   targetPriceToman: z.optional(z.nullable(priceTomanField)),
@@ -138,6 +181,75 @@ export interface NocheTravelResult {
   fetchedAt: string;
 }
 
+export interface NocheDivarItem {
+  /** Divar post token. */
+  id: string;
+  title: string;
+  /** Sale price, or the deposit for rentals; missing when negotiable or not a price. */
+  priceToman?: number;
+  /** Price line as Divar shows it, e.g. «ودیعه: … · اجاره: …» or «توافقی». */
+  priceText?: string;
+  /** Extra line such as mileage («۴۹,۵۰۰ کیلومتر»). */
+  detail?: string;
+  /** Age and place, e.g. «۳ ساعت پیش در ونک». */
+  placeText?: string;
+  imageUrl?: string;
+  url: string;
+}
+
+export interface NocheDivarResult {
+  query: NocheDivarQuery;
+  cityName: string;
+  items: NocheDivarItem[];
+  lowestPriceToman: number | null;
+  cached: boolean;
+  warnings: string[];
+  fetchedAt: string;
+}
+
+/** Gold, coin and currency rates (PG-047). */
+export const NOCHE_PRICE_IDS = [
+  'usd',
+  'eur',
+  'coin_emami',
+  'coin_bahar',
+  'coin_half',
+  'coin_quarter',
+  'coin_gram',
+  'gold_18k',
+  'gold_24k',
+  'gold_mesghal',
+  'gold_ounce',
+] as const;
+export type NochePriceId = (typeof NOCHE_PRICE_IDS)[number];
+
+export interface NochePriceItem {
+  id: NochePriceId;
+  label: string;
+  /** Toman, except the ounce, which is in US dollars. */
+  value: number;
+  unit: 'toman' | 'usd';
+  /** Change since the previous close, in the same unit; may be 0. */
+  change: number;
+  changePercent: number;
+  direction: 'up' | 'down' | 'flat';
+  /** Source's own update time (ISO), when it gives one. */
+  updatedAt?: string;
+}
+
+export interface NochePricesResult {
+  items: NochePriceItem[];
+  /** Human source name(s), e.g. «tgju.org». */
+  source: string;
+  sourceUrl: string;
+  /** When we fetched these numbers (ISO). Older than now when served stale. */
+  fetchedAt: string;
+  cached: boolean;
+  /** True when the live source failed and these are the last good numbers. */
+  stale: boolean;
+  warnings: string[];
+}
+
 export interface NocheWatchSnapshotItem {
   title: string;
   priceToman: number;
@@ -150,7 +262,7 @@ export interface NocheWatchDto {
   id: string;
   domain: NocheDomain;
   title: string;
-  query: NocheShoppingQuery | NocheTravelQuery;
+  query: NocheShoppingQuery | NocheTravelQuery | NocheDivarQuery;
   notifyOnChange: boolean;
   targetPriceToman: number | null;
   refreshIntervalHours: number;
@@ -174,12 +286,14 @@ export interface NocheWatchDto {
 export const nocheUnderstandSchema = z.object({
   text: z.string().check(z.trim(), z.minLength(1), z.maxLength(600)),
   /** The open tab, a hint only. */
-  domain: z.optional(z.enum(NOCHE_DOMAINS)),
+  domain: z.optional(z.enum(NOCHE_TABS)),
 });
 export type NocheUnderstandInput = z.infer<typeof nocheUnderstandSchema>;
 
 export type NocheUnderstanding =
   | { kind: 'shopping'; summary: string; shopping: NocheShoppingQuery }
   | { kind: 'travel'; summary: string; travel: NocheTravelQuery }
-  | { kind: 'clarify'; question: string; domain?: NocheDomain }
+  | { kind: 'divar'; summary: string; divar: NocheDivarQuery }
+  | { kind: 'prices'; summary: string; ids?: NochePriceId[] }
+  | { kind: 'clarify'; question: string; domain?: NocheTab }
   | { kind: 'unsupported'; message: string };

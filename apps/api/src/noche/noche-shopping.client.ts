@@ -349,7 +349,7 @@ export class NocheShoppingClient {
   }
 }
 
-class UpstreamHttpError extends Error {
+export class UpstreamHttpError extends Error {
   constructor(
     source: string,
     readonly status: number,
@@ -361,7 +361,7 @@ class UpstreamHttpError extends Error {
 }
 
 /** Log text with the underlying cause (fetch hides it in `error.cause`). */
-function describeError(error: unknown): string {
+export function describeError(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   const cause = error.cause;
   const causeText =
@@ -374,7 +374,7 @@ function describeError(error: unknown): string {
 }
 
 /** User-facing warning that says what kind of failure happened. */
-function failureWarning(label: string, error: unknown): string {
+export function failureWarning(label: string, error: unknown): string {
   const name = error instanceof Error ? error.name : '';
   if (name === 'TimeoutError' || name === 'AbortError') {
     return `${label} به‌موقع جواب نداد؛ کمی بعد دوباره امتحان کن.`;

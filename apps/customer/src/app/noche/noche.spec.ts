@@ -13,6 +13,8 @@ import {
 } from '@angular/router';
 import {
   canAccessNocheRole,
+  type NocheDivarResult,
+  type NochePricesResult,
   type NocheShoppingResult,
   type NocheWatchDto,
 } from '@all-in-one/shared/schemas';
@@ -428,5 +430,268 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     expect(previewableUrl('https://digikala.com.evil.io/')).toBeNull();
     expect(previewableUrl('javascript:alert(1)')).toBeNull();
     expect(previewableUrl(undefined)).toBeNull();
+  });
+});
+
+describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  function setup(watches: NocheWatchDto[] = []) {
+    TestBed.configureTestingModule({
+      imports: [NochePage],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: API_BASE_URL, useValue: '/api' },
+        { provide: AssistantStore, useValue: { ask: vi.fn() } },
+      ],
+    });
+    const fixture = TestBed.createComponent(NochePage);
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    http.expectOne('/api/noche/watches').flush(watches);
+    const el = fixture.nativeElement as HTMLElement;
+    const settle = async () => {
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    /** Runs effects without waiting for open requests (whenStable would). */
+    const pump = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      TestBed.tick();
+    };
+    const askText = (text: string) => {
+      const box = el.querySelector('#noche-prompt') as HTMLTextAreaElement;
+      box.value = text;
+      box.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      (
+        el.querySelector('[data-testid="noche-ask"]') as HTMLButtonElement
+      ).click();
+    };
+    return { fixture, http, el, settle, pump, askText };
+  }
+
+  const divarResult: NocheDivarResult = {
+    query: { query: 'پژو ۲۰۷', city: 'سیرجان', maxPriceToman: 700_000_000 },
+    cityName: 'سیرجان',
+    items: [
+      {
+        id: 'AAA1',
+        title: 'پژو ۲۰۷ دنده‌ای مدل ۱۴۰۰',
+        priceToman: 650_000_000,
+        detail: '۸۰,۰۰۰ کیلومتر',
+        placeText: 'لحظاتی پیش در سیرجان',
+        imageUrl: 'https://s100.divarcdn.com/static/photo/AAA1.webp',
+        url: 'https://divar.ir/v/AAA1',
+      },
+      {
+        id: 'BBB2',
+        title: 'پژو ۲۰۷ اتوماتیک',
+        priceText: 'توافقی',
+        url: 'https://divar.ir/v/BBB2',
+      },
+    ],
+    lowestPriceToman: 650_000_000,
+    cached: false,
+    warnings: [],
+    fetchedAt: new Date().toISOString(),
+  };
+
+  const pricesResult = (over: Partial<NochePricesResult> = {}) =>
+    ({
+      items: [
+        {
+          id: 'usd',
+          label: 'دلار آزاد',
+          value: 291_000,
+          unit: 'toman',
+          change: 1_500,
+          changePercent: 0.52,
+          direction: 'up',
+          updatedAt: '2026-12-10T11:00:00.000Z',
+        },
+        {
+          id: 'coin_emami',
+          label: 'سکه امامی',
+          value: 263_320_000,
+          unit: 'toman',
+          change: -100_000,
+          changePercent: -0.04,
+          direction: 'down',
+        },
+        {
+          id: 'gold_ounce',
+          label: 'انس جهانی طلا',
+          value: 3686.5,
+          unit: 'usd',
+          change: 0,
+          changePercent: 0,
+          direction: 'flat',
+        },
+      ],
+      source: 'tgju.org',
+      sourceUrl: 'https://www.tgju.org/',
+      fetchedAt: '2026-12-10T11:05:00.000Z',
+      cached: false,
+      stale: false,
+      warnings: [],
+      ...over,
+    }) satisfies NochePricesResult;
+
+  it('turns a plain Divar request into a Divar search and shows ads with source links, no phone', async () => {
+    const { http, el, settle, askText } = setup();
+    askText('پژو ۲۰۷ در سیرجان تا ۷۰۰ میلیون');
+    http.expectOne('/api/noche/understand').flush({
+      kind: 'divar',
+      summary: 'پژو ۲۰۷ در سیرجان تا ۷۰۰ میلیون',
+      divar: { query: 'پژو ۲۰۷', city: 'سیرجان', maxPriceToman: 700_000_000 },
+    });
+    await settle();
+
+    const search = http.expectOne('/api/noche/search/divar');
+    expect(search.request.method).toBe('POST');
+    expect(search.request.body).toEqual({
+      query: 'پژو ۲۰۷',
+      city: 'سیرجان',
+      maxPriceToman: 700_000_000,
+    });
+    http.expectNone('/api/noche/search/shopping');
+    search.flush(divarResult);
+    await settle();
+
+    expect(
+      el
+        .querySelector('[data-testid="noche-tab-divar"]')
+        ?.getAttribute('aria-selected'),
+    ).toBe('true');
+    const cards = el.querySelectorAll('[data-testid="noche-divar-item"]');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].textContent).toContain('۶۵۰٬۰۰۰٬۰۰۰ تومان');
+    expect(cards[0].textContent).toContain('۸۰,۰۰۰ کیلومتر');
+    expect(cards[1].textContent).toContain('توافقی');
+    const link = cards[0].querySelector('a') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('https://divar.ir/v/AAA1');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    const img = cards[0].querySelector('img') as HTMLImageElement;
+    expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(el.textContent).not.toMatch(/۰۹\d{9}|شماره تماس:/);
+  });
+
+  it('pins a Divar search with alerts off and labels the card as Divar', async () => {
+    const { http, el, settle, pump, askText } = setup();
+    askText('پژو ۲۰۷ سیرجان');
+    http.expectOne('/api/noche/understand').flush({
+      kind: 'divar',
+      summary: 'پژو ۲۰۷ در سیرجان',
+      divar: { query: 'پژو ۲۰۷', city: 'سیرجان' },
+    });
+    await settle();
+    http.expectOne('/api/noche/search/divar').flush(divarResult);
+    await settle();
+
+    const pinBtn = [...el.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('پین در رصدهای من'),
+    ) as HTMLButtonElement;
+    pinBtn.click();
+    const pin = http.expectOne(
+      (r) => r.url === '/api/noche/watches' && r.method === 'POST',
+    );
+    expect(pin.request.body).toEqual({
+      domain: 'divar',
+      divar: divarResult.query,
+      notifyOnChange: false,
+    });
+    const watch: NocheWatchDto = {
+      id: '22222222-2222-2222-2222-222222222222',
+      domain: 'divar',
+      title: 'دیوار: پژو ۲۰۷ در سیرجان',
+      query: divarResult.query,
+      notifyOnChange: false,
+      targetPriceToman: null,
+      refreshIntervalHours: 4,
+      paused: false,
+      lowestPriceToman: null,
+      previousLowestPriceToman: null,
+      resultCount: 1,
+      topItems: [
+        {
+          title: 'پژو ۲۰۷ اتوماتیک',
+          priceToman: 0,
+          source: 'دیوار',
+          url: 'https://divar.ir/v/BBB2',
+          meta: 'توافقی',
+        },
+      ],
+      lastStatus: 'ok',
+      lastError: null,
+      lastCheckedAt: new Date().toISOString(),
+      lastNotifiedAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    pin.flush(watch);
+    await pump();
+    http.expectOne('/api/noche/watches').flush([watch]);
+    await settle();
+
+    const text = el.textContent ?? '';
+    expect(text).toContain('دیوار: پژو ۲۰۷ در سیرجان');
+    expect(text).toContain('قیمت عددی مشخص نیست');
+    expect(text).toContain('توافقی');
+    expect(text).not.toMatch(/(^|\s)۰ تومان/);
+  });
+
+  it('shows gold and dollar rates with change, source and time, and no advice', async () => {
+    const { http, el, settle, pump, askText } = setup();
+    askText('قیمت دلار و سکه امروز');
+    http.expectOne('/api/noche/understand').flush({
+      kind: 'prices',
+      summary: 'قیمت دلار و سکه',
+      ids: ['coin_emami', 'usd'],
+    });
+    await pump();
+    http.expectOne('/api/noche/prices').flush(pricesResult());
+    await settle();
+
+    const cards = [...el.querySelectorAll('[data-testid="noche-price"]')];
+    expect(
+      cards.map((c) => c.querySelector('h3')?.textContent?.trim()),
+    ).toEqual(['دلار آزاد', 'سکه امامی', 'انس جهانی طلا']);
+    expect(cards[0].textContent).toContain('۲۹۱٬۰۰۰ تومان');
+    expect(cards[0].textContent).toContain('+۰٫۵۲٪');
+    expect(cards[1].textContent).toContain('−۰٫۰۴٪');
+    expect(cards[2].textContent).toContain('۳٬۶۸۶٫۵ دلار');
+    expect(cards[0].className).toContain('ring-primary');
+    expect(cards[2].className).not.toContain('ring-primary');
+    const source = el.querySelector('[data-testid="noche-prices-source"]');
+    expect(source?.textContent).toContain('tgju.org');
+    expect(source?.textContent).toContain('زمان دریافت');
+    expect(el.querySelector('[data-testid="noche-prices-stale"]')).toBeNull();
+    expect(el.textContent).not.toMatch(
+      /بخر|بفروش|سرمایه‌گذاری کن|توصیه می‌کنم/,
+    );
+  });
+
+  it('labels old numbers as the last received ones and shows the source warning', async () => {
+    const { http, el, settle, pump } = setup();
+    (
+      el.querySelector('[data-testid="noche-tab-prices"]') as HTMLButtonElement
+    ).click();
+    await pump();
+    http.expectOne('/api/noche/prices').flush(
+      pricesResult({
+        stale: true,
+        warnings: [
+          'منبع قیمت‌ها فعلاً جواب نمی‌دهد؛ آخرین قیمت‌های دریافت‌شده با زمانشان نمایش داده شده است.',
+        ],
+      }),
+    );
+    await settle();
+    expect(
+      el.querySelector('[data-testid="noche-prices-stale"]')?.textContent,
+    ).toContain('آخرین قیمت دریافت‌شده');
+    expect(el.textContent).toContain('منبع قیمت‌ها فعلاً جواب نمی‌دهد');
   });
 });

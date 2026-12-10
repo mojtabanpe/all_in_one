@@ -63,7 +63,7 @@ const SECTION_WORDS: Record<ToolGroup, RegExp> = {
   expenses:
     /خرج|هزینه|تومن|تومان|پول|خرید|بودجه|مخارج|ریال|قسط|اجاره|expense|spent|spend|budget|toman|cost|paid|bought|purchase/i,
   noche:
-    /نوچه|دیجی‌کالا|دیجیکالا|دیجی کالا|ترب|بلیط|پرواز|هواپیما|قطار|اتوبوس|مسافرت|سفر|علی‌بابا|علیبابا|رصد|پین|گوشی|لپ‌تاپ|لپتاپ|noche|digikala|torob|ticket|flight|train|bus|travel|alibaba|watch/i,
+    /نوچه|دیجی‌کالا|دیجیکالا|دیجی کالا|ترب|بلیط|پرواز|هواپیما|قطار|اتوبوس|مسافرت|سفر|علی‌بابا|علیبابا|دیوار|قیمت طلا|طلای |سکه|دلار|رصد|پین|گوشی|لپ‌تاپ|لپتاپ|noche|digikala|torob|ticket|flight|train|bus|travel|alibaba|divar|gold|dollar|watch/i,
 };
 
 /** The assistant-only tool that adds other sections' tools (never on the ChatGPT connection). */
@@ -177,7 +177,7 @@ export class AssistantService {
       'For meals, estimate calories and macros yourself from typical Iranian portions when the user gives none, and save them with the meal.',
       'For expenses: amounts are in Toman (tomans) and dates are Tehran calendar days. If the user does not specify a category, create_expense automatically uses the AI decision model to choose the right category; you can also specify category_id if known. When asked for spending reports or summaries, call get_expense_report or list_expenses.',
       canUseNoche
-        ? 'For Noocheh (نوچه): you can search Digikala and Torob (noche_search_shopping), search Iranian flight/train/bus tickets (noche_search_travel), and pin/manage watch cards on the dashboard (noche_pin_watch, noche_list_watches, noche_update_watch, noche_refresh_watch, noche_delete_watch). Always show prices in Toman with direct links. STRICT ALERT RULE: when pinning or updating a watch card, keep notifyOnChange=false by default and NEVER enable notifyOnChange unless the user explicitly asks to be notified (e.g. «خبرم کن» or «اطلاع بده»).'
+        ? 'For Noocheh (نوچه): you can search Digikala and Torob (noche_search_shopping), search Iranian flight/train/bus tickets (noche_search_travel), search Divar classified ads in a city (noche_search_divar), read current dollar, coin and gold prices with source and time (noche_prices; numbers only, never investment advice), and pin/manage watch cards on the dashboard (noche_pin_watch, noche_list_watches, noche_update_watch, noche_refresh_watch, noche_delete_watch). Always show prices in Toman with direct links. STRICT ALERT RULE: when pinning or updating a watch card, keep notifyOnChange=false by default and NEVER enable notifyOnChange unless the user explicitly asks to be notified (e.g. «خبرم کن» or «اطلاع بده»).'
         : '',
       'Before deleting anything, make sure the user clearly asked for it.',
       canUseNoche
