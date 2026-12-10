@@ -19,8 +19,11 @@ import {
   provideIcons,
 } from '@all-in-one/ui';
 
-/** Store sites Noocheh links to; only these may load inside the preview frame. */
-const PREVIEW_HOSTS = ['digikala.com', 'torob.com', 'alibaba.ir'];
+/**
+ * Store sites whose pages are known to render inside a frame. Alibaba refuses framing
+ * (blank frame, PG-044 QA) and Torob is unverified, so both open in a new tab instead.
+ */
+const PREVIEW_HOSTS = ['digikala.com'];
 
 /** The URL when it is an https page on a known store, else null (never frame anything else). */
 export function previewableUrl(url: string | null | undefined): string | null {

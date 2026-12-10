@@ -249,7 +249,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   });
 
   it('fills the travel fields from the AI step and searches Alibaba with them', async () => {
-    const { http, settle, typePrompt, ask } = setup();
+    const { http, el, settle, typePrompt, ask } = setup();
     typePrompt('فردا با هواپیما برم مشهد از تهران دو نفریم');
     ask();
     http.expectOne('/api/noche/understand').flush({
@@ -272,6 +272,38 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
       date: '2026-12-11',
       passengers: 2,
     });
+    search.flush({
+      query: search.request.body,
+      originName: 'تهران',
+      destinationName: 'مشهد',
+      jalaliDate: '1405/09/20',
+      items: [
+        {
+          id: 'ab-1',
+          provider: 'alibaba',
+          mode: 'flight',
+          title: 'تهران به مشهد',
+          carrier: 'ایران ایر',
+          origin: 'THR',
+          destination: 'MHD',
+          departureTime: '08:30',
+          priceToman: 3_200_000,
+          url: 'https://www.alibaba.ir/flights/THR-MHD',
+        },
+      ],
+      lowestPriceToman: 3_200_000,
+      cached: false,
+      warnings: [],
+      fetchedAt: '2026-12-10T10:00:00Z',
+    });
+    await settle();
+    // Alibaba refuses to load inside a frame: tickets get no in-app preview, only the store link.
+    expect(el.textContent).toContain('خرید در علی‌بابا');
+    expect(
+      [...el.querySelectorAll('button')].some(
+        (b) => b.textContent?.trim() === 'پیش‌نمایش',
+      ),
+    ).toBe(false);
   });
 
   it('shows product images (no referrer, lazy) with a placeholder when an image fails', async () => {
@@ -316,6 +348,9 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(img.getAttribute('loading')).toBe('lazy');
     expect(cards[1].querySelector('img')).toBeNull();
+    // Only Digikala pages are known to render in the preview frame.
+    expect(cards[0].textContent).toContain('پیش‌نمایش');
+    expect(cards[1].textContent).not.toContain('پیش‌نمایش');
 
     img.dispatchEvent(new Event('error'));
     await settle();
@@ -375,14 +410,12 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     expect(document.body.textContent).toContain('باز کردن در تب جدید');
   });
 
-  it('allows preview only for https pages on Digikala, Torob and Alibaba', () => {
+  it('allows preview only for https Digikala pages (Alibaba and Torob open in a new tab)', () => {
     expect(previewableUrl('https://www.digikala.com/product/dkp-1/')).toBe(
       'https://www.digikala.com/product/dkp-1/',
     );
-    expect(previewableUrl('https://torob.com/p/1/')).not.toBeNull();
-    expect(
-      previewableUrl('https://www.alibaba.ir/flights/THR-MHD'),
-    ).not.toBeNull();
+    expect(previewableUrl('https://torob.com/p/1/')).toBeNull();
+    expect(previewableUrl('https://www.alibaba.ir/flights/THR-MHD')).toBeNull();
     expect(previewableUrl('http://www.digikala.com/')).toBeNull();
     expect(previewableUrl('https://evil-digikala.com/')).toBeNull();
     expect(previewableUrl('https://digikala.com.evil.io/')).toBeNull();
