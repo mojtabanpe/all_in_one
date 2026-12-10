@@ -20,6 +20,12 @@ import { ALIBABA_TRAIN_STATIONS } from './alibaba-train-stations';
 import { NocheLocationsService, pickPlace } from './noche-locations';
 import { NocheTravelClient } from './noche-travel.client';
 import {
+  matchDivarCity,
+  NocheDivarClient,
+  parseTomanText,
+} from './noche-divar.client';
+import { NochePricesClient, parseTgju } from './noche-prices.client';
+import {
   interpretUnderstanding,
   NOCHE_ASK_WHAT,
   NocheUnderstandService,
@@ -209,31 +215,64 @@ describe('NocheAccessService & NocheAccessGuard', () => {
       vi.fn() as unknown as NocheFetchFn,
     );
     const watches = {} as unknown as NocheWatchService;
+    const divar = {} as unknown as NocheDivarClient;
+    const prices = {} as unknown as NochePricesClient;
 
     const customerCollector = new ToolCollector('cust-1', 'CUSTOMER');
     if (access.canAccessUser({ id: 'cust-1', role: 'CUSTOMER' })) {
-      nocheTools(customerCollector, { access, shopping, travel, watches });
+      nocheTools(customerCollector, {
+        access,
+        shopping,
+        travel,
+        watches,
+        divar,
+        prices,
+      });
     }
     expect(customerCollector.names).toEqual([]);
     expect(customerCollector.availableGroups()).not.toContain('noche');
 
     const adminCollector = new ToolCollector('admin-1', 'ADMIN');
     if (access.canAccessUser({ id: 'admin-1', role: 'ADMIN' })) {
-      nocheTools(adminCollector, { access, shopping, travel, watches });
+      nocheTools(adminCollector, {
+        access,
+        shopping,
+        travel,
+        watches,
+        divar,
+        prices,
+      });
     }
     expect(adminCollector.names).toContain('noche_search_shopping');
     expect(adminCollector.names).toContain('noche_search_travel');
     expect(adminCollector.names).toContain('noche_pin_watch');
+    expect(adminCollector.names).toContain('noche_search_divar');
+    expect(adminCollector.names).toContain('noche_prices');
 
     // Defense-in-depth: even if tools were registered on a customer sink, calling rejects
     const forcedCustomer = new ToolCollector('cust-1', 'CUSTOMER');
-    nocheTools(forcedCustomer, { access, shopping, travel, watches });
+    nocheTools(forcedCustomer, {
+      access,
+      shopping,
+      travel,
+      watches,
+      divar,
+      prices,
+    });
     const res = await forcedCustomer.call(
       'noche_search_shopping',
       JSON.stringify({ query: 'گوشی' }),
     );
     expect(res.ok).toBe(false);
     expect(res.text).toContain('مدیر');
+    for (const [name, args] of [
+      ['noche_search_divar', { query: 'یخچال', city: 'تهران' }],
+      ['noche_prices', {}],
+    ] as const) {
+      const blocked = await forcedCustomer.call(name, JSON.stringify(args));
+      expect(blocked.ok).toBe(false);
+      expect(blocked.text).toContain('مدیر');
+    }
   });
 });
 
@@ -684,6 +723,7 @@ describe('NocheWatchService opt-in alert rule', () => {
       shopping,
       {} as unknown as NocheTravelClient,
       {} as unknown as PushService,
+      {} as unknown as NocheDivarClient,
       mockConfig(),
       alertSender,
     );
@@ -729,6 +769,7 @@ describe('NocheUnderstandService (PG-044 AI query step)', () => {
       service: new NocheUnderstandService(
         { chat } as unknown as AiGateway,
         new NocheLocationsService(new NocheCache(), alibabaLocationsFetch()),
+        {} as unknown as NocheDivarClient,
       ),
     };
   }
@@ -1091,6 +1132,7 @@ describe('NocheUnderstandService city check (PG-045)', () => {
         new NocheCache(),
         alibabaLocationsFetch() as unknown as NocheFetchFn,
       ),
+      {} as unknown as NocheDivarClient,
     );
   }
   const travel = {
@@ -1151,5 +1193,502 @@ describe('NocheUnderstandService city check (PG-045)', () => {
       kind: 'clarify',
       question: expect.stringContaining('ناکجاآباد'),
     });
+  });
+});
+
+/** Test copies of Divar answers (PG-047), shaped like api.divar.ir. */
+const DIVAR_CITIES = {
+  cities: [
+    { id: 1, name: 'تهران', slug: 'tehran' },
+    { id: 818, name: 'سیرجان', slug: 'sirjan' },
+    { id: 3, name: 'مشهد', slug: 'mashhad' },
+    { id: 900, name: 'آباده', slug: 'abadeh' },
+    { id: 901, name: 'آبادان', slug: 'abadan' },
+  ],
+};
+
+function divarRow(
+  token: string,
+  title: string,
+  middle?: string,
+  top?: string,
+  bottom = '۳ ساعت پیش در ونک',
+) {
+  return {
+    widget_type: 'POST_ROW',
+    data: {
+      title,
+      token,
+      image_url: `https://s100.divarcdn.com/static/photo/${token}.webp`,
+      ...(top ? { top_description_text: top } : {}),
+      ...(middle ? { middle_description_text: middle } : {}),
+      bottom_description_text: bottom,
+    },
+  };
+}
+
+function divarFetch(
+  search: (body: Record<string, unknown>) => Response | Promise<Response>,
+) {
+  return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/v8/places/cities')) return jsonResponse(DIVAR_CITIES);
+    if (url.includes('/v8/postlist/w/search'))
+      return search(JSON.parse(String(init?.body ?? '{}')));
+    return new Response('not found', { status: 404 });
+  });
+}
+
+describe('NocheDivarClient (PG-047)', () => {
+  it('searches one city with category and price range, and parses sale, rental and negotiable ads', async () => {
+    const fetchMock = divarFetch(() =>
+      jsonResponse({
+        list_widgets: [
+          divarRow(
+            'AAA1',
+            'پژو ۲۰۷ مدل ۱۴۰۲',
+            '۲,۶۴۵,۰۰۰,۰۰۰ تومان',
+            '۱۲,۹۰۰ کیلومتر',
+          ),
+          divarRow(
+            'BBB2',
+            'آپارتمان ۷۰ متری',
+            'اجاره: ۱۵,۰۰۰,۰۰۰ تومان',
+            'ودیعه: ۵۰۰,۰۰۰,۰۰۰ تومان',
+          ),
+          divarRow('CCC3', 'یخچال سالم', 'توافقی'),
+          { widget_type: 'POST_LIST_SUGGESTION_CARD', data: {} },
+        ],
+      }),
+    );
+    const client = new NocheDivarClient(
+      new NocheCache(),
+      fetchMock as unknown as NocheFetchFn,
+    );
+    const res = await client.search({
+      query: 'پژو ۲۰۷',
+      city: 'سيرجان',
+      category: 'cars',
+      maxPriceToman: 3_000_000_000,
+    });
+
+    const [, init] = fetchMock.mock.calls.find(([u]) =>
+      String(u).includes('postlist'),
+    ) as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      city_ids: ['818'],
+      search_data: {
+        form_data: {
+          data: {
+            category: { str: { value: 'cars' } },
+            price: { number_range: { maximum: '3000000000' } },
+          },
+        },
+        query: 'پژو ۲۰۷',
+      },
+    });
+    expect(res.cityName).toBe('سیرجان');
+    expect(res.warnings).toEqual([]);
+    expect(res.items).toHaveLength(3);
+    expect(res.items[0]).toMatchObject({
+      id: 'AAA1',
+      priceToman: 2_645_000_000,
+      detail: '۱۲,۹۰۰ کیلومتر',
+      placeText: '۳ ساعت پیش در ونک',
+      url: 'https://divar.ir/v/AAA1',
+    });
+    expect(res.items[1]).toMatchObject({
+      priceToman: 500_000_000,
+      priceText: 'ودیعه: ۵۰۰,۰۰۰,۰۰۰ تومان · اجاره: ۱۵,۰۰۰,۰۰۰ تومان',
+    });
+    expect(res.items[1].detail).toBeUndefined();
+    expect(res.items[2].priceToman).toBeUndefined();
+    expect(res.items[2].priceText).toBe('توافقی');
+    expect(res.lowestPriceToman).toBe(500_000_000);
+    // No phone numbers or contact data leave Divar's card.
+    expect(JSON.stringify(res)).not.toMatch(/phone|تماس/);
+
+    const again = await client.search({
+      query: 'پژو ۲۰۷',
+      city: 'سیرجان',
+      category: 'cars',
+      maxPriceToman: 3_000_000_000,
+    });
+    expect(again.cached).toBe(true);
+  });
+
+  it('matches cities: exact, slug, ambiguous and unknown', () => {
+    const cities = DIVAR_CITIES.cities;
+    expect(matchDivarCity(cities, 'mashhad')).toMatchObject({
+      status: 'ok',
+      city: { id: 3 },
+    });
+    expect(matchDivarCity(cities, 'آباد')).toMatchObject({
+      status: 'ambiguous',
+    });
+    expect(matchDivarCity(cities, 'ناکجاآباد').status).toBe('unknown');
+    expect(parseTomanText('۱۰,۰۰۰ تومان')).toBe(10_000);
+    expect(parseTomanText('رهن کامل')).toBeUndefined();
+  });
+
+  it('answers a clear message when Divar blocks us, the city is unknown, or the city list is down', async () => {
+    const blocked = new NocheDivarClient(
+      new NocheCache(),
+      divarFetch(
+        () => new Response('busy', { status: 429 }),
+      ) as unknown as NocheFetchFn,
+    );
+    const res = await blocked.search({ query: 'مبل', city: 'تهران' });
+    expect(res.items).toEqual([]);
+    expect(res.warnings[0]).toContain('دیوار');
+    expect(res.warnings[0]).toContain('429');
+    // A failure is not cached: the next search asks Divar again.
+    expect((await blocked.search({ query: 'مبل', city: 'تهران' })).cached).toBe(
+      false,
+    );
+
+    const unknown = await blocked.search({ query: 'مبل', city: 'ناکجاآباد' });
+    expect(unknown.warnings[0]).toContain('ناکجاآباد');
+
+    const noCities = new NocheDivarClient(
+      new NocheCache(),
+      vi.fn(
+        async () => new Response('down', { status: 502 }),
+      ) as unknown as NocheFetchFn,
+    );
+    const down = await noCities.search({ query: 'مبل', city: 'تهران' });
+    expect(down.warnings[0]).toContain('شهرهای دیوار');
+  });
+});
+
+/** Test copy of TGJU's feed: Rial strings with commas, Tehran times. */
+const TGJU_CURRENT = {
+  current: {
+    price_dollar_rl: {
+      p: '2,910,000',
+      d: '15,000',
+      dp: 0.52,
+      dt: 'high',
+      ts: '2026-12-10 14:30:00',
+    },
+    sekee: {
+      p: '2,633,200,000',
+      d: '0',
+      dp: 0,
+      dt: '',
+      ts: '2026-12-10 14:30:00',
+    },
+    geram18: {
+      p: '263,392,000',
+      d: '1,000,000',
+      dp: 0.38,
+      dt: 'low',
+      ts: '2026-12-10 14:30:00',
+    },
+    ons: {
+      p: '3,686.50',
+      d: '13.11',
+      dp: 0.36,
+      dt: 'low',
+      ts: '2026-12-11 01:00:47',
+    },
+  },
+};
+
+describe('NochePricesClient (PG-047)', () => {
+  it('reads dollar, coin, 18k gold and ounce from TGJU in Toman with change and time', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(TGJU_CURRENT));
+    const client = new NochePricesClient(
+      new NocheCache(),
+      fetchMock as unknown as NocheFetchFn,
+    );
+    const res = await client.latest();
+    expect(res.source).toBe('tgju.org');
+    expect(res.stale).toBe(false);
+    expect(res.warnings).toEqual([]);
+    const byId = Object.fromEntries(res.items.map((i) => [i.id, i]));
+    expect(byId['usd']).toMatchObject({
+      value: 291_000,
+      unit: 'toman',
+      change: 1_500,
+      direction: 'up',
+      updatedAt: '2026-12-10T11:00:00.000Z',
+    });
+    expect(byId['coin_emami']).toMatchObject({
+      value: 263_320_000,
+      direction: 'flat',
+    });
+    expect(byId['gold_18k']).toMatchObject({
+      value: 26_339_200,
+      change: -100_000,
+      changePercent: -0.38,
+      direction: 'down',
+    });
+    expect(byId['gold_ounce']).toMatchObject({ value: 3686.5, unit: 'usd' });
+    // Display order follows the definitions: dollar first.
+    expect(res.items[0].id).toBe('usd');
+
+    await client.latest();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to priceto.day for the dollar and says so when TGJU fails', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) =>
+      String(input).includes('tgju')
+        ? new Response('blocked', { status: 403 })
+        : jsonResponse({
+            success: true,
+            price: 2_910_000,
+            time: '2026-12-10T13:29:58.000Z',
+          }),
+    );
+    const res = await new NochePricesClient(
+      new NocheCache(),
+      fetchMock as unknown as NocheFetchFn,
+    ).latest();
+    expect(res.source).toBe('priceto.day');
+    expect(res.items).toEqual([
+      expect.objectContaining({ id: 'usd', value: 291_000 }),
+    ]);
+    expect(res.warnings.join(' ')).toContain('tgju.org');
+    expect(res.warnings.join(' ')).toContain('403');
+    expect(res.warnings.join(' ')).toContain('پشتیبان');
+  });
+
+  it('shows the last good numbers with their time when every source fails, and an empty honest answer before that', async () => {
+    let up = true;
+    const fetchMock = vi.fn(async () =>
+      up ? jsonResponse(TGJU_CURRENT) : new Response('down', { status: 502 }),
+    );
+    const client = new NochePricesClient(
+      new NocheCache(),
+      fetchMock as unknown as NocheFetchFn,
+    );
+    const first = await client.latest();
+    up = false;
+    const stale = await client.latest({ force: true });
+    expect(stale.stale).toBe(true);
+    expect(stale.fetchedAt).toBe(first.fetchedAt);
+    expect(stale.items.length).toBe(first.items.length);
+    expect(stale.warnings[0]).toContain('آخرین قیمت');
+
+    const never = await new NochePricesClient(
+      new NocheCache(),
+      vi.fn(
+        async () => new Response('down', { status: 502 }),
+      ) as unknown as NocheFetchFn,
+    ).latest();
+    expect(never.items).toEqual([]);
+    expect(never.stale).toBe(false);
+    expect(never.warnings[0]).toContain('هیچ منبعی');
+  });
+
+  it('skips entries without a usable number', () => {
+    expect(
+      parseTgju({ price_dollar_rl: { p: '' }, sekee: { p: 'abc' } }),
+    ).toEqual([]);
+  });
+});
+
+describe('Noocheh AI step for Divar and prices (PG-047)', () => {
+  const now = new Date('2026-12-10T08:00:00Z');
+  function serviceFor(reply: Record<string, unknown>) {
+    const chat = vi.fn(async () => ({
+      content: JSON.stringify(reply),
+      toolCalls: [],
+    }));
+    const divar = new NocheDivarClient(
+      new NocheCache(),
+      divarFetch(() =>
+        jsonResponse({ list_widgets: [] }),
+      ) as unknown as NocheFetchFn,
+    );
+    return new NocheUnderstandService(
+      { chat } as unknown as AiGateway,
+      {} as unknown as NocheLocationsService,
+      divar,
+    );
+  }
+
+  it("builds a Divar query with Divar's own city name and big prices", async () => {
+    await expect(
+      serviceFor({
+        kind: 'divar',
+        summary: 'پژو ۲۰۷ در سیرجان تا ۳ میلیارد',
+        query: 'پژو ۲۰۷',
+        city: 'sirjan',
+        category: 'cars',
+        maxPriceToman: 3_000_000_000,
+      }).understand('admin-1', { text: 'x' }, now),
+    ).resolves.toEqual({
+      kind: 'divar',
+      summary: 'پژو ۲۰۷ در سیرجان تا ۳ میلیارد',
+      divar: {
+        query: 'پژو ۲۰۷',
+        city: 'سیرجان',
+        category: 'cars',
+        maxPriceToman: 3_000_000_000,
+      },
+    });
+  });
+
+  it('asks for the city when missing or ambiguous, and drops an unknown category', async () => {
+    await expect(
+      serviceFor({ kind: 'divar', query: 'مبل', city: null }).understand(
+        'admin-1',
+        { text: 'x' },
+        now,
+      ),
+    ).resolves.toMatchObject({ kind: 'clarify', domain: 'divar' });
+    const ambiguous = await serviceFor({
+      kind: 'divar',
+      query: 'مبل',
+      city: 'آباد',
+    }).understand('admin-1', { text: 'x' }, now);
+    expect(ambiguous).toMatchObject({ kind: 'clarify', domain: 'divar' });
+    expect(ambiguous.kind === 'clarify' && ambiguous.question).toContain(
+      'آبادان',
+    );
+    const loose = interpretUnderstanding(
+      { kind: 'divar', query: 'مبل', city: 'تهران', category: 'sofas' },
+      '2026-12-10',
+    );
+    expect(loose).toEqual({
+      kind: 'divar',
+      summary: 'دیوار: «مبل» در تهران',
+      divar: { query: 'مبل', city: 'تهران' },
+    });
+  });
+
+  it('turns a price question into a prices answer with only known ids', () => {
+    expect(
+      interpretUnderstanding(
+        {
+          kind: 'prices',
+          summary: 'قیمت دلار و سکه',
+          ids: ['usd', 'coin_emami', 'btc'],
+        },
+        '2026-12-10',
+      ),
+    ).toEqual({
+      kind: 'prices',
+      summary: 'قیمت دلار و سکه',
+      ids: ['usd', 'coin_emami'],
+    });
+    expect(interpretUnderstanding({ kind: 'prices' }, '2026-12-10')).toEqual({
+      kind: 'prices',
+      summary: 'قیمت روز طلا، سکه و ارز',
+    });
+  });
+});
+
+describe('NocheWatchService Divar cards (PG-047)', () => {
+  it('pins a Divar search with alerts off, and keeps prices above the column limit out of the number field', async () => {
+    let row: Record<string, unknown> | null = null;
+    const prisma = {
+      nocheWatch: {
+        count: vi.fn(async () => 0),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          row = {
+            id: 'w-divar',
+            previousLowestPriceToman: null,
+            lowestPriceToman: null,
+            resultCount: 0,
+            previousResultCount: null,
+            topItemsJson: null,
+            lastStatus: 'idle',
+            lastError: null,
+            lastCheckedAt: null,
+            lastNotifiedAt: null,
+            lastNotifiedPriceToman: null,
+            targetPriceToman: null,
+            refreshIntervalHours: 4,
+            paused: false,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            ...data,
+          };
+          return row;
+        }),
+        findFirst: vi.fn(async () => row),
+        update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          row = { ...row, ...data };
+          return row;
+        }),
+      },
+    } as unknown as PrismaService;
+    const divar = {
+      search: vi.fn(async () => ({
+        query: { query: 'خانه', city: 'تهران' },
+        cityName: 'تهران',
+        items: [
+          {
+            id: 'T1',
+            title: 'آپارتمان ۱۰۰ متری',
+            priceToman: 9_000_000_000,
+            placeText: 'در ونک',
+            url: 'https://divar.ir/v/T1',
+          },
+          {
+            id: 'T2',
+            title: 'آپارتمان ۸۰ متری',
+            priceText: 'توافقی',
+            url: 'https://divar.ir/v/T2',
+          },
+        ],
+        lowestPriceToman: 9_000_000_000,
+        cached: false,
+        warnings: [],
+        fetchedAt: new Date().toISOString(),
+      })),
+    } as unknown as NocheDivarClient;
+    const sender: NocheAlertSender = { send: vi.fn(async () => true) };
+    const service = new NocheWatchService(
+      prisma,
+      {} as unknown as NocheShoppingClient,
+      {} as unknown as NocheTravelClient,
+      {} as unknown as PushService,
+      divar,
+      mockConfig(),
+      sender,
+    );
+    const pinned = await service.create('admin-1', {
+      domain: 'divar',
+      divar: { query: 'خانه', city: 'تهران' },
+    });
+    expect(pinned.notifyOnChange).toBe(false);
+    expect(pinned.title).toBe('دیوار: خانه در تهران');
+    expect(pinned.lastStatus).toBe('ok');
+    expect(pinned.resultCount).toBe(2);
+    expect(pinned.lowestPriceToman).toBeNull();
+    expect(pinned.topItems[0]).toMatchObject({
+      source: 'دیوار',
+      priceToman: 9_000_000_000,
+    });
+    expect(pinned.topItems[1].meta).toBe('توافقی');
+    expect(sender.send).not.toHaveBeenCalled();
+
+    await expect(
+      service.create('admin-1', { domain: 'divar' }),
+    ).rejects.toThrow('دیوار');
+  });
+});
+
+describe('NocheController admin lock covers Divar and prices (PG-047)', () => {
+  it('guards the whole controller, including the new routes', async () => {
+    const { NocheController } = await import('./noche.controller');
+    const guards = Reflect.getMetadata('__guards__', NocheController) as
+      unknown[] | undefined;
+    expect(guards).toContain(NocheAccessGuard);
+    const proto = NocheController.prototype as unknown as Record<
+      string,
+      unknown
+    >;
+    expect(Reflect.getMetadata('path', proto['searchDivar'] as object)).toBe(
+      'search/divar',
+    );
+    expect(Reflect.getMetadata('path', proto['latestPrices'] as object)).toBe(
+      'prices',
+    );
   });
 });

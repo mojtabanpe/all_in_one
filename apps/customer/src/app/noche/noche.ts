@@ -5,6 +5,7 @@ import {
   lucideBell,
   lucideBellOff,
   lucideChevronDown,
+  lucideCoins,
   lucideCompass,
   lucideExternalLink,
   lucideEye,
@@ -18,14 +19,17 @@ import {
   lucideShoppingBag,
   lucideSlidersHorizontal,
   lucideSparkles,
+  lucideStore,
   lucideTrash2,
   lucideX,
 } from '@ng-icons/lucide';
 import {
   type NocheDomain,
+  type NochePriceId,
   type NocheShoppingQuery,
   type NocheShoppingResult,
   type NocheShoppingSource,
+  type NocheTab,
   type NocheTravelMode,
   type NocheTravelResult,
   type NocheUnderstanding,
@@ -53,6 +57,8 @@ import {
   apiErrorMessage,
   AssistantStore,
 } from '@all-in-one/web/shared';
+import { NocheDivarPanel, type NocheDivarRequest } from './noche-divar';
+import { NochePricesPanel } from './noche-prices';
 import {
   NochePreview,
   type NochePreviewTarget,
@@ -76,7 +82,22 @@ const EXAMPLES = [
   'گوشی سامسونگ A55 تا ۲۰ میلیون',
   'پرواز تهران به مشهد فردا',
   'قطار تهران به اصفهان برای ۲ نفر',
+  'پژو ۲۰۷ در سیرجان تا ۷۰۰ میلیون',
+  'قیمت دلار و سکه امروز',
 ];
+
+const TABS: readonly { id: NocheTab; label: string; icon: string }[] = [
+  { id: 'shopping', label: 'خرید', icon: 'lucideShoppingBag' },
+  { id: 'travel', label: 'بلیط و سفر', icon: 'lucidePlane' },
+  { id: 'divar', label: 'دیوار', icon: 'lucideStore' },
+  { id: 'prices', label: 'طلا و ارز', icon: 'lucideCoins' },
+];
+
+const WATCH_LABELS: Record<NocheDomain, string> = {
+  shopping: 'خرید',
+  travel: 'بلیط',
+  divar: 'دیوار',
+};
 
 /** Secondary action: always bordered so it reads as a button on every surface. */
 const SECONDARY_BTN =
@@ -98,13 +119,16 @@ const SECONDARY_BTN =
     AioSwitch,
     AioTextarea,
     AioTranslate,
+    NocheDivarPanel,
     NochePreview,
+    NochePricesPanel,
   ],
   providers: [
     provideIcons({
       lucideBell,
       lucideBellOff,
       lucideChevronDown,
+      lucideCoins,
       lucideCompass,
       lucideExternalLink,
       lucideEye,
@@ -118,6 +142,7 @@ const SECONDARY_BTN =
       lucideShoppingBag,
       lucideSlidersHorizontal,
       lucideSparkles,
+      lucideStore,
       lucideTrash2,
       lucideX,
     }),
@@ -178,7 +203,7 @@ const SECONDARY_BTN =
             [attr.maxlength]="maxPrompt"
             class="block max-h-40 min-h-20 w-full min-w-0 resize-none overflow-x-hidden overflow-y-auto leading-relaxed whitespace-pre-wrap wrap-anywhere [field-sizing:content]"
             [placeholder]="
-              'مثلاً: یه گوشی سامسونگ خوب تا ۲۰ میلیون، یا بلیط قطار تهران به مشهد پنجشنبه'
+              'مثلاً: یه گوشی سامسونگ تا ۲۰ میلیون، بلیط قطار تهران به مشهد، یا پژو ۲۰۷ در سیرجان'
                 | aioTranslate
             "
             [value]="prompt()"
@@ -304,58 +329,48 @@ const SECONDARY_BTN =
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div
             role="tablist"
-            class="inline-flex rounded-2xl border border-border bg-muted/60 p-1"
+            class="inline-flex max-w-full overflow-x-auto rounded-2xl border border-border bg-muted/60 p-1"
           >
-            <button
-              type="button"
-              role="tab"
-              class="inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-medium transition-colors"
-              [class]="
-                activeTab() === 'shopping'
-                  ? 'bg-card text-primary shadow-sm ring-1 ring-primary/30'
-                  : 'text-muted-foreground hover:text-foreground'
-              "
-              [attr.aria-selected]="activeTab() === 'shopping'"
-              (click)="activeTab.set('shopping')"
-            >
-              <aio-icon name="lucideShoppingBag" size="sm" />
-              <span>{{ 'خرید' | aioTranslate }}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-medium transition-colors"
-              [class]="
-                activeTab() === 'travel'
-                  ? 'bg-card text-primary shadow-sm ring-1 ring-primary/30'
-                  : 'text-muted-foreground hover:text-foreground'
-              "
-              [attr.aria-selected]="activeTab() === 'travel'"
-              (click)="activeTab.set('travel')"
-            >
-              <aio-icon name="lucidePlane" size="sm" />
-              <span>{{ 'بلیط و سفر' | aioTranslate }}</span>
-            </button>
+            @for (tab of tabs; track tab.id) {
+              <button
+                type="button"
+                role="tab"
+                class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-medium whitespace-nowrap transition-colors sm:px-4"
+                [class]="
+                  activeTab() === tab.id
+                    ? 'bg-card text-primary shadow-sm ring-1 ring-primary/30'
+                    : 'text-muted-foreground hover:text-foreground'
+                "
+                [attr.aria-selected]="activeTab() === tab.id"
+                [attr.data-testid]="'noche-tab-' + tab.id"
+                (click)="activeTab.set(tab.id)"
+              >
+                <aio-icon [name]="tab.icon" size="sm" />
+                <span>{{ tab.label | aioTranslate }}</span>
+              </button>
+            }
           </div>
 
-          <button
-            aioBtn
-            type="button"
-            variant="outline"
-            [class]="secondaryBtn"
-            [attr.aria-expanded]="showDetails()"
-            aria-controls="noche-details"
-            (click)="showDetails.set(!showDetails())"
-          >
-            <aio-icon name="lucideSlidersHorizontal" size="sm" />
-            <span>{{ 'جزئیات جست‌وجو' | aioTranslate }}</span>
-            <aio-icon
-              name="lucideChevronDown"
-              size="sm"
-              class="transition-transform"
-              [class.rotate-180]="showDetails()"
-            />
-          </button>
+          @if (activeTab() !== 'prices') {
+            <button
+              aioBtn
+              type="button"
+              variant="outline"
+              [class]="secondaryBtn"
+              [attr.aria-expanded]="showDetails()"
+              aria-controls="noche-details"
+              (click)="showDetails.set(!showDetails())"
+            >
+              <aio-icon name="lucideSlidersHorizontal" size="sm" />
+              <span>{{ 'جزئیات جست‌وجو' | aioTranslate }}</span>
+              <aio-icon
+                name="lucideChevronDown"
+                size="sm"
+                class="transition-transform"
+                [class.rotate-180]="showDetails()"
+              />
+            </button>
+          }
         </div>
 
         @if (activeTab() === 'shopping') {
@@ -597,7 +612,7 @@ const SECONDARY_BTN =
               }
             </div>
           }
-        } @else {
+        } @else if (activeTab() === 'travel') {
           @if (showDetails()) {
             <form
               id="noche-details"
@@ -827,9 +842,25 @@ const SECONDARY_BTN =
               }
             </div>
           }
+        } @else if (activeTab() === 'divar') {
+          <customer-noche-divar
+            [showDetails]="showDetails()"
+            [request]="divarRequest()"
+            (pinned)="watches.reload()"
+          />
+        } @else {
+          <customer-noche-prices
+            [highlight]="priceHighlight()"
+            [reloadKey]="pricesReloadKey()"
+          />
         }
 
-        @if (!shownResult() && !searching() && !showDetails()) {
+        @if (
+          (activeTab() === 'shopping' || activeTab() === 'travel') &&
+          !shownResult() &&
+          !searching() &&
+          !showDetails()
+        ) {
           <p class="py-4 text-center text-sm text-muted-foreground">
             {{
               'هنوز جست‌وجویی نکردی. بالا بنویس چی لازم داری، یا «جزئیات جست‌وجو» رو باز کن.'
@@ -895,10 +926,7 @@ const SECONDARY_BTN =
                     <div class="min-w-0 space-y-1">
                       <div class="flex flex-wrap items-center gap-1.5">
                         <span aioBadge variant="secondary">
-                          {{
-                            (watch.domain === 'shopping' ? 'خرید' : 'بلیط')
-                              | aioTranslate
-                          }}
+                          {{ watchLabels[watch.domain] | aioTranslate }}
                         </span>
                         @if (
                           watch.lowestPriceToman !== null &&
@@ -953,6 +981,12 @@ const SECONDARY_BTN =
                       <span class="text-lg font-bold text-primary">
                         {{ formatToman(watch.lowestPriceToman) }}
                       </span>
+                    } @else if (
+                      watch.domain === 'divar' && watch.resultCount > 0
+                    ) {
+                      <span class="text-sm text-muted-foreground">
+                        {{ 'قیمت عددی مشخص نیست' | aioTranslate }}
+                      </span>
                     } @else {
                       <span class="text-sm text-muted-foreground">
                         {{ 'موجود نیست / در انتظار بررسی' | aioTranslate }}
@@ -999,8 +1033,14 @@ const SECONDARY_BTN =
                             />
                             <span class="truncate">{{ item.title }}</span>
                           </button>
-                          <span class="shrink-0 font-medium">
-                            {{ formatToman(item.priceToman) }}
+                          <span
+                            class="max-w-[45%] shrink-0 truncate font-medium"
+                          >
+                            {{
+                              item.priceToman > 0
+                                ? formatToman(item.priceToman)
+                                : (item.meta ?? '—')
+                            }}
                           </span>
                         </li>
                       }
@@ -1085,8 +1125,10 @@ export class NochePage {
   protected readonly examples = EXAMPLES;
   protected readonly maxPrompt = MAX_PROMPT;
   protected readonly secondaryBtn = SECONDARY_BTN;
+  protected readonly tabs = TABS;
+  protected readonly watchLabels = WATCH_LABELS;
 
-  protected readonly activeTab = signal<NocheDomain>('shopping');
+  protected readonly activeTab = signal<NocheTab>('shopping');
   protected readonly searching = signal(false);
   protected readonly pinning = signal(false);
   protected readonly busyWatchId = signal<string | null>(null);
@@ -1118,6 +1160,12 @@ export class NochePage {
   protected readonly travelPassengers = signal('1');
   protected readonly travelResult = signal<NocheTravelResult | null>(null);
 
+  // Divar and price panels (PG-047)
+  private requestSeq = 0;
+  protected readonly divarRequest = signal<NocheDivarRequest | null>(null);
+  protected readonly priceHighlight = signal<NochePriceId[] | null>(null);
+  protected readonly pricesReloadKey = signal(0);
+
   protected readonly shownResult = computed(() =>
     this.activeTab() === 'shopping'
       ? this.shoppingResult()
@@ -1139,7 +1187,9 @@ export class NochePage {
   );
 
   protected openAssistant(): void {
-    this.assistant.ask('سلام نوچه! می‌خوام برام یه خرید یا بلیط رو بگردی.');
+    this.assistant.ask(
+      'سلام نوچه! می‌خوام برام یه خرید، بلیط یا آگهی دیوار رو بگردی.',
+    );
   }
 
   protected useExample(example: string): void {
@@ -1239,6 +1289,21 @@ export class NochePage {
         await this.searchTravel();
         return;
       }
+      case 'divar':
+        this.question.set(null);
+        this.answer.set('');
+        this.understood.set(result.summary);
+        this.divarRequest.set({ query: result.divar, seq: ++this.requestSeq });
+        this.activeTab.set('divar');
+        return;
+      case 'prices':
+        this.question.set(null);
+        this.answer.set('');
+        this.understood.set(result.summary);
+        this.priceHighlight.set(result.ids?.length ? [...result.ids] : null);
+        this.pricesReloadKey.update((k) => k + 1);
+        this.activeTab.set('prices');
+        return;
     }
   }
 

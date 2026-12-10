@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { PushModule } from '../push/push.module';
 import { NocheAccessGuard, NocheAccessService } from './noche-access';
 import { NocheCache } from './noche-cache';
+import { NocheDivarClient } from './noche-divar.client';
+import { NochePricesClient } from './noche-prices.client';
 import { NocheLocationsService } from './noche-locations';
 import { NocheController } from './noche.controller';
 import { NocheShoppingClient } from './noche-shopping.client';
@@ -19,6 +21,8 @@ import { NocheWatchService } from './noche-watch.service';
     NocheLocationsService,
     NocheShoppingClient,
     NocheTravelClient,
+    NocheDivarClient,
+    NochePricesClient,
     NocheWatchService,
     NocheUnderstandService,
   ],
@@ -27,6 +31,8 @@ import { NocheWatchService } from './noche-watch.service';
     NocheShoppingClient,
     NocheTravelClient,
     NocheWatchService,
+    NocheDivarClient,
+    NochePricesClient,
   ],
 })
 export class NocheModule {}

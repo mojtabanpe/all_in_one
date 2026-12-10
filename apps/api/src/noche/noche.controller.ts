@@ -15,6 +15,10 @@ import { type AuthUser, CurrentUser } from '@all-in-one/api/auth';
 import {
   type CreateNocheWatchInput,
   createNocheWatchSchema,
+  type NocheDivarQuery,
+  nocheDivarQuerySchema,
+  type NocheDivarResult,
+  type NochePricesResult,
   type NocheShoppingQuery,
   nocheShoppingQuerySchema,
   type NocheShoppingResult,
@@ -29,6 +33,8 @@ import {
   updateNocheWatchSchema,
 } from '@all-in-one/shared/schemas';
 import { NocheAccessGuard } from './noche-access';
+import { NocheDivarClient } from './noche-divar.client';
+import { NochePricesClient } from './noche-prices.client';
 import { NocheShoppingClient } from './noche-shopping.client';
 import { NocheTravelClient } from './noche-travel.client';
 import { NocheUnderstandService } from './noche-understand.service';
@@ -42,6 +48,8 @@ export class NocheController {
     private readonly travel: NocheTravelClient,
     private readonly watches: NocheWatchService,
     private readonly understanding: NocheUnderstandService,
+    private readonly divar: NocheDivarClient,
+    private readonly prices: NochePricesClient,
   ) {}
 
   /** Our own AI step: plain text in, a clean store query or one short question out (PG-044). */
@@ -71,6 +79,23 @@ export class NocheController {
     @Body({ schema: nocheTravelQuerySchema }) input: NocheTravelQuery,
   ): Promise<NocheTravelResult> {
     return this.travel.search(input);
+  }
+
+  /** Divar classifieds, read-only (PG-047). */
+  @Post('search/divar')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  searchDivar(
+    @Body({ schema: nocheDivarQuerySchema }) input: NocheDivarQuery,
+  ): Promise<NocheDivarResult> {
+    return this.divar.search(input);
+  }
+
+  /** Gold, coin and currency rates with source and time (PG-047). */
+  @Get('prices')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  latestPrices(): Promise<NochePricesResult> {
+    return this.prices.latest();
   }
 
   @Get('watches')

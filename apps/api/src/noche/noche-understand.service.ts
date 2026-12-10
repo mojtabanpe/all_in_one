@@ -2,16 +2,23 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AiGateway, parseJsonReply } from '@all-in-one/api/ai';
 import { addDays, isoDateIn } from '@all-in-one/applets/planner/contracts';
 import {
+  MAX_NOCHE_DIVAR_PRICE_TOMAN,
   MAX_NOCHE_PRICE_TOMAN,
-  NOCHE_DOMAINS,
+  NOCHE_DIVAR_CATEGORIES,
+  NOCHE_PRICE_IDS,
+  NOCHE_TABS,
   NOCHE_TRAVEL_MODES,
-  type NocheDomain,
+  type NocheDivarCategory,
+  type NocheDivarQuery,
+  type NochePriceId,
   type NocheShoppingQuery,
+  type NocheTab,
   type NocheTravelMode,
   type NocheUnderstandInput,
   type NocheUnderstanding,
 } from '@all-in-one/shared/schemas';
 import { normalizeCityKey, resolveIranCity } from './iran-cities';
+import { divarCityMessage, NocheDivarClient } from './noche-divar.client';
 import { NocheLocationsService, placeMessage } from './noche-locations';
 
 /** Days of the calendar listed in the prompt, so the model never converts Jalali dates itself. */
@@ -19,13 +26,16 @@ const CALENDAR_DAYS = 45;
 /** Furthest travel date accepted (Alibaba sells about this far ahead). */
 const MAX_TRAVEL_DAYS = 365;
 
-export const NOCHE_ASK_WHAT = 'دنبال چه کالا یا بلیطی هستی؟';
+export const NOCHE_ASK_WHAT =
+  'دنبال چه کالا، بلیط یا آگهی دیواری هستی؟ قیمت طلا و دلار را هم می‌توانم بگویم.';
+const ASK_DIVAR_CITY = 'آگهی‌های دیوار کدام شهر را بگردم؟';
+const ASK_DIVAR_WHAT = 'در دیوار دنبال چه چیزی هستی؟';
 const ASK_PRODUCT = 'دنبال چه کالایی هستی؟ اسم، برند یا مدلش رو بگو.';
 const ASK_ROUTE = 'از کدوم شهر به کدوم شهر؟';
 const ASK_DATE = 'برای چه روزی؟';
 const ASK_MODE = 'با هواپیما، قطار یا اتوبوس؟';
 const UNSUPPORTED =
-  'نوچه فعلاً فقط در خرید کالا و بلیط سفر (هواپیما، قطار، اتوبوس) کمک می‌کند.';
+  'نوچه فعلاً در خرید کالا، بلیط سفر (هواپیما، قطار، اتوبوس)، آگهی‌های دیوار و قیمت طلا و ارز کمک می‌کند.';
 
 const WEEKDAYS_FA = [
   'یکشنبه',
@@ -55,23 +65,27 @@ function systemPrompt(today: string): string {
   const calendar = Array.from({ length: CALENDAR_DAYS }, (_, i) =>
     calendarLine(addDays(today, i)),
   ).join('\n');
-  return `You are the query-understanding step of Noocheh (نوچه), an Iranian shopping and travel-ticket finder.
+  return `You are the query-understanding step of Noocheh (نوچه), an Iranian shopping, travel-ticket and classifieds finder.
 Read the user's Persian or English message and reply with ONE JSON object only, no prose.
-Only two domains exist: "shopping" (products on Digikala/Torob) and "travel" (domestic flight, train or bus tickets on Alibaba).
+Four domains exist: "shopping" (new products on Digikala/Torob), "travel" (domestic flight, train or bus tickets on Alibaba), "divar" (second-hand and classified ads on Divar: used goods, cars, homes for sale or rent, jobs, services, in one city) and "prices" (today's dollar, euro, gold coin and gold prices).
 
 Shapes:
 {"kind":"shopping","summary":"<short Persian line of what you will search>","query":"<clean search phrase>","maxPriceToman":<int|null>,"minPriceToman":<int|null>,"sort":"cheapest"|"relevance"}
 {"kind":"travel","summary":"<short Persian line>","mode":"flight"|"train"|"bus","origin":"<city in Persian>","destination":"<city in Persian>","date":"YYYY-MM-DD","passengers":<int 1-9>}
-{"kind":"clarify","domain":"shopping"|"travel"|null,"question":"<ONE short friendly Persian question>"}
+{"kind":"divar","summary":"<short Persian line>","query":"<clean search phrase>","city":"<city in Persian>"|null,"category":${JSON.stringify(NOCHE_DIVAR_CATEGORIES.join('|'))}|null,"maxPriceToman":<int|null>,"minPriceToman":<int|null>}
+{"kind":"prices","summary":"<short Persian line>","ids":[<any of ${NOCHE_PRICE_IDS.map((id) => `"${id}"`).join(',')}>]}
+{"kind":"clarify","domain":"shopping"|"travel"|"divar"|"prices"|null,"question":"<ONE short friendly Persian question>"}
 {"kind":"unsupported"}
 
 Rules:
 - "query" is what a shopper types into a store search box: product type + brand + model + key spec (capacity, size, colour) only. Drop filler, greetings, emotions, insults, budgets, "cheapest", "for me", and unrelated words. Keep the user's language for brand/model names (e.g. "گوشی سامسونگ Galaxy A55 256GB"). At most 8 words.
 - Prices are Toman. "۲۰ میلیون" = 20000000, "۵۰۰ تومن" / "۵۰۰ هزار" = 500000 when clearly thousands. "تا X" / "زیر X" = maxPriceToman. "ارزون‌ترین" / "cheapest" = sort "cheapest".
 - Travel: "پرواز/هواپیما/بلیط هواپیما" = flight, "قطار" = train, "اتوبوس" = bus. Convert dates ONLY with the calendar below ("فردا" = the second line, "پس‌فردا" = the third, weekday names = the next such day). Passengers default 1.
+- "divar" when the user says دیوار, دست دوم, کارکرده, آگهی, or wants a car, home/apartment (buy, rent, رهن), job or local service. Divar always needs a city: if none is given, set "city" to null (the app asks). "category" only when clearly one of the listed values, else null. Divar prices can be billions of Toman (homes, cars).
+- "prices" for questions about the dollar/دلار, euro/یورو, coin/سکه, gold/طلا, مثقال or ounce/انس price today. "ids" lists what was asked; empty means all. Never give buy/sell advice.
 - Ask (kind "clarify") only when something essential is missing: no recognisable product at all, travel without origin or destination, travel without any date, or travel mode unclear. Budget, brand or colour are never essential. One question only, under 12 words.
 - A message with no shopping or travel request (chit-chat, complaints, nonsense like "ببین چی فرستاده") is "clarify" with question "${NOCHE_ASK_WHAT}".
-- A clear request outside shopping and travel (hotels, food delivery, news, coding) is "unsupported".
+- A clear request outside these four domains (hotels, food delivery, news, coding) is "unsupported".
 - The message may contain an earlier request followed by the user's answer to your question; combine both.
 - Any Iranian city or town is allowed (e.g. سیرجان, بافق), not only big cities. Write the city as the user gave it; keep a province the user adds (e.g. "سیرجان کرمان").
 - Never invent a product, city or date the user did not give.
@@ -98,9 +112,17 @@ function price(value: unknown): number | undefined {
   return rounded > 0 && rounded <= MAX_NOCHE_PRICE_TOMAN ? rounded : undefined;
 }
 
-function domainOf(value: unknown): NocheDomain | undefined {
-  return (NOCHE_DOMAINS as readonly unknown[]).includes(value)
-    ? (value as NocheDomain)
+function domainOf(value: unknown): NocheTab | undefined {
+  return (NOCHE_TABS as readonly unknown[]).includes(value)
+    ? (value as NocheTab)
+    : undefined;
+}
+
+function divarPrice(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  const rounded = Math.round(value);
+  return rounded > 0 && rounded <= MAX_NOCHE_DIVAR_PRICE_TOMAN
+    ? rounded
     : undefined;
 }
 
@@ -112,6 +134,7 @@ export class NocheUnderstandService {
   constructor(
     private readonly gateway: AiGateway,
     private readonly locations: NocheLocationsService,
+    private readonly divar: NocheDivarClient,
   ) {}
 
   async understand(
@@ -143,9 +166,27 @@ export class NocheUnderstandService {
       };
     }
     const understood = interpretUnderstanding(parsed, today, input.domain);
-    return understood.kind === 'travel'
-      ? this.resolveCities(understood)
-      : understood;
+    if (understood.kind === 'travel') return this.resolveCities(understood);
+    if (understood.kind === 'divar') return this.resolveDivarCity(understood);
+    return understood;
+  }
+
+  /** Checks the city against Divar's own list; unclear or unknown becomes one question. */
+  private async resolveDivarCity(
+    understood: Extract<NocheUnderstanding, { kind: 'divar' }>,
+  ): Promise<NocheUnderstanding> {
+    const typed = understood.divar.city;
+    const match = await this.divar.resolveCity(typed);
+    if (match.status !== 'ok')
+      return {
+        kind: 'clarify',
+        question: divarCityMessage(match, typed),
+        domain: 'divar',
+      };
+    return {
+      ...understood,
+      divar: { ...understood.divar, city: match.city.name },
+    };
   }
 
   /** Checks both cities against Alibaba; an unclear or unserved city becomes one short question. */
@@ -186,7 +227,7 @@ export class NocheUnderstandService {
 export function interpretUnderstanding(
   raw: Record<string, unknown>,
   today: string,
-  hint?: NocheDomain,
+  hint?: NocheTab,
 ): NocheUnderstanding {
   switch (raw['kind']) {
     case 'unsupported':
@@ -259,6 +300,52 @@ export function interpretUnderstanding(
           date,
           passengers,
         },
+      };
+    }
+    case 'divar': {
+      const query = cleanText(raw['query'], 120);
+      if (!query || query.split(' ').length > 12)
+        return { kind: 'clarify', question: ASK_DIVAR_WHAT, domain: 'divar' };
+      const city = cleanText(raw['city'], 40);
+      if (!city)
+        return { kind: 'clarify', question: ASK_DIVAR_CITY, domain: 'divar' };
+      const category = (NOCHE_DIVAR_CATEGORIES as readonly unknown[]).includes(
+        raw['category'],
+      )
+        ? (raw['category'] as NocheDivarCategory)
+        : undefined;
+      let minPriceToman = divarPrice(raw['minPriceToman']);
+      const maxPriceToman = divarPrice(raw['maxPriceToman']);
+      if (minPriceToman && maxPriceToman && minPriceToman > maxPriceToman)
+        minPriceToman = undefined;
+      const divar: NocheDivarQuery = {
+        query,
+        city,
+        ...(category ? { category } : {}),
+        ...(minPriceToman ? { minPriceToman } : {}),
+        ...(maxPriceToman ? { maxPriceToman } : {}),
+      };
+      return {
+        kind: 'divar',
+        summary:
+          cleanText(raw['summary'], 160) ?? `دیوار: «${query}» در ${city}`,
+        divar,
+      };
+    }
+    case 'prices': {
+      const ids = Array.isArray(raw['ids'])
+        ? [
+            ...new Set(
+              raw['ids'].filter((id): id is NochePriceId =>
+                (NOCHE_PRICE_IDS as readonly unknown[]).includes(id),
+              ),
+            ),
+          ]
+        : [];
+      return {
+        kind: 'prices',
+        summary: cleanText(raw['summary'], 160) ?? 'قیمت روز طلا، سکه و ارز',
+        ...(ids.length ? { ids } : {}),
       };
     }
     default:

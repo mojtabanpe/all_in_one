@@ -14,6 +14,7 @@ import type { Prisma } from '@all-in-one/api/db';
 import {
   MAX_NOCHE_WATCHES_PER_USER,
   type CreateNocheWatchInput,
+  type NocheDivarQuery,
   type NocheDomain,
   type NocheShoppingQuery,
   type NocheTravelQuery,
@@ -24,6 +25,7 @@ import {
 } from '@all-in-one/shared/schemas';
 import { PushService } from '../push/push.service';
 import { TelegramApi } from '../telegram/telegram-api';
+import { NocheDivarClient } from './noche-divar.client';
 import { NocheShoppingClient } from './noche-shopping.client';
 import { NocheTravelClient } from './noche-travel.client';
 
@@ -34,6 +36,8 @@ export interface NocheAlertSender {
 
 const SWEEP_INTERVAL_MS = 15 * 60_000;
 const ALERT_COOLDOWN_MS = 6 * 3_600_000;
+/** The price columns are 32-bit; Divar homes and cars can cost more. */
+const MAX_STORED_PRICE = 2_147_483_647;
 
 interface WatchRow {
   id: string;
@@ -135,6 +139,7 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
     private readonly shopping: NocheShoppingClient,
     private readonly travel: NocheTravelClient,
     private readonly push: PushService,
+    private readonly divar: NocheDivarClient,
     config: ConfigService,
     @Optional()
     @Inject(NOCHE_ALERT_SENDER)
@@ -171,12 +176,19 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const query = input.domain === 'shopping' ? input.shopping : input.travel;
+    const query =
+      input.domain === 'shopping'
+        ? input.shopping
+        : input.domain === 'divar'
+          ? input.divar
+          : input.travel;
     if (!query) {
       throw new BadRequestException(
         input.domain === 'shopping'
           ? 'پارامترهای جست‌وجوی خرید الزامی است.'
-          : 'پارامترهای جست‌وجوی بلیط/سفر الزامی است.',
+          : input.domain === 'divar'
+            ? 'پارامترهای جست‌وجوی دیوار الزامی است.'
+            : 'پارامترهای جست‌وجوی بلیط/سفر الزامی است.',
       );
     }
 
@@ -319,6 +331,37 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
               ? 'error'
               : 'empty';
         lastError = res.warnings[0] ?? null;
+      } else if (watch.domain === 'divar') {
+        const res = await this.divar.search(
+          watch.queryJson as NocheDivarQuery,
+          { force: options?.force },
+        );
+        nextLowest =
+          res.lowestPriceToman !== null &&
+          res.lowestPriceToman <= MAX_STORED_PRICE
+            ? res.lowestPriceToman
+            : null;
+        nextCount = res.items.length;
+        topItems = res.items.slice(0, 5).map((item) => ({
+          title: item.title,
+          priceToman: item.priceToman ?? 0,
+          source: 'دیوار',
+          url: item.url,
+          meta:
+            [
+              item.priceToman === undefined ? item.priceText : '',
+              item.placeText,
+            ]
+              .filter(Boolean)
+              .join('، ') || undefined,
+        }));
+        status =
+          res.items.length > 0
+            ? 'ok'
+            : res.warnings.length > 0
+              ? 'error'
+              : 'empty';
+        lastError = res.warnings[0] ?? null;
       } else {
         const res = await this.travel.search(
           watch.queryJson as NocheTravelQuery,
@@ -451,8 +494,12 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
 
 function defaultWatchTitle(
   domain: NocheDomain,
-  query: NocheShoppingQuery | NocheTravelQuery,
+  query: NocheShoppingQuery | NocheTravelQuery | NocheDivarQuery,
 ): string {
+  if (domain === 'divar') {
+    const d = query as NocheDivarQuery;
+    return `دیوار: ${d.query} در ${d.city}`;
+  }
   if (domain === 'shopping') {
     const q = query as NocheShoppingQuery;
     return q.maxPriceToman
@@ -493,7 +540,8 @@ function toDto(row: WatchRow): NocheWatchDto {
     id: row.id,
     domain: row.domain as NocheDomain,
     title: row.title,
-    query: row.queryJson as NocheShoppingQuery | NocheTravelQuery,
+    query: row.queryJson as
+      NocheShoppingQuery | NocheTravelQuery | NocheDivarQuery,
     notifyOnChange: row.notifyOnChange,
     targetPriceToman: row.targetPriceToman,
     refreshIntervalHours: row.refreshIntervalHours,
