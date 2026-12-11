@@ -1186,9 +1186,18 @@ contain`). Works on the web, the PWA and the current Android shell without a new
      TGJU and PriceToDay connect directly. Route any future server-side Chand rate feed through that same proxy.
      The public Chand website supplies an app link only. `NOCHE_PROXY_URL` defaults to the local proxy in production
      Compose and falls back to `SMTP_PROXY_URL` when unset in the API.
+     _(Chand part superseded by 214; Bonbast proxy routing stays intact.)_
 
 213. **Noche keeps Chand and AlanChand as separate price sources (2026-12-11).**
      The owner clarified that «چند» is distinct from «الان چند» (PG-059). Preserve the saved AlanChand ID
      and label it «الان چند». Use only a verified quote feed for «چند»; the official Chand app link can
      be listed independently until a feed is available. If a source reports only a trading date, do not
      display an inferred clock time. Mark fetch time separately from the source's update time.
+     _(Chand source entry superseded by 214; AlanChand and timestamp rules stay intact.)_
+
+214. **Remove Chand (چند) from Noche price sources and keep AlanChand (الان چند) (2026-12-11).**
+     The owner decided (PG-061, channel message `db73e8ed-8469-4ab3-b52f-6b7308685198`, «الان چند رو نگه دار چند رو حذف کن»)
+     to keep «الان چند» (`alanchand`, direct connection) and remove «چند» (`chand`, its official link and proxy
+     condition) from Noche's built-in source catalog, UI options and config comments. Stored user prefs/cards
+     referencing `chand` migrate on read to `alanchand` (or default `tgju` for assets AlanChand does not quote)
+     without breaking other saved cards or sources. Bonbast and its local proxy (`NOCHE_PROXY_URL`) stay unchanged.

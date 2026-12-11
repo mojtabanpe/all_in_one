@@ -31,7 +31,7 @@ services:
       FCM_SERVICE_ACCOUNT_JSON: ${FCM_SERVICE_ACCOUNT_JSON:-}
       VPN_SERVICE_URL: http://127.0.0.1:4390
       VPN_SERVICE_TOKEN: ${VPN_SERVICE_TOKEN:-}
-      # Local HTTP tunnel proxy for Noche sources that must route via proxy (Bonbast & AlanChand, directive 212).
+      # Local HTTP tunnel proxy for Bonbast price traffic (directives 212, 214).
       NOCHE_PROXY_URL: ${NOCHE_PROXY_URL:-http://127.0.0.1:7890}
     depends_on:
       postgres:

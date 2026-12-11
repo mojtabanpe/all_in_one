@@ -3,7 +3,10 @@ import type { ConfigService } from '@nestjs/config';
 import type { PrismaService } from '@all-in-one/api/db';
 import {
   defaultNochePricePrefs,
+  NOCHE_BUILTIN_PRICE_SOURCES,
+  NOCHE_PRICE_SOURCE_CATALOG,
   type NochePricePrefsDto,
+  updateNochePricePrefsSchema,
 } from '@all-in-one/shared/schemas';
 import { normalizeHttpProxyUrl } from '../config/env';
 import { NocheCache } from './noche-cache';
@@ -139,7 +142,7 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
     });
 
     const prefs: NochePricePrefsDto = {
-      enabledSources: ['tgju', 'bonbast', 'alanchand', 'chand'],
+      enabledSources: ['tgju', 'bonbast', 'alanchand'],
       customSources: [
         {
           id: 'custom-site',
@@ -153,7 +156,6 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
         { id: 'gold_18k', sourceId: 'tgju' },
         { id: 'gold_24k', sourceId: 'alanchand' },
         { id: 'coin_emami', sourceId: 'custom-site' },
-        { id: 'coin_bahar', sourceId: 'chand' },
       ],
     };
 
@@ -172,7 +174,6 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
       'gold_18k',
       'gold_24k',
       'coin_emami',
-      'coin_bahar',
     ]);
     expect(res.items[0]).toMatchObject({
       id: 'usd',
@@ -201,17 +202,12 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
       id: 'coin_emami',
       unavailable: true,
       sourceId: 'custom-site',
+      sourceUrl: 'https://rates.example.com/',
     });
     expect(res.items[0].fetchedAt).toBeTypeOf('string');
     expect(res.items[1].fetchedAt).toBeUndefined();
-    expect(res.items[5]).toMatchObject({
-      sourceId: 'chand',
-      sourceLabel: 'چند',
-      sourceUrl: 'https://chand.app/',
-      unavailable: true,
-    });
     expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain(
-      'https://chand.app/',
+      'https://rates.example.com/',
     );
     expect(res.warnings.length).toBeGreaterThan(0);
     expect(res.customized).toBe(true);
@@ -225,9 +221,15 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
     );
     const client = new NochePricesClient(new NocheCache(), fetchMock);
     const prefs: NochePricePrefsDto = {
-      enabledSources: ['chand', 'tgju'],
-      customSources: [],
-      cards: [{ id: 'usd', sourceId: 'chand' }],
+      enabledSources: ['tgju'],
+      customSources: [
+        {
+          id: 'custom-link',
+          label: 'سایت دلخواه',
+          url: 'https://rates.example.com/',
+        },
+      ],
+      cards: [{ id: 'usd', sourceId: 'custom-link' }],
     };
     const linkOnly = await client.latestForPrefs(
       prefs,
@@ -543,5 +545,109 @@ describe('PG-057 SSRF guard & NochePricePrefsService', () => {
     const reset = await service.reset('u-1');
     expect(reset).toEqual(defaultNochePricePrefs());
     expect(await service.get('u-1')).toEqual(defaultNochePricePrefs());
+  });
+
+  it('removes built-in Chand while keeping AlanChand and migrating legacy stored Chand prefs (PG-061)', async () => {
+    expect(NOCHE_BUILTIN_PRICE_SOURCES).toEqual([
+      'tgju',
+      'bonbast',
+      'alanchand',
+      'pricetoday',
+    ]);
+    expect(NOCHE_PRICE_SOURCE_CATALOG.map((src) => src.id)).toEqual([
+      'tgju',
+      'bonbast',
+      'alanchand',
+      'pricetoday',
+    ]);
+    expect(
+      NOCHE_PRICE_SOURCE_CATALOG.some((src) => src.host === 'chand.app'),
+    ).toBe(false);
+    expect(resolvePriceAdapter('alanchand.com')).toBe('alanchand');
+    expect(resolvePriceAdapter('chand.app')).toBe('link');
+
+    expect(
+      updateNochePricePrefsSchema.safeParse({
+        enabledSources: ['chand'],
+        customSources: [],
+        cards: [{ id: 'usd', sourceId: 'chand' }],
+      }).success,
+    ).toBe(false);
+
+    const store = new Map<string, unknown>([
+      [
+        'u-legacy-only-chand',
+        {
+          enabledSources: ['chand'],
+          customSources: [],
+          cards: [
+            { id: 'usd', sourceId: 'chand' },
+            { id: 'gold_24k', sourceId: 'chand' },
+          ],
+        },
+      ],
+      [
+        'u-legacy-all-five',
+        {
+          enabledSources: [
+            'tgju',
+            'bonbast',
+            'alanchand',
+            'chand',
+            'pricetoday',
+          ],
+          customSources: [
+            {
+              id: 'my-gold',
+              label: 'طلایار',
+              url: 'https://rates.example.com/',
+            },
+          ],
+          cards: [
+            { id: 'usd', sourceId: 'chand' },
+            { id: 'eur', sourceId: 'bonbast' },
+            { id: 'coin_emami', sourceId: 'my-gold' },
+          ],
+        },
+      ],
+    ]);
+    const prisma = {
+      nochePricePrefs: {
+        findUnique: vi.fn(async ({ where }: { where: { userId: string } }) =>
+          store.has(where.userId)
+            ? { configJson: store.get(where.userId) }
+            : null,
+        ),
+      },
+    } as unknown as PrismaService;
+
+    const service = new NochePricePrefsService(prisma, publicLookup);
+
+    const onlyChand = await service.get('u-legacy-only-chand');
+    expect(onlyChand).toEqual({
+      enabledSources: ['tgju', 'alanchand'],
+      customSources: [],
+      cards: [
+        { id: 'usd', sourceId: 'alanchand' },
+        { id: 'gold_24k', sourceId: 'tgju' },
+      ],
+    });
+
+    const allFive = await service.get('u-legacy-all-five');
+    expect(allFive).toEqual({
+      enabledSources: ['tgju', 'bonbast', 'alanchand', 'pricetoday'],
+      customSources: [
+        {
+          id: 'my-gold',
+          label: 'طلایار',
+          url: 'https://rates.example.com/',
+        },
+      ],
+      cards: [
+        { id: 'usd', sourceId: 'alanchand' },
+        { id: 'eur', sourceId: 'bonbast' },
+        { id: 'coin_emami', sourceId: 'my-gold' },
+      ],
+    });
   });
 });
