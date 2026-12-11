@@ -353,3 +353,54 @@ export interface NocheSuggestionsResult {
   /** 'ai' when our model ranked and phrased them, 'history' for the plain fallback. */
   source: 'ai' | 'history' | 'none';
 }
+
+/**
+ * HTTPS hosts that Noocheh may open inside its in-app preview iframe (PG-053).
+ * Both the browser preview and the API header probe enforce this allowlist.
+ */
+export const NOCHE_PREVIEW_HOSTS = [
+  'digikala.com',
+  'torob.com',
+  'alibaba.ir',
+  'divar.ir',
+  'tgju.org',
+  'priceto.day',
+] as const;
+
+/** Normalized URL when it is an https page on an allowlisted Noocheh host, else null. */
+export function nochePreviewUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    return NOCHE_PREVIEW_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))
+      ? parsed.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Normalized host label for grouping GlitchTip iframe errors (strips leading `www.`). */
+export function nochePreviewHost(
+  url: string | null | undefined,
+): string | null {
+  const safe = nochePreviewUrl(url);
+  if (!safe) return null;
+  return new URL(safe).hostname.toLowerCase().replace(/^www\./, '');
+}
+
+export const nochePreviewCheckSchema = z.object({
+  url: z.string().check(z.trim(), z.minLength(1), z.maxLength(2000)),
+});
+export type NochePreviewCheckInput = z.infer<typeof nochePreviewCheckSchema>;
+
+export type NochePreviewBlockReason = 'x-frame-options' | 'csp-frame-ancestors';
+
+export interface NochePreviewCheckResult {
+  host: string;
+  frameable: boolean;
+  reason?: NochePreviewBlockReason;
+  detail?: string;
+}

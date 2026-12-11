@@ -500,6 +500,7 @@ describe('NocheController saves searches and keeps the admin lock (PG-050)', () 
       { search: vi.fn(async () => ({ items: [] })) } as never,
       {} as never,
       { record } as never,
+      {} as never,
     );
     const user = { id: 'admin-1', role: 'ADMIN' } as never;
     await controller.searchShopping(user, phone.query as never);

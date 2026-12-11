@@ -6,6 +6,7 @@ import { NocheDivarClient } from './noche-divar.client';
 import { NocheHistoryService } from './noche-history.service';
 import { NochePricesClient } from './noche-prices.client';
 import { NocheLocationsService } from './noche-locations';
+import { NochePreviewService } from './noche-preview.service';
 import { NocheController } from './noche.controller';
 import { NocheShoppingClient } from './noche-shopping.client';
 import { NocheTravelClient } from './noche-travel.client';
@@ -27,6 +28,7 @@ import { NocheWatchService } from './noche-watch.service';
     NocheWatchService,
     NocheUnderstandService,
     NocheHistoryService,
+    NochePreviewService,
   ],
   exports: [
     NocheAccessService,
