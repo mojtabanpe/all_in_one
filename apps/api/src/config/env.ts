@@ -1,5 +1,25 @@
 import { z } from 'zod';
 
+export function normalizeHttpProxyUrl(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed || !/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.hostname ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+const httpProxyUrl = (name: string) =>
+  z
+    .string()
+    .trim()
+    .refine((value) => value === '' || normalizeHttpProxyUrl(value) !== null, {
+      message: `${name} must be an http:// or https:// URL`,
+    })
+    .optional();
+
 export const envSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
@@ -77,22 +97,9 @@ export const envSchema = z.object({
 
   // Email (password reset, verification). Without SMTP_URL, development logs emails.
   SMTP_URL: z.string().optional(),
-  SMTP_PROXY_URL: z
-    .union([
-      z.literal(''),
-      z.string().refine(
-        (value) => {
-          try {
-            const parsed = new URL(value);
-            return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-          } catch {
-            return false;
-          }
-        },
-        { message: 'SMTP_PROXY_URL must be an http:// or https:// URL' },
-      ),
-    ])
-    .optional(),
+  SMTP_PROXY_URL: httpProxyUrl('SMTP_PROXY_URL'),
+  /** Optional local HTTP proxy for Noche sources that require proxy routing (Bonbast & AlanChand). */
+  NOCHE_PROXY_URL: httpProxyUrl('NOCHE_PROXY_URL'),
   MAIL_FROM: z.string().optional(),
   REQUIRE_EMAIL_VERIFICATION: z.enum(['true', 'false']).optional(),
 

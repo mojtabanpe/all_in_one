@@ -1,9 +1,11 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import type { PrismaService } from '@all-in-one/api/db';
 import {
   defaultNochePricePrefs,
   type NochePricePrefsDto,
 } from '@all-in-one/shared/schemas';
+import { normalizeHttpProxyUrl } from '../config/env';
 import { NocheCache } from './noche-cache';
 import {
   buildPriceSourceCatalog,
@@ -126,6 +128,8 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
     const client = new NochePricesClient(
       new NocheCache(),
       fetchMock as unknown as NocheFetchFn,
+      undefined,
+      fetchMock as unknown as NocheFetchFn,
     );
     const sources = buildPriceSourceCatalog(prefs);
     const res = await client.latestForPrefs(prefs, sources);
@@ -198,6 +202,8 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
     };
     const client = new NochePricesClient(
       new NocheCache(),
+      undefined,
+      undefined,
       fetchMock as unknown as NocheFetchFn,
     );
     const res = await client.latestForPrefs(
@@ -207,6 +213,163 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
     expect(res.items).toHaveLength(1);
     expect(res.items[0].value).toBe(290_800);
     expect(res.items[0].sourceLabel).toBe('بن‌بست');
+  });
+
+  it('proxies Bonbast while fetching AlanChand, TGJU and PriceToDay directly (PG-058)', async () => {
+    const directCalls: string[] = [];
+    const proxyCalls: string[] = [];
+
+    const directFetch = vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      directCalls.push(url);
+      if (url.includes('tgju.org')) {
+        return jsonRes({
+          current: {
+            sekee: { p: '2633200000', d: '0', dp: 0, dt: 'flat' },
+          },
+        });
+      }
+      if (url.includes('priceto.day')) {
+        return jsonRes({ success: true, price: 2910000 });
+      }
+      if (url.includes('alanchand.com/currencies-price')) {
+        return new Response('<b data-live="c.eur" data-f="s">۳۱۴,۴۰۰</b>');
+      }
+      if (url.includes('alanchand.com/gold-price')) {
+        return new Response('');
+      }
+      return new Response('should have used proxy', { status: 500 });
+    });
+
+    const proxyFetch = vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      proxyCalls.push(url);
+      if (url === 'https://www.bonbast.com/') {
+        return new Response(
+          `<script>$.post('/json', {param: "tok123"}, fn)</script>`,
+          { status: 200 },
+        );
+      }
+      if (url === 'https://www.bonbast.com/json') {
+        return jsonRes({ usd1: '290800' });
+      }
+      return new Response('should have been direct', { status: 500 });
+    });
+
+    const config = {
+      get: (key: string) =>
+        key === 'NOCHE_PROXY_URL' ? 'http://127.0.0.1:7890' : undefined,
+    } as unknown as ConfigService;
+
+    const prefs: NochePricePrefsDto = {
+      enabledSources: ['tgju', 'bonbast', 'alanchand', 'pricetoday'],
+      customSources: [],
+      cards: [
+        { id: 'usd', sourceId: 'bonbast' },
+        { id: 'eur', sourceId: 'alanchand' },
+        { id: 'coin_emami', sourceId: 'tgju' },
+      ],
+    };
+
+    const client = new NochePricesClient(
+      new NocheCache(),
+      directFetch as unknown as NocheFetchFn,
+      config,
+      proxyFetch as unknown as NocheFetchFn,
+    );
+
+    const res = await client.latestForPrefs(
+      prefs,
+      buildPriceSourceCatalog(prefs),
+    );
+    expect(res.items.map((i) => [i.id, i.sourceId, i.value])).toEqual([
+      ['usd', 'bonbast', 290_800],
+      ['eur', 'alanchand', 314_400],
+      ['coin_emami', 'tgju', 263_320_000],
+    ]);
+
+    expect(proxyCalls).toEqual([
+      'https://www.bonbast.com/',
+      'https://www.bonbast.com/json',
+    ]);
+    expect(directCalls).toHaveLength(3);
+    expect(
+      directCalls.filter((url) => url.includes('alanchand.com')),
+    ).toHaveLength(2);
+    expect(directCalls.some((url) => url.includes('tgju.org'))).toBe(true);
+
+    // PriceToDay also stays direct
+    const ptPrefs: NochePricePrefsDto = {
+      enabledSources: ['pricetoday'],
+      customSources: [],
+      cards: [{ id: 'usd', sourceId: 'pricetoday' }],
+    };
+    const ptRes = await client.latestForPrefs(
+      ptPrefs,
+      buildPriceSourceCatalog(ptPrefs),
+    );
+    expect(ptRes.items[0].value).toBe(291_000);
+    expect(directCalls.some((u) => u.includes('priceto.day'))).toBe(true);
+    expect(proxyCalls.some((u) => u.includes('priceto.day'))).toBe(false);
+  });
+
+  it('keeps proxy details out of failures and never sends Bonbast requests directly', async () => {
+    const log = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const directFetch = vi.fn<NocheFetchFn>();
+    const proxyAddress = '127.0.0.1:17890';
+    const proxyFetch = vi.fn<NocheFetchFn>().mockRejectedValue(
+      new TypeError('fetch failed', {
+        cause: new Error(
+          `connect ECONNREFUSED ${proxyAddress} via https://user:example-secret@${proxyAddress}`,
+        ),
+      }),
+    );
+    const prefs: NochePricePrefsDto = {
+      enabledSources: ['bonbast'],
+      customSources: [],
+      cards: [{ id: 'usd', sourceId: 'bonbast' }],
+    };
+    try {
+      for (const fetchProxy of [proxyFetch, undefined]) {
+        const client = new NochePricesClient(
+          new NocheCache(),
+          directFetch,
+          undefined,
+          fetchProxy,
+        );
+        const result = await client.latestForPrefs(
+          prefs,
+          buildPriceSourceCatalog(prefs),
+        );
+        expect(result.warnings.join(' ')).toContain('بن‌بست');
+        expect(JSON.stringify(result)).not.toContain(proxyAddress);
+        expect(JSON.stringify(result)).not.toContain('example-secret');
+      }
+      expect(proxyFetch).toHaveBeenCalledOnce();
+      expect(directFetch).not.toHaveBeenCalled();
+      expect(log.mock.calls).toEqual([
+        ['Noche prices bonbast failed (proxy)'],
+        ['Noche prices bonbast failed (proxy)'],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('normalizes valid http/https proxy URLs and rejects invalid ones', () => {
+    expect(normalizeHttpProxyUrl('http://127.0.0.1:7890')).toBe(
+      'http://127.0.0.1:7890',
+    );
+    expect(normalizeHttpProxyUrl(' https://proxy.example.com:8443 ')).toBe(
+      'https://proxy.example.com:8443',
+    );
+    expect(normalizeHttpProxyUrl('')).toBeNull();
+    expect(normalizeHttpProxyUrl(undefined)).toBeNull();
+    expect(normalizeHttpProxyUrl('socks5://127.0.0.1:7891')).toBeNull();
+    expect(normalizeHttpProxyUrl('not-a-url')).toBeNull();
+    expect(normalizeHttpProxyUrl('http:proxy.example.test')).toBeNull();
   });
 });
 

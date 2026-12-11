@@ -1,4 +1,11 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  fetch as undiciFetch,
+  type RequestInfo as UndiciRequestInfo,
+  type RequestInit as UndiciRequestInit,
+} from 'undici';
+import { proxyAgent } from '@all-in-one/api/ai';
 import {
   NOCHE_PRICE_SOURCE_CATALOG,
   type NocheBuiltinPriceSourceId,
@@ -8,6 +15,7 @@ import {
   type NochePriceSourceInfo,
   type NochePricesResult,
 } from '@all-in-one/shared/schemas';
+import { normalizeHttpProxyUrl } from '../config/env';
 import { NocheCache } from './noche-cache';
 import { isPricePrefsCustomized } from './noche-price-prefs.service';
 import {
@@ -18,9 +26,21 @@ import {
   UpstreamHttpError,
 } from './noche-shopping.client';
 
+/** Optional override for the proxy used by the Bonbast rate feed. */
+export const NOCHE_PROXY_FETCH = Symbol('NOCHE_PROXY_FETCH');
+
+export function createNocheProxyFetch(proxyUrl: string): NocheFetchFn {
+  const dispatcher = proxyAgent(proxyUrl);
+  return (input, init) =>
+    undiciFetch(input as UndiciRequestInfo, {
+      ...(init as UndiciRequestInit),
+      dispatcher,
+    }) as unknown as Promise<Response>;
+}
+
 /**
  * Gold, coin and currency rates (PG-047 & PG-057).
- * Supports live fetching from TGJU, Bonbast, AlanChand (چند) and PriceToDay,
+ * Supports live fetching from TGJU, Bonbast, AlanChand and PriceToDay,
  * with per-source caching, stale fallback and error isolation across sources.
  */
 const TGJU_URL = 'https://call1.tgju.org/ajax.json';
@@ -34,6 +54,7 @@ const PRICETODAY_PAGE = 'https://priceto.day/';
 
 const CACHE_TTL_MS = 2 * 60_000;
 const REQUEST_TIMEOUT_MS = 8_000;
+const PROXY_REQUEST_TIMEOUT_MS = 12_000;
 
 const HEADERS = {
   Accept: 'application/json, text/plain, */*',
@@ -175,6 +196,7 @@ interface SourceFetchOutcome {
 export class NochePricesClient {
   private readonly logger = new Logger(NochePricesClient.name);
   private readonly fetchFn: NocheFetchFn;
+  private readonly proxiedFetchFn?: NocheFetchFn;
   /** Last complete answer for legacy latest(), shown stale when every source fails. */
   private lastGood: Fresh | null = null;
   /** Per-source last good snapshot, so one failing source degrades gracefully on its own. */
@@ -186,8 +208,15 @@ export class NochePricesClient {
   constructor(
     private readonly cache: NocheCache,
     @Optional() @Inject(NOCHE_FETCH) fetchFn?: NocheFetchFn,
+    @Optional() config?: ConfigService,
+    @Optional() @Inject(NOCHE_PROXY_FETCH) proxyFetchFn?: NocheFetchFn,
   ) {
     this.fetchFn = fetchFn ?? globalThis.fetch.bind(globalThis);
+    const proxyUrl =
+      normalizeHttpProxyUrl(config?.get<string>('NOCHE_PROXY_URL')) ??
+      normalizeHttpProxyUrl(config?.get<string>('SMTP_PROXY_URL'));
+    this.proxiedFetchFn =
+      proxyFetchFn ?? (proxyUrl ? createNocheProxyFetch(proxyUrl) : undefined);
   }
 
   /** Legacy single-feed latest() kept for MCP tools and backward compatibility. */
@@ -363,9 +392,18 @@ export class NochePricesClient {
           return snapshot;
         } catch (error) {
           lastError = error;
-          this.logger.warn(
-            `Noche prices ${sourceId} failed: ${describeError(error)}`,
-          );
+          if (sourceId === 'bonbast') {
+            // Transport errors can contain the proxy endpoint or credentials.
+            const status =
+              error instanceof UpstreamHttpError ? ` HTTP ${error.status}` : '';
+            this.logger.warn(
+              `Noche prices ${sourceId} failed (proxy)${status}`,
+            );
+          } else {
+            this.logger.warn(
+              `Noche prices ${sourceId} failed (direct): ${describeError(error)}`,
+            );
+          }
           return null;
         }
       },
@@ -479,9 +517,11 @@ export class NochePricesClient {
   }
 
   private async fetchBonbast(): Promise<NochePriceItem[]> {
-    const pageRes = await this.fetchFn(BONBAST_PAGE, {
+    const fetchProxy = this.proxiedFetchFn;
+    if (!fetchProxy) throw new Error('Bonbast requires a configured proxy');
+    const pageRes = await fetchProxy(BONBAST_PAGE, {
       headers: HTML_HEADERS,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(PROXY_REQUEST_TIMEOUT_MS),
     });
     if (!pageRes.ok) throw new UpstreamHttpError('Bonbast', pageRes.status);
     const html = await pageRes.text();
@@ -490,7 +530,7 @@ export class NochePricesClient {
       throw new Error('Bonbast: missing param token');
     }
     const cookieHeader = extractCookieHeader(pageRes.headers);
-    const jsonRes = await this.fetchFn(BONBAST_JSON_URL, {
+    const jsonRes = await fetchProxy(BONBAST_JSON_URL, {
       method: 'POST',
       headers: {
         ...HEADERS,
@@ -501,7 +541,7 @@ export class NochePricesClient {
         ...(cookieHeader ? { Cookie: cookieHeader } : {}),
       },
       body: new URLSearchParams({ param: paramMatch[1] }).toString(),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(PROXY_REQUEST_TIMEOUT_MS),
     });
     if (!jsonRes.ok) throw new UpstreamHttpError('Bonbast', jsonRes.status);
     const data = (await jsonRes.json()) as Record<string, unknown>;
