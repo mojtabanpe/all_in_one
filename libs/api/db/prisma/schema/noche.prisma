@@ -13,8 +13,10 @@ model NocheWatch {
   notifyOnChange           Boolean   @default(false)
   /// Optional target price in Toman for price-drop alert.
   targetPriceToman         Int?
-  /// Refresh cadence in hours (clamped 2..6).
+  /// Legacy refresh cadence in hours (kept for blue/green compatibility; synced from refreshIntervalMinutes).
   refreshIntervalHours     Int       @default(4)
+  /// Refresh cadence in minutes (clamped 5..1440; PG-054).
+  refreshIntervalMinutes   Int       @default(240)
   paused                   Boolean   @default(false)
   /// Latest snapshot metrics & top items (JSON array, max 5 items).
   lowestPriceToman         Int?

@@ -104,7 +104,7 @@ export class NocheTravelClient {
 
   async search(
     input: NocheTravelQuery,
-    options?: { force?: boolean },
+    options?: { force?: boolean; maxAgeMs?: number },
   ): Promise<NocheTravelResult> {
     const passengers = Math.min(Math.max(input.passengers ?? 1, 1), 9);
     const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), 10);
@@ -175,6 +175,7 @@ export class NocheTravelClient {
         ),
       {
         force: options?.force,
+        maxAgeMs: options?.maxAgeMs,
         cacheIf: (res) => res.items.length > 0 || res.warnings.length === 0,
       },
     );

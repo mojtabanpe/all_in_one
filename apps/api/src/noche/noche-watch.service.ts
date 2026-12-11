@@ -12,7 +12,10 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '@all-in-one/api/db';
 import type { Prisma } from '@all-in-one/api/db';
 import {
+  DEFAULT_NOCHE_REFRESH_MINUTES,
+  MAX_NOCHE_REFRESH_MINUTES,
   MAX_NOCHE_WATCHES_PER_USER,
+  MIN_NOCHE_REFRESH_MINUTES,
   type CreateNocheWatchInput,
   type NocheDivarQuery,
   type NocheDomain,
@@ -34,7 +37,7 @@ export interface NocheAlertSender {
   send(userId: string, text: string, url?: string): Promise<boolean>;
 }
 
-const SWEEP_INTERVAL_MS = 15 * 60_000;
+const SWEEP_INTERVAL_MS = 60_000;
 const ALERT_COOLDOWN_MS = 6 * 3_600_000;
 /** The price columns are 32-bit; Divar homes and cars can cost more. */
 const MAX_STORED_PRICE = 2_147_483_647;
@@ -48,6 +51,7 @@ interface WatchRow {
   notifyOnChange: boolean;
   targetPriceToman: number | null;
   refreshIntervalHours: number;
+  refreshIntervalMinutes: number;
   paused: boolean;
   lowestPriceToman: number | null;
   previousLowestPriceToman: number | null;
@@ -193,6 +197,14 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
     }
 
     const title = input.title?.trim() || defaultWatchTitle(input.domain, query);
+    const refreshIntervalMinutes = clampRefreshMinutes(
+      input.refreshIntervalMinutes ??
+        (input.refreshIntervalHours !== undefined
+          ? input.refreshIntervalHours * 60
+          : DEFAULT_NOCHE_REFRESH_MINUTES),
+    );
+    const refreshIntervalHours =
+      input.refreshIntervalHours ?? syncLegacyHours(refreshIntervalMinutes);
 
     const created = await this.prisma.nocheWatch.create({
       data: {
@@ -203,7 +215,8 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
         // Strict opt-in: OFF by default unless explicitly set to true
         notifyOnChange: input.notifyOnChange === true,
         targetPriceToman: input.targetPriceToman ?? null,
-        refreshIntervalHours: input.refreshIntervalHours ?? 4,
+        refreshIntervalHours,
+        refreshIntervalMinutes,
       },
     });
 
@@ -226,6 +239,19 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException('کارت رصد پیدا نشد.');
     }
 
+    const nextMinutes =
+      input.refreshIntervalMinutes !== undefined
+        ? clampRefreshMinutes(input.refreshIntervalMinutes)
+        : input.refreshIntervalHours !== undefined
+          ? clampRefreshMinutes(input.refreshIntervalHours * 60)
+          : undefined;
+    const nextHours =
+      input.refreshIntervalHours !== undefined
+        ? input.refreshIntervalHours
+        : nextMinutes !== undefined
+          ? syncLegacyHours(nextMinutes)
+          : undefined;
+
     const updated = await this.prisma.nocheWatch.update({
       where: { id: existing.id },
       data: {
@@ -236,8 +262,9 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
         ...(input.targetPriceToman !== undefined
           ? { targetPriceToman: input.targetPriceToman }
           : {}),
-        ...(input.refreshIntervalHours !== undefined
-          ? { refreshIntervalHours: input.refreshIntervalHours }
+        ...(nextHours !== undefined ? { refreshIntervalHours: nextHours } : {}),
+        ...(nextMinutes !== undefined
+          ? { refreshIntervalMinutes: nextMinutes }
           : {}),
         ...(input.paused !== undefined ? { paused: input.paused } : {}),
       },
@@ -269,7 +296,7 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
     return this.refreshRow(watch, options);
   }
 
-  /** Periodic background sweep for due watch cards (respects per-card refreshIntervalHours). */
+  /** Periodic background sweep for due watch cards (respects per-card refreshIntervalMinutes). */
   async sweepDue(now = new Date()): Promise<number> {
     const active = await this.prisma.nocheWatch.findMany({
       where: { paused: false },
@@ -278,14 +305,20 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
     });
     let refreshed = 0;
     for (const watch of active) {
-      const intervalMs =
-        Math.max(2, Math.min(6, watch.refreshIntervalHours)) * 3_600_000;
+      const intervalMinutes = clampRefreshMinutes(
+        watch.refreshIntervalMinutes ?? watch.refreshIntervalHours * 60,
+      );
+      const intervalMs = intervalMinutes * 60_000;
       const due =
         watch.lastCheckedAt === null ||
         now.getTime() - watch.lastCheckedAt.getTime() >= intervalMs;
       if (!due) continue;
       try {
-        await this.refreshRow(watch, { force: false, triggerAlert: true });
+        await this.refreshRow(watch, {
+          force: false,
+          maxAgeMs: Math.max(30_000, intervalMs - 30_000),
+          triggerAlert: true,
+        });
         refreshed++;
       } catch (error) {
         this.logger.warn(
@@ -298,7 +331,7 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
 
   private async refreshRow(
     watch: WatchRow,
-    options?: { force?: boolean; triggerAlert?: boolean },
+    options?: { force?: boolean; maxAgeMs?: number; triggerAlert?: boolean },
   ): Promise<NocheWatchDto> {
     const now = new Date();
     let nextLowest: number | null = null;
@@ -311,7 +344,7 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
       if (watch.domain === 'shopping') {
         const res = await this.shopping.search(
           watch.queryJson as NocheShoppingQuery,
-          { force: options?.force },
+          { force: options?.force, maxAgeMs: options?.maxAgeMs },
         );
         nextLowest = res.lowestPriceToman;
         nextCount = res.items.length;
@@ -334,7 +367,7 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
       } else if (watch.domain === 'divar') {
         const res = await this.divar.search(
           watch.queryJson as NocheDivarQuery,
-          { force: options?.force },
+          { force: options?.force, maxAgeMs: options?.maxAgeMs },
         );
         nextLowest =
           res.lowestPriceToman !== null &&
@@ -365,7 +398,7 @@ export class NocheWatchService implements OnModuleInit, OnModuleDestroy {
       } else {
         const res = await this.travel.search(
           watch.queryJson as NocheTravelQuery,
-          { force: options?.force },
+          { force: options?.force, maxAgeMs: options?.maxAgeMs },
         );
         nextLowest = res.lowestPriceToman;
         nextCount = res.items.length;
@@ -535,7 +568,21 @@ function formatAlertText(
   return `نوچه: وضعیت «${watch.title}» به‌روزرسانی شد.`;
 }
 
+function clampRefreshMinutes(minutes: number): number {
+  return Math.max(
+    MIN_NOCHE_REFRESH_MINUTES,
+    Math.min(MAX_NOCHE_REFRESH_MINUTES, Math.round(minutes)),
+  );
+}
+
+function syncLegacyHours(minutes: number): number {
+  return Math.max(1, Math.min(24, Math.round(minutes / 60)));
+}
+
 function toDto(row: WatchRow): NocheWatchDto {
+  const refreshIntervalMinutes = clampRefreshMinutes(
+    row.refreshIntervalMinutes ?? row.refreshIntervalHours * 60,
+  );
   return {
     id: row.id,
     domain: row.domain as NocheDomain,
@@ -545,6 +592,7 @@ function toDto(row: WatchRow): NocheWatchDto {
     notifyOnChange: row.notifyOnChange,
     targetPriceToman: row.targetPriceToman,
     refreshIntervalHours: row.refreshIntervalHours,
+    refreshIntervalMinutes,
     paused: row.paused,
     lowestPriceToman: row.lowestPriceToman,
     previousLowestPriceToman: row.previousLowestPriceToman,
