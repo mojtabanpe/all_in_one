@@ -231,11 +231,11 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
           }
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
           <button
             aioBtn
             type="button"
-            class="min-h-11 gap-1.5 text-xs"
+            class="min-h-11 gap-1.5 px-3 text-xs"
             data-testid="noche-prices-add-card"
             [disabled]="saving() || missingAssets().length === 0"
             (click)="openAddCardDialog()"
@@ -248,7 +248,7 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
             aioBtn
             type="button"
             variant="outline"
-            class="min-h-11 gap-1.5 text-xs"
+            class="min-h-11 gap-1.5 px-3 text-xs"
             data-testid="noche-prices-sources-btn"
             [disabled]="saving()"
             (click)="sourcesDialogOpen.set(true)"
