@@ -16,7 +16,6 @@ function buildSources(enabled: string[]): NochePriceSourceInfo[] {
   return NOCHE_PRICE_SOURCE_CATALOG.map((meta) => ({
     ...meta,
     builtin: true,
-    adapter: meta.id,
     enabled: enabled.includes(meta.id),
   }));
 }
@@ -162,6 +161,8 @@ describe('NochePricesPanel customisation & multi-source (PG-057)', () => {
     bonbastOption?.click();
 
     const put = http.expectOne('/api/noche/prices/prefs');
+    await settle();
+    expect(srcBtn?.getAttribute('aria-expanded')).toBe('false');
     expect(put.request.method).toBe('PUT');
     expect(put.request.body.cards[0]).toEqual({
       id: 'usd',
@@ -195,7 +196,10 @@ describe('NochePricesPanel customisation & multi-source (PG-057)', () => {
     await settle();
 
     const usdCard = el.querySelector('[data-price-id="usd"]');
-    expect(usdCard?.textContent).toContain('۲۹۰٬۸۰۰ تومان');
+    expect(
+      usdCard?.querySelector('[data-testid="noche-price-value"]')?.textContent,
+    ).toBe('۲۹۰٬۸۰۰');
+    expect(usdCard?.textContent).toContain('تومان');
     expect(usdCard?.textContent).toContain('بن‌بست');
 
     // Reset back to defaults via DELETE /api/noche/prices/prefs.
@@ -208,6 +212,68 @@ describe('NochePricesPanel customisation & multi-source (PG-057)', () => {
     del.flush(sampleResponse());
     await settle();
     expect(el.querySelector('[data-testid="noche-prices-reset"]')).toBeNull();
+  });
+
+  it('keeps Persian numeric grouping and distinguishes a rate date from a fetch time', async () => {
+    const initial = sampleResponse();
+    initial.items[0] = {
+      ...initial.items[0],
+      updatedAt: '2026-12-09T20:30:00.000Z',
+      updatedAtDateOnly: true,
+    };
+    initial.items[1] = {
+      ...initial.items[1],
+      fetchedAt: '2026-12-11T17:25:00.000Z',
+      changeReported: false,
+      sourceId: 'bonbast',
+    };
+    const { el } = await setup(initial);
+    const dollar = el.querySelector('[data-price-id="usd"]');
+    expect(dollar?.querySelector('time')?.textContent).toBe('۱۹ آذر');
+    expect(dollar?.textContent).toContain('تاریخ نرخ');
+    const coin = el.querySelector('[data-price-id="coin_emami"]');
+    expect(coin?.querySelector('bdi[dir="ltr"]')?.textContent).toBe(
+      '۲۶۳٬۳۲۰٬۰۰۰',
+    );
+    expect(coin?.querySelector('time')?.textContent).toBe('۲۰ آذر، ۲۰:۵۵');
+    expect(coin?.textContent).toContain('زمان دریافت');
+    expect(coin?.textContent).not.toContain('٪');
+    expect(
+      el
+        .querySelector('[data-testid="noche-prices-source"] time')
+        ?.getAttribute('datetime'),
+    ).toBe(initial.fetchedAt);
+  });
+
+  it('hides the fetch time when Chand provides a link without a quote', async () => {
+    const initial = sampleResponse();
+    const { el } = await setup({
+      ...initial,
+      source: 'چند',
+      sourceUrl: 'https://chand.app/',
+      items: [
+        {
+          ...initial.items[0],
+          value: 0,
+          updatedAt: undefined,
+          sourceId: 'chand',
+          sourceLabel: 'چند',
+          sourceUrl: 'https://chand.app/',
+          unavailable: true,
+          note: 'برای مشاهدهٔ نرخ به منبع مراجعه کنید.',
+        },
+      ],
+      prefs: {
+        enabledSources: ['chand'],
+        customSources: [],
+        cards: [{ id: 'usd', sourceId: 'chand' }],
+      },
+      sources: buildSources(['chand']),
+    });
+    const footer = el.querySelector('[data-testid="noche-prices-source"]');
+    expect(footer?.querySelector('a')?.href).toBe('https://chand.app/');
+    expect(footer?.querySelector('time')).toBeNull();
+    expect(footer?.textContent).not.toContain('زمان دریافت');
   });
 
   it('adds a missing card via the Add Card dialog and saves it', async () => {

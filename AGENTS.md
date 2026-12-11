@@ -1186,3 +1186,9 @@ contain`). Works on the web, the PWA and the current Android shell without a new
      TGJU and PriceToDay connect directly. Route any future server-side Chand rate feed through that same proxy.
      The public Chand website supplies an app link only. `NOCHE_PROXY_URL` defaults to the local proxy in production
      Compose and falls back to `SMTP_PROXY_URL` when unset in the API.
+
+213. **Noche keeps Chand and AlanChand as separate price sources (2026-12-11).**
+     The owner clarified that «چند» is distinct from «الان چند» (PG-059). Preserve the saved AlanChand ID
+     and label it «الان چند». Use only a verified quote feed for «چند»; the official Chand app link can
+     be listed independently until a feed is available. If a source reports only a trading date, do not
+     display an inferred clock time. Mark fetch time separately from the source's update time.

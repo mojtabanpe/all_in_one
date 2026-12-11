@@ -44,6 +44,7 @@ import {
 import {
   AioBadge,
   AioButton,
+  AioCard,
   AioDialog,
   AioDialogActions,
   AioDialogBody,
@@ -61,15 +62,11 @@ import {
 import { API_BASE_URL, apiErrorMessage } from '@all-in-one/web/shared';
 import { type NochePreviewTarget, previewableUrl } from './noche-preview';
 
-type AssetCategory = 'currency' | 'coin' | 'gold';
-
 interface AssetMeta {
   id: NochePriceId;
   label: string;
-  category: AssetCategory;
   categoryLabel: string;
   icon: string;
-  accentBar: string;
   iconBg: string;
 }
 
@@ -77,109 +74,87 @@ const ASSET_CATALOG: readonly AssetMeta[] = [
   {
     id: 'usd',
     label: 'دلار آزاد',
-    category: 'currency',
     categoryLabel: 'ارز آزاد',
     icon: 'lucideBanknote',
-    accentBar: 'from-emerald-500/80 to-teal-400/70',
     iconBg:
       'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300',
   },
   {
     id: 'eur',
     label: 'یورو',
-    category: 'currency',
     categoryLabel: 'ارز آزاد',
     icon: 'lucideBanknote',
-    accentBar: 'from-sky-500/80 to-cyan-400/70',
     iconBg: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300',
   },
   {
     id: 'coin_emami',
     label: 'سکه امامی',
-    category: 'coin',
     categoryLabel: 'سکه',
     icon: 'lucideCoins',
-    accentBar: 'from-amber-500/85 to-yellow-400/75',
     iconBg:
       'bg-amber-500/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300',
   },
   {
     id: 'coin_bahar',
     label: 'سکه بهار آزادی',
-    category: 'coin',
     categoryLabel: 'سکه',
     icon: 'lucideCoins',
-    accentBar: 'from-amber-500/80 to-orange-400/70',
     iconBg:
       'bg-amber-500/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300',
   },
   {
     id: 'coin_half',
     label: 'نیم سکه',
-    category: 'coin',
     categoryLabel: 'سکه',
     icon: 'lucideCoins',
-    accentBar: 'from-amber-400/80 to-yellow-300/70',
     iconBg:
       'bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300',
   },
   {
     id: 'coin_quarter',
     label: 'ربع سکه',
-    category: 'coin',
     categoryLabel: 'سکه',
     icon: 'lucideCoins',
-    accentBar: 'from-amber-400/75 to-orange-300/65',
     iconBg:
       'bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300',
   },
   {
     id: 'coin_gram',
     label: 'سکه گرمی',
-    category: 'coin',
     categoryLabel: 'سکه',
     icon: 'lucideCoins',
-    accentBar: 'from-amber-400/70 to-yellow-300/60',
     iconBg:
       'bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300',
   },
   {
     id: 'gold_18k',
     label: 'طلای ۱۸ عیار (هر گرم)',
-    category: 'gold',
     categoryLabel: 'طلا',
     icon: 'lucideGem',
-    accentBar: 'from-yellow-500/85 to-amber-400/75',
     iconBg:
       'bg-yellow-500/15 text-yellow-700 dark:bg-yellow-400/15 dark:text-yellow-300',
   },
   {
     id: 'gold_24k',
     label: 'طلای ۲۴ عیار (هر گرم)',
-    category: 'gold',
     categoryLabel: 'طلا',
     icon: 'lucideGem',
-    accentBar: 'from-yellow-500/85 to-amber-500/75',
     iconBg:
       'bg-yellow-500/15 text-yellow-700 dark:bg-yellow-400/15 dark:text-yellow-300',
   },
   {
     id: 'gold_mesghal',
     label: 'مثقال طلا',
-    category: 'gold',
     categoryLabel: 'طلا',
     icon: 'lucideGem',
-    accentBar: 'from-yellow-500/80 to-orange-400/70',
     iconBg:
       'bg-yellow-500/15 text-yellow-700 dark:bg-yellow-400/15 dark:text-yellow-300',
   },
   {
     id: 'gold_ounce',
     label: 'انس جهانی طلا',
-    category: 'gold',
     categoryLabel: 'بازار جهانی',
     icon: 'lucideGem',
-    accentBar: 'from-primary/80 to-amber-400/70',
     iconBg: 'bg-primary/12 text-primary',
   },
 ];
@@ -193,7 +168,7 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
   return NOCHE_PRICE_SOURCE_CATALOG.map((meta) => ({
     ...meta,
     builtin: true,
-    adapter: meta.id,
+    adapter: meta.adapter,
     enabled: meta.id === 'tgju',
   }));
 }
@@ -204,6 +179,7 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
   imports: [
     AioBadge,
     AioButton,
+    AioCard,
     AioDialog,
     AioDialogActions,
     AioDialogBody,
@@ -238,91 +214,82 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
   ],
   template: `
     <div class="min-w-0 space-y-4" data-testid="noche-prices">
-      <div class="flex flex-wrap items-center justify-between gap-2.5">
+      <header
+        class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3"
+      >
         <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <h2 class="text-base font-bold tracking-tight">
+          <h2 class="text-xl font-bold text-foreground sm:text-2xl">
             {{ 'قیمت روز طلا، سکه و ارز' | aioTranslate }}
           </h2>
-          @if (data(); as d) {
-            @if (d.stale) {
-              <span aioBadge variant="outline" data-testid="noche-prices-stale">
-                {{ 'آخرین قیمت دریافت‌شده' | aioTranslate }}
-              </span>
-            }
+          @if (data()?.stale) {
+            <span aioBadge variant="outline" data-testid="noche-prices-stale">
+              {{ 'آخرین قیمت دریافت‌شده' | aioTranslate }}
+            </span>
           }
           @if (prices.isLoading() || saving()) {
             <aio-spinner size="sm" />
           }
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
           <button
             aioBtn
             type="button"
-            variant="outline"
-            [class]="secondaryBtn + ' text-xs'"
+            class="min-h-11 gap-1.5 px-3 text-xs"
             data-testid="noche-prices-add-card"
             [disabled]="saving() || missingAssets().length === 0"
             (click)="openAddCardDialog()"
           >
             <aio-icon name="lucidePlus" size="sm" />
             <span>{{ 'افزودن کارت' | aioTranslate }}</span>
-            @if (missingAssets().length > 0) {
-              <span
-                class="inline-flex min-w-5 items-center justify-center rounded-full bg-primary/12 px-1.5 text-[11px] font-semibold"
-              >
-                {{ missingAssets().length.toLocaleString('fa-IR') }}
-              </span>
-            }
           </button>
 
           <button
             aioBtn
             type="button"
             variant="outline"
-            [class]="secondaryBtn + ' text-xs'"
+            class="min-h-11 gap-1.5 px-3 text-xs"
             data-testid="noche-prices-sources-btn"
             [disabled]="saving()"
             (click)="sourcesDialogOpen.set(true)"
           >
             <aio-icon name="lucideGlobe" size="sm" />
             <span>{{ 'منابع' | aioTranslate }}</span>
-            <span
-              class="inline-flex min-w-5 items-center justify-center rounded-full bg-primary/12 px-1.5 text-[11px] font-semibold"
-            >
-              {{ activeSources().length.toLocaleString('fa-IR') }}
-            </span>
           </button>
 
           @if (isCustomized()) {
             <button
               aioBtn
               type="button"
-              variant="outline"
-              class="min-h-11 gap-1.5 text-xs"
+              variant="ghost"
+              class="min-h-11 gap-1.5 px-2.5 text-xs"
               data-testid="noche-prices-reset"
+              [title]="'بازگشت به پیش‌فرض' | aioTranslate"
               [disabled]="saving()"
               (click)="resetToDefault()"
             >
               <aio-icon name="lucideRotateCcw" size="sm" />
-              <span>{{ 'پیش‌فرض' | aioTranslate }}</span>
+              <span class="max-[420px]:sr-only">{{
+                'پیش‌فرض' | aioTranslate
+              }}</span>
             </button>
           }
 
           <button
             aioBtn
             type="button"
-            variant="outline"
-            [class]="secondaryBtn + ' text-xs'"
+            variant="ghost"
+            class="size-11"
             data-testid="noche-prices-refresh"
+            [attr.aria-label]="'به‌روزرسانی' | aioTranslate"
+            [title]="'به‌روزرسانی' | aioTranslate"
             [disabled]="prices.isLoading() || saving()"
             (click)="forceRefresh()"
           >
             <aio-icon name="lucideRefreshCw" size="sm" />
-            <span>{{ 'به‌روزرسانی' | aioTranslate }}</span>
           </button>
         </div>
-      </div>
+      </header>
 
       @if (prices.error() && !data()) {
         <p
@@ -395,181 +362,188 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
               @let activeSourceLabel =
                 item.sourceLabel || sourceShortLabel(activeSourceId);
               <article
-                class="group relative flex min-w-0 flex-col justify-between gap-3 overflow-hidden rounded-2xl border bg-card/95 p-4 shadow-sm transition-all duration-150 hover:border-primary/35 hover:shadow-md"
-                [class]="
-                  isHighlighted(item.id)
-                    ? 'border-primary/50 ring-2 ring-primary/25'
-                    : 'border-border/80'
-                "
+                aioCard
+                class="quote-card min-w-0 gap-0 rounded-2xl border-border/75 bg-card/95 p-0 text-foreground shadow-none"
+                [class]="isHighlighted(item.id) ? 'ring-2 ring-primary/40' : ''"
                 data-testid="noche-price"
                 [attr.data-price-id]="item.id"
                 [attr.data-source-id]="activeSourceId"
               >
-                <!-- Subtle top accent bar distinguishing currencies, coins and gold -->
-                <div
-                  class="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-l"
-                  [class]="meta.accentBar"
-                ></div>
-
-                <!-- Card header: icon medallion + title/category + remove button -->
-                <div
-                  class="flex min-w-0 items-start justify-between gap-2 pt-0.5"
-                >
+                <div class="flex flex-1 flex-col gap-5 p-4 pb-3.5">
                   <div class="flex min-w-0 items-center gap-2.5">
                     <span
-                      class="flex size-10 shrink-0 items-center justify-center rounded-xl"
+                      class="grid size-9 shrink-0 place-items-center rounded-lg"
                       [class]="meta.iconBg"
                       aria-hidden="true"
                     >
                       <aio-icon [name]="meta.icon" size="sm" />
                     </span>
-                    <div class="min-w-0">
-                      <h3
-                        class="truncate text-sm font-semibold leading-tight text-foreground"
-                        [title]="item.label"
-                      >
-                        {{ item.label }}
-                      </h3>
-                      <p class="mt-0.5 text-[11px] text-muted-foreground">
-                        {{ meta.categoryLabel | aioTranslate }}
-                      </p>
-                    </div>
+                    <h3
+                      class="min-w-0 flex-1 text-[0.925rem] font-semibold leading-snug"
+                    >
+                      {{ item.label }}
+                    </h3>
+                    <button
+                      aioBtn
+                      variant="ghost"
+                      type="button"
+                      class="-me-2 size-11 shrink-0 rounded-lg p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      data-testid="noche-price-remove"
+                      [attr.aria-label]="'حذف کارت ' + item.label"
+                      [title]="'حذف کارت' | aioTranslate"
+                      [disabled]="saving()"
+                      (click)="removeCard(item.id)"
+                    >
+                      <aio-icon name="lucideX" size="sm" />
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    class="relative inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors after:absolute after:-inset-1 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    data-testid="noche-price-remove"
-                    [attr.aria-label]="'حذف کارت ' + item.label"
-                    [title]="'حذف کارت' | aioTranslate"
-                    [disabled]="saving()"
-                    (click)="removeCard(item.id)"
-                  >
-                    <aio-icon name="lucideX" size="sm" />
-                  </button>
+                  @if (item.unavailable) {
+                    <p
+                      class="min-h-12 content-center text-sm text-muted-foreground"
+                      data-testid="noche-price-unavailable"
+                    >
+                      {{
+                        item.note ||
+                          ('نرخ از این منبع در دسترس نیست.' | aioTranslate)
+                      }}
+                    </p>
+                  } @else {
+                    <div
+                      class="mt-auto"
+                      [class.pb-5]="item.changeReported === false"
+                    >
+                      <p
+                        class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
+                      >
+                        <bdi
+                          dir="ltr"
+                          class="quote-value whitespace-nowrap font-bold proportional-nums"
+                          data-testid="noche-price-value"
+                          >{{ formatNumber(item) }}</bdi
+                        >{{ ' '
+                        }}<span
+                          class="text-sm font-medium text-muted-foreground"
+                          >{{ formatUnit(item) }}</span
+                        >
+                      </p>
+                      @if (item.changeReported !== false) {
+                        <p
+                          class="mt-1 flex items-center gap-1.5 text-xs font-semibold"
+                          [class]="changeTone(item)"
+                        >
+                          <aio-icon
+                            [name]="changeIcon(item)"
+                            size="xs"
+                            aria-hidden="true"
+                          />
+                          <bdi dir="ltr" class="proportional-nums">{{
+                            formatChange(item)
+                          }}</bdi>
+                          <span class="sr-only">{{
+                            'تغییر قیمت' | aioTranslate
+                          }}</span>
+                        </p>
+                      }
+                    </div>
+                  }
                 </div>
 
-                <!-- Price figure + trend pill -->
-                @if (item.unavailable) {
-                  <div
-                    class="rounded-xl border border-dashed border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground"
-                    data-testid="noche-price-unavailable"
-                  >
-                    {{
-                      item.note ||
-                        ('نرخ از این منبع در دسترس نیست.' | aioTranslate)
-                    }}
-                  </div>
-                } @else {
-                  <div class="flex flex-wrap items-end justify-between gap-2">
-                    <p
-                      class="text-xl font-extrabold tracking-tight text-foreground tabular-nums"
-                    >
-                      <span>{{ formatNumber(item) }}</span
-                      >{{ ' '
-                      }}<span
-                        class="text-xs font-medium text-muted-foreground"
-                        >{{ formatUnit(item) }}</span
-                      >
-                    </p>
-                    <span
-                      class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums"
-                      [class]="changePillClass(item)"
-                    >
-                      <aio-icon [name]="changeIcon(item)" size="xs" />
-                      <span dir="ltr">{{ formatChange(item) }}</span>
-                    </span>
-                  </div>
-                }
-
-                <!-- Card footer: per-card source switcher + timestamp -->
-                <div
-                  class="flex flex-wrap items-center justify-between gap-2 border-t border-border/55 pt-2.5 text-[11px]"
+                <footer
+                  class="quote-footer border-t border-border/70 bg-muted/25 px-3 py-1"
                 >
-                  <aio-popover align="start">
-                    <button
-                      aioPopoverTrigger
-                      type="button"
-                      class="inline-flex min-h-9 max-w-[11rem] items-center gap-1.5 rounded-full border border-border/80 bg-muted/45 px-2.5 text-[11px] font-medium text-foreground/90 transition-colors hover:border-primary/40 hover:bg-primary/8 hover:text-primary"
-                      data-testid="noche-price-source-btn"
-                      [attr.aria-label]="'تغییر منبع ' + item.label"
-                      [disabled]="saving()"
+                  <div
+                    class="flex min-w-0 items-center justify-between gap-1.5"
+                  >
+                    <aio-popover
+                      align="start"
+                      class="min-w-0"
+                      [state]="openSourceCard() === item.id ? 'open' : 'closed'"
+                      (stateChanged)="onSourceMenuState(item.id, $event)"
                     >
-                      <aio-icon
-                        name="lucideGlobe"
-                        size="xs"
-                        class="shrink-0 text-primary"
-                      />
-                      <span class="truncate">{{ activeSourceLabel }}</span>
-                      <aio-icon
-                        name="lucideChevronDown"
-                        size="xs"
-                        class="shrink-0 opacity-70"
-                      />
-                    </button>
-                    <ng-template aioPopoverPortal>
-                      <aio-popover-content
-                        class="applet-noche w-56 max-w-[calc(100vw-2rem)] gap-0.5 rounded-2xl p-2 text-start"
-                        [attr.aria-label]="'انتخاب منبع کارت' | aioTranslate"
+                      <button
+                        aioBtn
+                        aioPopoverTrigger
+                        variant="ghost"
+                        type="button"
+                        class="min-h-11 max-w-full gap-1.5 rounded-lg px-2 text-xs font-semibold"
+                        data-testid="noche-price-source-btn"
+                        [attr.aria-label]="'تغییر منبع ' + item.label"
                       >
-                        <p
-                          class="px-2 py-1 text-[11px] font-medium text-muted-foreground"
+                        <aio-icon
+                          name="lucideGlobe"
+                          size="xs"
+                          class="shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <bdi class="truncate">{{ activeSourceLabel }}</bdi>
+                        <aio-icon
+                          name="lucideChevronDown"
+                          size="xs"
+                          class="shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </button>
+                      <ng-template aioPopoverPortal>
+                        <aio-popover-content
+                          class="applet-noche max-h-[60dvh] w-56 max-w-[calc(100vw-2rem)] gap-0.5 overflow-y-auto rounded-xl p-1.5 text-start"
+                          [attr.aria-label]="'انتخاب منبع کارت' | aioTranslate"
                         >
-                          {{ 'منبع این کارت' | aioTranslate }}
-                        </p>
-                        @for (src of activeSources(); track src.id) {
+                          @for (src of activeSources(); track src.id) {
+                            <button
+                              aioBtn
+                              variant="ghost"
+                              type="button"
+                              class="min-h-11 w-full justify-between gap-2 rounded-lg px-2.5 text-sm"
+                              [class.bg-muted]="src.id === activeSourceId"
+                              [attr.aria-pressed]="src.id === activeSourceId"
+                              [disabled]="saving()"
+                              data-testid="noche-price-source-option"
+                              [attr.data-source-option]="src.id"
+                              (click)="changeCardSource(item.id, src.id)"
+                            >
+                              <bdi class="min-w-0 truncate">{{
+                                src.shortLabel
+                              }}</bdi>
+                              @if (src.id === activeSourceId) {
+                                <aio-icon
+                                  name="lucideCheck"
+                                  size="xs"
+                                  class="shrink-0"
+                                />
+                              } @else if (src.adapter === 'link') {
+                                <span class="text-xs text-muted-foreground">{{
+                                  'پیوند' | aioTranslate
+                                }}</span>
+                              } @else if (!src.supportedIds.includes(item.id)) {
+                                <span class="text-xs text-muted-foreground">{{
+                                  'ناموجود' | aioTranslate
+                                }}</span>
+                              }
+                            </button>
+                          }
                           <button
+                            aioBtn
+                            variant="ghost"
                             type="button"
-                            class="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-2.5 text-xs transition-colors hover:bg-muted/70"
-                            [class]="
-                              src.id === activeSourceId
-                                ? 'bg-primary/10 font-semibold text-primary'
-                                : 'text-foreground'
-                            "
-                            data-testid="noche-price-source-option"
-                            [attr.data-source-option]="src.id"
-                            (click)="changeCardSource(item.id, src.id)"
+                            class="mt-1 min-h-11 w-full justify-start gap-1.5 rounded-lg px-2.5 text-xs text-primary"
+                            data-testid="noche-price-open-sources"
+                            (click)="openSourcesFromCard()"
                           >
-                            <span class="min-w-0 truncate">{{
-                              src.shortLabel
-                            }}</span>
-                            @if (src.id === activeSourceId) {
-                              <aio-icon
-                                name="lucideCheck"
-                                size="xs"
-                                class="shrink-0 text-primary"
-                              />
-                            } @else if (!src.supportedIds.includes(item.id)) {
-                              <span
-                                class="shrink-0 text-[10px] text-muted-foreground"
-                              >
-                                {{ 'ناموجود' | aioTranslate }}
-                              </span>
-                            }
+                            <aio-icon name="lucidePlus" size="xs" />
+                            {{ 'مدیریت منابع' | aioTranslate }}
                           </button>
-                        }
-                        <div class="my-1 border-t border-border/60"></div>
-                        <button
-                          type="button"
-                          class="flex min-h-10 w-full items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
-                          data-testid="noche-price-open-sources"
-                          (click)="sourcesDialogOpen.set(true)"
-                        >
-                          <aio-icon name="lucidePlus" size="xs" />
-                          <span>{{
-                            'افزودن منبع (چند، بن‌بست…)' | aioTranslate
-                          }}</span>
-                        </button>
-                      </aio-popover-content>
-                    </ng-template>
-                  </aio-popover>
+                        </aio-popover-content>
+                      </ng-template>
+                    </aio-popover>
 
-                  <div class="flex items-center gap-2 text-muted-foreground">
                     @if (item.sourceUrl) {
                       @if (canPreview(item.sourceUrl)) {
                         <button
+                          aioBtn
+                          variant="ghost"
                           type="button"
-                          class="inline-flex min-h-9 items-center gap-1 text-primary underline-offset-4 hover:underline"
+                          class="size-11 shrink-0 rounded-lg p-0 text-muted-foreground"
                           [attr.aria-label]="
                             'مشاهدهٔ سایت ' + activeSourceLabel
                           "
@@ -584,7 +558,7 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
                         </button>
                       } @else {
                         <a
-                          class="inline-flex min-h-9 items-center gap-1 text-primary underline-offset-4 hover:underline"
+                          class="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
                           [href]="item.sourceUrl"
                           target="_blank"
                           rel="noopener noreferrer"
@@ -596,14 +570,36 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
                         </a>
                       }
                     }
-                    @if (item.updatedAt) {
-                      <span class="inline-flex items-center gap-1 tabular-nums">
-                        <aio-icon name="lucideClock" size="xs" />
-                        {{ formatTime(item.updatedAt) }}
-                      </span>
-                    }
                   </div>
-                </div>
+
+                  @if (item.updatedAt || item.fetchedAt; as timestamp) {
+                    <p
+                      class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2 pb-2 text-xs text-muted-foreground"
+                    >
+                      <aio-icon
+                        name="lucideClock"
+                        size="xs"
+                        aria-hidden="true"
+                      />
+                      <span>{{
+                        (item.updatedAt
+                          ? item.updatedAtDateOnly
+                            ? 'تاریخ نرخ'
+                            : 'به‌روزرسانی منبع'
+                          : 'زمان دریافت'
+                        ) | aioTranslate
+                      }}</span>
+                      <time
+                        [attr.datetime]="timestamp"
+                        class="tabular-nums"
+                        data-testid="noche-price-time"
+                        >{{
+                          formatTime(timestamp, item.updatedAtDateOnly)
+                        }}</time
+                      >
+                    </p>
+                  }
+                </footer>
               </article>
             }
           </div>
@@ -631,11 +627,19 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
               >{{ d.source }}</a
             >
           }
-          ، {{ 'زمان دریافت:' | aioTranslate }} {{ formatTime(d.fetchedAt) }}.
-          {{
-            'قیمت‌ها نرخ بازار آزادند و فقط برای اطلاع نمایش داده می‌شوند.'
-              | aioTranslate
-          }}
+          @if (hasAvailableQuotes()) {
+            @if (d.fetchedAt; as receivedAt) {
+              ، {{ 'زمان دریافت:' | aioTranslate }}
+              <time [attr.datetime]="receivedAt">{{
+                formatTime(receivedAt)
+              }}</time>
+            }
+            .
+            {{
+              'قیمت‌ها نرخ بازار آزادند و فقط برای اطلاع نمایش داده می‌شوند.'
+                | aioTranslate
+            }}
+          }
         </p>
       }
 
@@ -731,8 +735,7 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
         [(open)]="sourcesDialogOpen"
         [title]="'مدیریت منابع قیمت' | aioTranslate"
         [description]="
-          'بن‌بست، چند (الان چند؟) یا وب‌سایت دلخواه خود را به فهرست منابع اضافه کنید و منبع کارت‌ها را تغییر دهید.'
-            | aioTranslate
+          'منابع دلخواهتان را برای انتخاب روی کارت‌ها فعال کنید.' | aioTranslate
         "
         contentClass="applet-noche"
       >
@@ -740,7 +743,7 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
           <div class="space-y-5 py-2">
             <div class="space-y-2.5">
               <h3 class="text-xs font-semibold text-muted-foreground">
-                {{ 'منابع شناخته‌شده (با نرخ زنده)' | aioTranslate }}
+                {{ 'منابع شناخته‌شده' | aioTranslate }}
               </h3>
               @for (src of builtinSources(); track src.id) {
                 <div
@@ -761,8 +764,12 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
                       </span>
                     </div>
                     <p class="mt-0.5 text-[11px] text-muted-foreground">
-                      {{ src.supportedIds.length.toLocaleString('fa-IR') }}
-                      {{ 'دارایی پشتیبانی‌شده' | aioTranslate }}
+                      @if (src.adapter === 'link') {
+                        {{ 'مشاهدهٔ نرخ در برنامهٔ چند' | aioTranslate }}
+                      } @else {
+                        {{ src.supportedIds.length.toLocaleString('fa-IR') }}
+                        {{ 'دارایی پشتیبانی‌شده' | aioTranslate }}
+                      }
                     </p>
                   </div>
                   <div class="flex items-center gap-1.5">
@@ -931,6 +938,21 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
       </aio-dialog>
     </div>
   `,
+  styles: `
+    .quote-card {
+      container-type: inline-size;
+    }
+
+    .quote-value {
+      font-size: clamp(1.375rem, 11cqi, 2.125rem);
+      line-height: 1.15;
+    }
+
+    .quote-footer {
+      border-end-start-radius: inherit;
+      border-end-end-radius: inherit;
+    }
+  `,
 })
 export class NochePricesPanel {
   private readonly http = inject(HttpClient);
@@ -948,6 +970,7 @@ export class NochePricesPanel {
 
   private readonly forceTick = signal(0);
   protected readonly saving = signal(false);
+  protected readonly openSourceCard = signal<NochePriceId | null>(null);
 
   protected readonly addCardDialogOpen = signal(false);
   protected readonly addCardSourceId = signal<string>('tgju');
@@ -1021,6 +1044,10 @@ export class NochePricesPanel {
     ];
   });
 
+  protected readonly hasAvailableQuotes = computed(() =>
+    this.items().some((item) => !item.unavailable),
+  );
+
   protected canPreview(url: string): boolean {
     return previewableUrl(url) !== null;
   }
@@ -1087,10 +1114,28 @@ export class NochePricesPanel {
     await this.savePrefs({ ...current, cards: nextCards }, 'کارت اضافه شد.');
   }
 
+  protected onSourceMenuState(
+    id: NochePriceId,
+    state: 'open' | 'closed',
+  ): void {
+    if (state === 'open') {
+      this.openSourceCard.set(id);
+    } else if (this.openSourceCard() === id) {
+      this.openSourceCard.set(null);
+    }
+  }
+
+  protected openSourcesFromCard(): void {
+    this.openSourceCard.set(null);
+    this.sourcesDialogOpen.set(true);
+  }
+
   protected async changeCardSource(
     id: NochePriceId,
     sourceId: string,
   ): Promise<void> {
+    this.openSourceCard.set(null);
+    if (this.saving() || this.cardSourceId(id) === sourceId) return;
     const current = this.prefs();
     const nextCards = current.cards.map((card) =>
       card.id === id ? { ...card, sourceId } : card,
@@ -1223,9 +1268,9 @@ export class NochePricesPanel {
   }
 
   protected formatNumber(item: NochePriceItem): string {
-    return item.unit === 'usd'
-      ? item.value.toLocaleString('fa-IR', { maximumFractionDigits: 2 })
-      : item.value.toLocaleString('fa-IR');
+    return item.value.toLocaleString('fa-IR', {
+      maximumFractionDigits: item.unit === 'usd' ? 2 : 0,
+    });
   }
 
   protected formatUnit(item: NochePriceItem): string {
@@ -1233,8 +1278,8 @@ export class NochePricesPanel {
   }
 
   protected formatChange(item: NochePriceItem): string {
-    if (item.direction === 'flat' || item.change === 0) return '۰٪';
-    const sign = item.change > 0 ? '+' : '−';
+    if (item.changePercent === 0) return '۰٪';
+    const sign = item.changePercent > 0 ? '+' : '−';
     const pct = Math.abs(item.changePercent).toLocaleString('fa-IR', {
       maximumFractionDigits: 2,
     });
@@ -1249,25 +1294,29 @@ export class NochePricesPanel {
         : 'lucideMinus';
   }
 
-  protected changePillClass(item: NochePriceItem): string {
+  protected changeTone(item: NochePriceItem): string {
     return item.direction === 'up'
-      ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+      ? 'text-emerald-700 dark:text-emerald-300'
       : item.direction === 'down'
-        ? 'bg-rose-500/12 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300'
-        : 'bg-muted/70 text-muted-foreground';
+        ? 'text-rose-700 dark:text-rose-300'
+        : 'text-muted-foreground';
   }
 
-  protected formatTime(iso: string): string {
-    try {
-      return new Intl.DateTimeFormat('fa-IR', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: 'Asia/Tehran',
-      }).format(new Date(iso));
-    } catch {
-      return '';
-    }
+  protected formatTime(iso: string, dateOnly = false): string {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    const calendar = new Intl.DateTimeFormat('fa-IR', {
+      month: 'long',
+      day: 'numeric',
+      timeZone: 'Asia/Tehran',
+    }).format(date);
+    if (dateOnly) return calendar;
+    const clock = new Intl.DateTimeFormat('fa-IR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone: 'Asia/Tehran',
+    }).format(date);
+    return `${calendar}، ${clock}`;
   }
 }

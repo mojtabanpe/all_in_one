@@ -8,7 +8,7 @@ import {
 import { proxyAgent } from '@all-in-one/api/ai';
 import {
   NOCHE_PRICE_SOURCE_CATALOG,
-  type NocheBuiltinPriceSourceId,
+  type NochePriceAdapterId,
   type NochePriceId,
   type NochePriceItem,
   type NochePricePrefsDto,
@@ -178,18 +178,17 @@ interface TgjuEntry {
   dp?: number | string;
   dt?: string;
   ts?: string;
+  t?: string;
 }
 
 type Fresh = Omit<NochePricesResult, 'cached' | 'stale'>;
 
 interface SourceFetchOutcome {
-  sourceId: NocheBuiltinPriceSourceId;
   itemsById: Map<NochePriceId, NochePriceItem>;
-  fetchedAt: string;
+  fetchedAt?: string;
   cached: boolean;
   stale: boolean;
   warning?: string;
-  ok: boolean;
 }
 
 @Injectable()
@@ -201,7 +200,7 @@ export class NochePricesClient {
   private lastGood: Fresh | null = null;
   /** Per-source last good snapshot, so one failing source degrades gracefully on its own. */
   private readonly lastGoodBySource = new Map<
-    NocheBuiltinPriceSourceId,
+    NochePriceAdapterId,
     { items: NochePriceItem[]; fetchedAt: string }
   >();
 
@@ -243,7 +242,6 @@ export class NochePricesClient {
       items: [],
       source: 'tgju.org',
       sourceUrl: TGJU_PAGE,
-      fetchedAt: new Date().toISOString(),
       cached: false,
       stale: false,
       warnings: [
@@ -262,7 +260,7 @@ export class NochePricesClient {
     options?: { force?: boolean },
   ): Promise<NochePricesResult> {
     const sourceById = new Map(sources.map((src) => [src.id, src]));
-    const adaptersNeeded = new Set<NocheBuiltinPriceSourceId>();
+    const adaptersNeeded = new Set<NochePriceAdapterId>();
     for (const card of prefs.cards) {
       const info = sourceById.get(card.sourceId);
       if (info && info.adapter !== 'link') {
@@ -270,7 +268,7 @@ export class NochePricesClient {
       }
     }
 
-    const outcomes = new Map<NocheBuiltinPriceSourceId, SourceFetchOutcome>();
+    const outcomes = new Map<NochePriceAdapterId, SourceFetchOutcome>();
     await Promise.all(
       [...adaptersNeeded].map(async (adapter) => {
         outcomes.set(adapter, await this.fetchAdapterCached(adapter, options));
@@ -283,7 +281,7 @@ export class NochePricesClient {
     let primaryUrl = TGJU_PAGE;
     let anyCached = false;
     let anyStale = false;
-    let latestFetchedAt = '';
+    let latestFetchedAt: string | undefined;
 
     for (const card of prefs.cards) {
       const def = DEF_BY_ID.get(card.id);
@@ -312,26 +310,29 @@ export class NochePricesClient {
           sourceLabel,
           sourceUrl,
           unavailable: true,
-          note: 'منبع وب‌سایت سفارشی؛ برای مشاهدهٔ نرخ روی نام منبع بزن.',
+          note: 'برای مشاهدهٔ نرخ به منبع مراجعه کنید.',
         });
         continue;
       }
 
       const outcome = outcomes.get(info.adapter);
-      if (outcome?.cached) anyCached = true;
-      if (outcome?.stale) anyStale = true;
-      if (outcome && outcome.fetchedAt > latestFetchedAt) {
-        latestFetchedAt = outcome.fetchedAt;
-      }
-
       const matched = outcome?.itemsById.get(def.id);
-      if (matched) {
+      if (outcome && matched) {
+        if (outcome.cached) anyCached = true;
+        if (outcome.stale) anyStale = true;
+        if (
+          outcome.fetchedAt &&
+          (!latestFetchedAt || outcome.fetchedAt > latestFetchedAt)
+        ) {
+          latestFetchedAt = outcome.fetchedAt;
+        }
         items.push({
           ...matched,
+          fetchedAt: outcome.fetchedAt,
           sourceId,
           sourceLabel,
           sourceUrl,
-          ...(outcome?.stale ? { note: 'آخرین نرخ ذخیره‌شدهٔ این منبع' } : {}),
+          ...(outcome.stale ? { note: 'آخرین نرخ ذخیره‌شدهٔ این منبع' } : {}),
         });
       } else {
         const supportsAsset = info.supportedIds.includes(def.id);
@@ -364,7 +365,7 @@ export class NochePricesClient {
       items,
       source: usedLabels.length ? usedLabels.join('، ') : 'tgju.org',
       sourceUrl: primaryUrl,
-      fetchedAt: latestFetchedAt || new Date().toISOString(),
+      fetchedAt: latestFetchedAt,
       cached: anyCached,
       stale: anyStale,
       warnings,
@@ -375,7 +376,7 @@ export class NochePricesClient {
   }
 
   private async fetchAdapterCached(
-    sourceId: NocheBuiltinPriceSourceId,
+    sourceId: NochePriceAdapterId,
     options?: { force?: boolean },
   ): Promise<SourceFetchOutcome> {
     const label = SOURCE_META_BY_ID.get(sourceId)?.label ?? sourceId;
@@ -412,43 +413,36 @@ export class NochePricesClient {
 
     if (value) {
       return {
-        sourceId,
         itemsById: new Map(value.items.map((item) => [item.id, item])),
         fetchedAt: value.fetchedAt,
         cached,
         stale: false,
-        ok: true,
       };
     }
 
     const fallback = this.lastGoodBySource.get(sourceId);
     if (fallback) {
       return {
-        sourceId,
         itemsById: new Map(fallback.items.map((item) => [item.id, item])),
         fetchedAt: fallback.fetchedAt,
         cached: true,
         stale: true,
         warning: `منبع «${label}» الان پاسخ نداد؛ آخرین نرخ دریافت‌شده نمایش داده شد.`,
-        ok: false,
       };
     }
 
     return {
-      sourceId,
       itemsById: new Map(),
-      fetchedAt: new Date().toISOString(),
       cached: false,
       stale: false,
       warning: lastError
         ? failureWarning(label, lastError)
         : `منبع «${label}» نرخی برنگرداند.`,
-      ok: false,
     };
   }
 
   private async fetchByAdapter(
-    sourceId: NocheBuiltinPriceSourceId,
+    sourceId: NochePriceAdapterId,
   ): Promise<NochePriceItem[]> {
     switch (sourceId) {
       case 'tgju':
@@ -591,6 +585,7 @@ export class NochePricesClient {
     if (!body.success || typeof body.price !== 'number' || body.price <= 0) {
       throw new Error('priceto.day: no USD price');
     }
+    const updatedAt = zonedIso(body.time);
     return {
       id: 'usd',
       label: 'دلار آزاد',
@@ -599,7 +594,8 @@ export class NochePricesClient {
       change: 0,
       changePercent: 0,
       direction: 'flat',
-      ...(body.time ? { updatedAt: body.time } : {}),
+      changeReported: false,
+      ...(updatedAt ? { updatedAt } : {}),
     };
   }
 }
@@ -625,6 +621,7 @@ function normalizeDigits(text: string): string {
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/[\u2212−]/g, '-')
     .replace(/[٬,]/g, '')
+    .replace(/٫/g, '.')
     .replace(/[%٪]/g, '')
     .trim();
 }
@@ -636,12 +633,33 @@ function num(text: string | number | unknown): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-/** "2026-12-10 14:30:00" (Tehran time) → ISO. */
-function tehranIso(ts: string | undefined): string | undefined {
-  if (!ts || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(ts))
+function zonedIso(value: unknown): string | undefined {
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(
+      value,
+    )
+  ) {
     return undefined;
-  const date = new Date(`${ts.replace(' ', 'T')}+03:30`);
-  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+  }
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp)
+    ? new Date(timestamp).toISOString()
+    : undefined;
+}
+
+function sourceTime(
+  value: unknown,
+  offset: 'Z' | '+03:30',
+): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().replace(' ', 'T');
+  return (
+    zonedIso(normalized) ??
+    (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(normalized)
+      ? zonedIso(normalized + offset)
+      : undefined)
+  );
 }
 
 export function parseTgju(
@@ -666,7 +684,15 @@ export function parseTgju(
             ? 'up'
             : 'flat';
     const sign = direction === 'down' ? -1 : 1;
-    const updatedAt = tehranIso(entry.ts);
+    const updatedAt = sourceTime(entry.ts, '+03:30');
+    // TGJU sets ts to local midnight when its visible timestamp is a trading date.
+    const updatedAtDateOnly =
+      typeof entry.ts === 'string' &&
+      entry.ts.endsWith(' 00:00:00') &&
+      !(
+        typeof entry.t === 'string' &&
+        /^\d{2}:\d{2}(?::\d{2})?$/.test(normalizeDigits(entry.t))
+      );
     items.push({
       id: def.id,
       label: def.label,
@@ -675,7 +701,9 @@ export function parseTgju(
       change: sign * round(change),
       changePercent: sign * Math.abs(num(entry.dp) ?? 0),
       direction,
-      ...(updatedAt ? { updatedAt } : {}),
+      ...(updatedAt
+        ? { updatedAt, ...(updatedAtDateOnly ? { updatedAtDateOnly } : {}) }
+        : {}),
     });
   }
   return items;
@@ -683,15 +711,16 @@ export function parseTgju(
 
 /** Parses Bonbast's `/json` payload (values are already in Toman, ounce in USD). */
 export function parseBonbast(data: Record<string, unknown>): NochePriceItem[] {
+  // Bonbast labels its unzoned last_modified field as UTC.
+  const modified = data['last_modified'];
+  const date =
+    typeof modified === 'string' &&
+    /^[a-z]+ \d{1,2}, \d{4} \d{2}:\d{2}(?::\d{2})?$/i.test(modified)
+      ? new Date(modified + ' UTC')
+      : null;
   const updatedAt =
-    typeof data['last_modified'] === 'string'
-      ? (() => {
-          const parsed = new Date(`${data['last_modified']} UTC`);
-          return Number.isNaN(parsed.getTime())
-            ? undefined
-            : parsed.toISOString();
-        })()
-      : undefined;
+    sourceTime(modified, 'Z') ??
+    (date && Number.isFinite(date.getTime()) ? date.toISOString() : undefined);
 
   const items: NochePriceItem[] = [];
   for (const def of NOCHE_PRICE_DEFS) {
@@ -708,6 +737,7 @@ export function parseBonbast(data: Record<string, unknown>): NochePriceItem[] {
       change: 0,
       changePercent: 0,
       direction: 'flat',
+      changeReported: false,
       ...(updatedAt ? { updatedAt } : {}),
     });
   }
@@ -719,8 +749,15 @@ export function parseAlanchand(
   currenciesHtml: string,
   goldHtml: string,
 ): NochePriceItem[] {
-  const values = new Map<string, { s?: number; p?: number }>();
+  const values = new Map<
+    string,
+    { s?: number; p?: number; updatedAt?: string }
+  >();
   const scan = (html: string) => {
+    // The currency and gold pages each report the freshness of their own quotes.
+    const updatedAt = zonedIso(
+      /<time\b[^>]*\bdatetime="([^"]+)"/i.exec(html)?.[1],
+    );
     const regex =
       /data-live="([^"]+)"[^>]*data-f="([sp])"[^>]*>([^<]+)<|data-f="([sp])"[^>]*data-live="([^"]+)"[^>]*>([^<]+)</g;
     let match: RegExpExecArray | null;
@@ -730,7 +767,10 @@ export function parseAlanchand(
       const parsed = num(match[3] ?? match[6]);
       if (!key || parsed === null) continue;
       const entry = values.get(key) ?? {};
-      if (entry[field] === undefined) entry[field] = parsed;
+      if (entry[field] === undefined) {
+        entry[field] = parsed;
+        if (field === 's') entry.updatedAt = updatedAt;
+      }
       values.set(key, entry);
     }
   };
@@ -763,6 +803,8 @@ export function parseAlanchand(
       change: estimatedChange,
       changePercent: pct,
       direction,
+      ...(entry.p === undefined ? { changeReported: false } : {}),
+      ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
     });
   }
   return items;

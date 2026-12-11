@@ -18,6 +18,7 @@ import {
   NochePricesClient,
   parseAlanchand,
   parseBonbast,
+  parseTgju,
 } from './noche-prices.client';
 import type { NocheFetchFn } from './noche-shopping.client';
 
@@ -31,7 +32,30 @@ const jsonRes = (
     headers: { 'content-type': 'application/json', ...headers },
   });
 
-describe('PG-057 multi-source price parsers', () => {
+describe('Noche market price parsers', () => {
+  it('distinguishes a TGJU trading date from an actual midnight quote', () => {
+    const [dollar, euro] = parseTgju({
+      price_dollar_rl: { p: '2910000', t: '۱۹ آذر', ts: '2026-12-10 00:00:00' },
+      price_eur: { p: '3189600', t: '۰۰:۰۰:۰۰', ts: '2026-12-11 00:00:00' },
+    });
+    expect(dollar).toMatchObject({
+      updatedAt: '2026-12-09T20:30:00.000Z',
+      updatedAtDateOnly: true,
+    });
+    expect(euro.updatedAt).toBe('2026-12-10T20:30:00.000Z');
+    expect(euro.updatedAtDateOnly).toBeUndefined();
+  });
+
+  it('normalizes the Bonbast timestamp only when it is a valid update time', () => {
+    expect(
+      parseBonbast({ usd1: '290800', last_modified: '2026-12-11 16:22:30' })[0]
+        .updatedAt,
+    ).toBe('2026-12-11T16:22:30.000Z');
+    expect(
+      parseBonbast({ usd1: '290800', last_modified: 'unknown' })[0].updatedAt,
+    ).toBeUndefined();
+  });
+
   it('parses Bonbast JSON payload in Toman and USD ounce', () => {
     const items = parseBonbast({
       usd1: '290800',
@@ -56,14 +80,16 @@ describe('PG-057 multi-source price parsers', () => {
     expect(byId['usd'].updatedAt).toBe('2026-12-11T16:22:00.000Z');
   });
 
-  it('parses AlanChand (چند) Persian digits and percent changes', () => {
+  it('parses AlanChand (الان چند) Persian digits and percent changes', () => {
     const currenciesHtml = `
+      <time datetime="2026-12-11T20:55:08+03:30">۲۰:۵۵</time>
       <b data-live="c.usd" data-f="s">۲۹۲,۲۰۰</b>
       <bdi data-live="c.usd" data-f="p">−۰.۵۸%</bdi>
       <b data-live="c.eur" data-f="s">۳۱۵,۲۰۰</b>
       <bdi data-f="p" data-live="c.eur">+۱.۲۵%</bdi>
     `;
     const goldHtml = `
+      <time datetime="2026-12-11T20:50:10+03:30">۲۰:۵۰</time>
       <span data-live="g.sekkeh" data-f="s">۲۵۹,۹۰۰,۰۰۰</span>
       <span data-live="g.18ayar" data-f="s">۲۵,۶۸۴,۵۰۰</span>
       <span data-live="g.usd_xau" data-f="s">۳,۷۰۴.۸۹</span>
@@ -73,12 +99,17 @@ describe('PG-057 multi-source price parsers', () => {
     expect(byId['usd'].value).toBe(292_200);
     expect(byId['usd'].direction).toBe('down');
     expect(byId['usd'].changePercent).toBe(-0.58);
+    expect(byId['usd'].updatedAt).toBe('2026-12-11T17:25:08.000Z');
     expect(byId['eur'].value).toBe(315_200);
     expect(byId['eur'].direction).toBe('up');
     expect(byId['eur'].changePercent).toBe(1.25);
     expect(byId['coin_emami'].value).toBe(259_900_000);
     expect(byId['gold_18k'].value).toBe(25_684_500);
-    expect(byId['gold_ounce'].value).toBe(3704.89);
+    expect(byId['gold_ounce']).toMatchObject({
+      value: 3704.89,
+      updatedAt: '2026-12-11T17:20:10.000Z',
+      changeReported: false,
+    });
   });
 });
 
@@ -108,7 +139,7 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
     });
 
     const prefs: NochePricePrefsDto = {
-      enabledSources: ['tgju', 'bonbast', 'alanchand'],
+      enabledSources: ['tgju', 'bonbast', 'alanchand', 'chand'],
       customSources: [
         {
           id: 'custom-site',
@@ -122,6 +153,7 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
         { id: 'gold_18k', sourceId: 'tgju' },
         { id: 'gold_24k', sourceId: 'alanchand' },
         { id: 'coin_emami', sourceId: 'custom-site' },
+        { id: 'coin_bahar', sourceId: 'chand' },
       ],
     };
 
@@ -140,12 +172,13 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
       'gold_18k',
       'gold_24k',
       'coin_emami',
+      'coin_bahar',
     ]);
     expect(res.items[0]).toMatchObject({
       id: 'usd',
       value: 292_200,
       sourceId: 'alanchand',
-      sourceLabel: 'چند',
+      sourceLabel: 'الان چند',
     });
     expect(res.items[1]).toMatchObject({
       id: 'eur',
@@ -162,15 +195,64 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
     expect(res.items[3]).toMatchObject({
       id: 'gold_24k',
       unavailable: true,
-      note: 'چند نرخ این دارایی را ارائه نمی‌دهد.',
+      note: 'الان چند نرخ این دارایی را ارائه نمی‌دهد.',
     });
     expect(res.items[4]).toMatchObject({
       id: 'coin_emami',
       unavailable: true,
       sourceId: 'custom-site',
     });
+    expect(res.items[0].fetchedAt).toBeTypeOf('string');
+    expect(res.items[1].fetchedAt).toBeUndefined();
+    expect(res.items[5]).toMatchObject({
+      sourceId: 'chand',
+      sourceLabel: 'چند',
+      sourceUrl: 'https://chand.app/',
+      unavailable: true,
+    });
+    expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain(
+      'https://chand.app/',
+    );
     expect(res.warnings.length).toBeGreaterThan(0);
     expect(res.customized).toBe(true);
+  });
+
+  it('reports a fetch time only when a configured card receives a quote', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonRes({
+        current: { price_dollar_rl: { p: '2910000' } },
+      }),
+    );
+    const client = new NochePricesClient(new NocheCache(), fetchMock);
+    const prefs: NochePricePrefsDto = {
+      enabledSources: ['chand', 'tgju'],
+      customSources: [],
+      cards: [{ id: 'usd', sourceId: 'chand' }],
+    };
+    const linkOnly = await client.latestForPrefs(
+      prefs,
+      buildPriceSourceCatalog(prefs),
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(linkOnly.fetchedAt).toBeUndefined();
+    expect(linkOnly.items[0].fetchedAt).toBeUndefined();
+
+    prefs.cards.push({ id: 'eur', sourceId: 'tgju' });
+    const missingQuote = await client.latestForPrefs(
+      prefs,
+      buildPriceSourceCatalog(prefs),
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(missingQuote.fetchedAt).toBeUndefined();
+    expect(missingQuote.items.every((item) => item.unavailable)).toBe(true);
+
+    prefs.cards[0] = { id: 'usd', sourceId: 'tgju' };
+    const withQuote = await client.latestForPrefs(
+      prefs,
+      buildPriceSourceCatalog(prefs),
+    );
+    expect(withQuote.fetchedAt).toBeTypeOf('string');
+    expect(withQuote.fetchedAt).toBe(withQuote.items[0].fetchedAt);
   });
 
   it('fetches Bonbast two-step token + cookie flow cleanly', async () => {

@@ -261,18 +261,22 @@ export const NOCHE_PRICE_IDS = [
 ] as const;
 export type NochePriceId = (typeof NOCHE_PRICE_IDS)[number];
 
-/** Built-in live market data sources supported by Noocheh (PG-057). */
+/** Built-in market data sources and references supported by Noocheh. */
 export const NOCHE_BUILTIN_PRICE_SOURCES = [
   'tgju',
   'bonbast',
   'alanchand',
+  'chand',
   'pricetoday',
 ] as const;
 export type NocheBuiltinPriceSourceId =
   (typeof NOCHE_BUILTIN_PRICE_SOURCES)[number];
 
+export type NochePriceAdapterId = Exclude<NocheBuiltinPriceSourceId, 'chand'>;
+
 export interface NochePriceSourceMeta {
   id: NocheBuiltinPriceSourceId;
+  adapter: NochePriceAdapterId | 'link';
   label: string;
   shortLabel: string;
   host: string;
@@ -296,6 +300,7 @@ const BONBAST_ALANCHAND_IDS: readonly NochePriceId[] = [
 export const NOCHE_PRICE_SOURCE_CATALOG: readonly NochePriceSourceMeta[] = [
   {
     id: 'tgju',
+    adapter: 'tgju',
     label: 'شبکه طلا و ارز (TGJU)',
     shortLabel: 'TGJU',
     host: 'tgju.org',
@@ -304,6 +309,7 @@ export const NOCHE_PRICE_SOURCE_CATALOG: readonly NochePriceSourceMeta[] = [
   },
   {
     id: 'bonbast',
+    adapter: 'bonbast',
     label: 'بن‌بست (Bonbast)',
     shortLabel: 'بن‌بست',
     host: 'bonbast.com',
@@ -312,14 +318,25 @@ export const NOCHE_PRICE_SOURCE_CATALOG: readonly NochePriceSourceMeta[] = [
   },
   {
     id: 'alanchand',
-    label: 'چند / الان چند؟ (AlanChand)',
-    shortLabel: 'چند',
+    adapter: 'alanchand',
+    label: 'الان چند (AlanChand)',
+    shortLabel: 'الان چند',
     host: 'alanchand.com',
     url: 'https://alanchand.com/currencies-price',
     supportedIds: BONBAST_ALANCHAND_IDS,
   },
   {
+    id: 'chand',
+    adapter: 'link',
+    label: 'چند (Chand)',
+    shortLabel: 'چند',
+    host: 'chand.app',
+    url: 'https://chand.app/',
+    supportedIds: [],
+  },
+  {
     id: 'pricetoday',
+    adapter: 'pricetoday',
     label: 'PriceToDay (فقط دلار)',
     shortLabel: 'PriceToDay',
     host: 'priceto.day',
@@ -381,7 +398,7 @@ export interface NochePriceSourceInfo {
   url: string;
   builtin: boolean;
   /** Resolved live rate parser, or 'link' for general websites without an automatic parser. */
-  adapter: NocheBuiltinPriceSourceId | 'link';
+  adapter: NochePriceAdapterId | 'link';
   supportedIds: readonly NochePriceId[];
   enabled: boolean;
 }
@@ -398,6 +415,12 @@ export interface NochePriceItem {
   direction: 'up' | 'down' | 'flat';
   /** Source's own update time (ISO), when it gives one. */
   updatedAt?: string;
+  /** A source supplies only the trading date, without a clock time. */
+  updatedAtDateOnly?: boolean;
+  /** When this source snapshot was fetched, including when served from cache. */
+  fetchedAt?: string;
+  /** False when the source provides no percentage change. */
+  changeReported?: boolean;
   /** Per-card source metadata (PG-057). */
   sourceId?: string;
   sourceLabel?: string;
@@ -413,8 +436,8 @@ export interface NochePricesResult {
   /** Human source name(s), e.g. «tgju.org» or «TGJU، بن‌بست». */
   source: string;
   sourceUrl: string;
-  /** When we fetched these numbers (ISO). Older than now when served stale. */
-  fetchedAt: string;
+  /** Latest fetch time of the returned quotes (ISO), absent when none are available. */
+  fetchedAt?: string;
   cached: boolean;
   /** True when the live source failed and these are the last good numbers. */
   stale: boolean;

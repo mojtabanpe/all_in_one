@@ -98,7 +98,7 @@ export const envSchema = z.object({
   // Email (password reset, verification). Without SMTP_URL, development logs emails.
   SMTP_URL: z.string().optional(),
   SMTP_PROXY_URL: httpProxyUrl('SMTP_PROXY_URL'),
-  /** Optional local HTTP proxy for Noche sources that require proxy routing (Bonbast & AlanChand). */
+  /** Local HTTP proxy for the Bonbast rate feed. */
   NOCHE_PROXY_URL: httpProxyUrl('NOCHE_PROXY_URL'),
   MAIL_FROM: z.string().optional(),
   REQUIRE_EMAIL_VERIFICATION: z.enum(['true', 'false']).optional(),
