@@ -1,5 +1,5 @@
 import { httpResource } from '@angular/common/http';
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
 import {
   lucideMinus,
   lucideRefreshCw,
@@ -20,6 +20,7 @@ import {
   provideIcons,
 } from '@all-in-one/ui';
 import { API_BASE_URL } from '@all-in-one/web/shared';
+import { type NochePreviewTarget, previewableUrl } from './noche-preview';
 
 /** Gold, coin and currency rates with their source and time. Numbers only, no advice. */
 @Component({
@@ -123,13 +124,23 @@ import { API_BASE_URL } from '@all-in-one/web/shared';
           data-testid="noche-prices-source"
         >
           {{ 'منبع:' | aioTranslate }}
-          <a
-            class="text-primary underline-offset-4 hover:underline"
-            [href]="d.sourceUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            >{{ d.source }}</a
-          >
+          @if (canPreview(d.sourceUrl)) {
+            <button
+              type="button"
+              class="text-primary underline-offset-4 hover:underline"
+              (click)="preview.emit({ title: d.source, url: d.sourceUrl })"
+            >
+              {{ d.source }}
+            </button>
+          } @else {
+            <a
+              class="text-primary underline-offset-4 hover:underline"
+              [href]="d.sourceUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              >{{ d.source }}</a
+            >
+          }
           · {{ 'زمان دریافت:' | aioTranslate }} {{ formatTime(d.fetchedAt) }}.
           {{
             'قیمت‌ها نرخ بازار آزادند و فقط برای اطلاع نمایش داده می‌شوند.'
@@ -147,6 +158,12 @@ export class NochePricesPanel {
   readonly highlight = input<readonly NochePriceId[] | null>(null);
   /** Bump to fetch again (for example, a new price question). */
   readonly reloadKey = input(0);
+  /** Opens the source site inside the shared Noocheh preview iframe (PG-053). */
+  readonly preview = output<NochePreviewTarget>();
+
+  protected canPreview(url: string): boolean {
+    return previewableUrl(url) !== null;
+  }
 
   protected readonly prices = httpResource<NochePricesResult>(() => {
     this.reloadKey();

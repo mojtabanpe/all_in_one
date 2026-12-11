@@ -244,6 +244,12 @@ describe('api-ai', () => {
     ['169.254.169.254', true],
     ['::1', true],
     ['::ffff:10.0.0.1', true],
+    ['::ffff:a00:1', true],
+    ['::ffff:8.8.8.8', false],
+    ['192.0.2.1', true],
+    ['203.0.113.1', true],
+    ['100::1', true],
+    ['2001:db8::1', true],
     ['8.8.8.8', false],
     ['2606:4700::1111', false],
   ])('treats %s as private: %s', (address, expected) => {

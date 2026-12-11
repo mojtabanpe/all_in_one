@@ -11,13 +11,16 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { type AuthUser, CurrentUser } from '@all-in-one/api/auth';
+import { type AuthUser, CurrentUser, Roles } from '@all-in-one/api/auth';
 import {
   type CreateNocheWatchInput,
   createNocheWatchSchema,
   type NocheDivarQuery,
   nocheDivarQuerySchema,
   type NocheDivarResult,
+  type NochePreviewCheckInput,
+  nochePreviewCheckSchema,
+  type NochePreviewCheckResult,
   type NochePricesResult,
   type NocheShoppingQuery,
   nocheShoppingQuerySchema,
@@ -39,6 +42,7 @@ import {
 import { NocheAccessGuard } from './noche-access';
 import { NocheDivarClient } from './noche-divar.client';
 import { NocheHistoryService } from './noche-history.service';
+import { NochePreviewService } from './noche-preview.service';
 import { NochePricesClient } from './noche-prices.client';
 import { NocheShoppingClient } from './noche-shopping.client';
 import { NocheTravelClient } from './noche-travel.client';
@@ -56,6 +60,7 @@ export class NocheController {
     private readonly divar: NocheDivarClient,
     private readonly prices: NochePricesClient,
     private readonly history: NocheHistoryService,
+    private readonly preview: NochePreviewService,
   ) {}
 
   /** Our own AI step: plain text in, a clean store query or one short question out (PG-044). */
@@ -162,6 +167,17 @@ export class NocheController {
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   latestPrices(): Promise<NochePricesResult> {
     return this.prices.latest();
+  }
+
+  /** Checks whether an allowlisted Noocheh store URL blocks iframe embedding (PG-053). */
+  @Post('preview-check')
+  @Roles('ADMIN')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  checkPreview(
+    @Body({ schema: nochePreviewCheckSchema }) input: NochePreviewCheckInput,
+  ): Promise<NochePreviewCheckResult> {
+    return this.preview.check(input.url);
   }
 
   @Get('watches')

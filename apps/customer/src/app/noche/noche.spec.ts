@@ -9,6 +9,7 @@ import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
+import { ErrorHandler } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   ActivatedRouteSnapshot,
@@ -32,7 +33,7 @@ import {
 } from '@all-in-one/web/shared';
 import { nocheGuard } from './noche.guard';
 import { NochePage } from './noche';
-import { previewableUrl } from './noche-preview';
+import { NOCHE_PREVIEW_TIMEOUT_MS, previewableUrl } from './noche-preview';
 
 /**
  * Personal suggestions (PG-050) are answered here, so every page test sees the server's reply without
@@ -193,6 +194,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: API_BASE_URL, useValue: '/api' },
+        { provide: AuthStore, useValue: { user: () => ({ role: 'ADMIN' }) } },
         { provide: AssistantStore, useValue: { ask: vi.fn() } },
       ],
     });
@@ -345,13 +347,12 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
       fetchedAt: '2026-12-10T10:00:00Z',
     });
     await settle();
-    // Alibaba refuses to load inside a frame: tickets get no in-app preview, only the store link.
+    // Alibaba tickets open inside the in-app iframe preview (PG-053).
     expect(el.textContent).toContain('خرید در علی‌بابا');
-    expect(
-      [...el.querySelectorAll('button')].some(
-        (b) => b.textContent?.trim() === 'پیش‌نمایش',
-      ),
-    ).toBe(false);
+    const alibabaButton = [...el.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('خرید در علی‌بابا'),
+    );
+    expect(alibabaButton).toBeDefined();
   });
 
   it('searches every day of a range and shows the results grouped by day (PG-049)', async () => {
@@ -596,9 +597,13 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(img.getAttribute('loading')).toBe('lazy');
     expect(cards[1].querySelector('img')).toBeNull();
-    // Only Digikala pages are known to render in the preview frame.
-    expect(cards[0].textContent).toContain('پیش‌نمایش');
-    expect(cards[1].textContent).not.toContain('پیش‌نمایش');
+    // Both Digikala and Torob open in the in-app iframe preview (PG-053).
+    expect(cards[0].querySelector('button')?.textContent).toContain(
+      'خرید در فروشگاه',
+    );
+    expect(cards[1].querySelector('button')?.textContent).toContain(
+      'خرید در فروشگاه',
+    );
 
     img.dispatchEvent(new Event('error'));
     await settle();
@@ -640,11 +645,15 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
       ...el.querySelectorAll<HTMLButtonElement>(
         '[data-testid="noche-product"] button',
       ),
-    ].find((b) => b.textContent?.includes('پیش‌نمایش'))!;
+    ].find((b) => b.textContent?.includes('خرید در فروشگاه'))!;
     previewButton.click();
     await settle();
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
+    http
+      .expectOne('/api/noche/preview-check')
+      .flush({ host: 'digikala.com', status: 'no-block-observed' });
+    await settle();
 
     const frame = document.querySelector<HTMLIFrameElement>(
       '[data-testid="noche-preview-frame"]',
@@ -694,11 +703,15 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
         '[data-testid="noche-product"] button',
       ),
     ]
-      .find((b) => b.textContent?.includes('پیش‌نمایش'))!
+      .find((b) => b.textContent?.includes('خرید در فروشگاه'))!
       .click();
     await settle();
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
+    http
+      .expectOne('/api/noche/preview-check')
+      .flush({ host: 'digikala.com', status: 'no-block-observed' });
+    await settle();
     expect(
       document.querySelector('[data-testid="noche-preview-frame"]'),
     ).not.toBeNull();
@@ -739,12 +752,23 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     expect(session.for('user-a').shopQuery()).toBe('');
   });
 
-  it('allows preview only for https Digikala pages (Alibaba and Torob open in a new tab)', () => {
+  it('allows preview for all allowlisted https Noocheh hosts and rejects unsafe URLs (PG-053)', () => {
     expect(previewableUrl('https://www.digikala.com/product/dkp-1/')).toBe(
       'https://www.digikala.com/product/dkp-1/',
     );
-    expect(previewableUrl('https://torob.com/p/1/')).toBeNull();
-    expect(previewableUrl('https://www.alibaba.ir/flights/THR-MHD')).toBeNull();
+    expect(previewableUrl('https://torob.com/p/1/')).toBe(
+      'https://torob.com/p/1/',
+    );
+    expect(previewableUrl('https://www.alibaba.ir/flights/THR-MHD')).toBe(
+      'https://www.alibaba.ir/flights/THR-MHD',
+    );
+    expect(previewableUrl('https://divar.ir/v/AAA1')).toBe(
+      'https://divar.ir/v/AAA1',
+    );
+    expect(previewableUrl('https://www.tgju.org/')).toBe(
+      'https://www.tgju.org/',
+    );
+    expect(previewableUrl('https://priceto.day/')).toBe('https://priceto.day/');
     expect(previewableUrl('http://www.digikala.com/')).toBeNull();
     expect(previewableUrl('https://evil-digikala.com/')).toBeNull();
     expect(previewableUrl('https://digikala.com.evil.io/')).toBeNull();
@@ -891,9 +915,8 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
     expect(cards[0].textContent).toContain('۶۵۰٬۰۰۰٬۰۰۰ تومان');
     expect(cards[0].textContent).toContain('۸۰,۰۰۰ کیلومتر');
     expect(cards[1].textContent).toContain('توافقی');
-    const link = cards[0].querySelector('a') as HTMLAnchorElement;
-    expect(link.getAttribute('href')).toBe('https://divar.ir/v/AAA1');
-    expect(link.getAttribute('rel')).toContain('noopener');
+    const openBtn = cards[0].querySelector('button') as HTMLButtonElement;
+    expect(openBtn.textContent).toContain('دیدن آگهی در دیوار');
     const img = cards[0].querySelector('img') as HTMLImageElement;
     expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(el.textContent).not.toMatch(/۰۹\d{9}|شماره تماس:/);
@@ -1144,6 +1167,314 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
     await settle();
     expect(el.querySelectorAll('article[aioCard]')[0].textContent).toContain(
       'هر ۵ دقیقه',
+    );
+  });
+});
+
+describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-053)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    TestBed.resetTestingModule();
+  });
+
+  function setup(role: 'ADMIN' | 'CUSTOMER' = 'ADMIN') {
+    const reported: Error[] = [];
+    const errorHandler: ErrorHandler = {
+      handleError(err: unknown) {
+        if (err instanceof Error) reported.push(err);
+      },
+    };
+    TestBed.configureTestingModule({
+      imports: [NochePage],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([suggestionsStub])),
+        provideHttpClientTesting(),
+        { provide: API_BASE_URL, useValue: '/api' },
+        { provide: AuthStore, useValue: { user: () => ({ role }) } },
+        { provide: AssistantStore, useValue: { ask: vi.fn() } },
+        { provide: ErrorHandler, useValue: errorHandler },
+      ],
+    });
+    const fixture = TestBed.createComponent(NochePage);
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    http.expectOne('/api/noche/watches').flush([]);
+    const el = fixture.nativeElement as HTMLElement;
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    const pump = async () => {
+      fixture.detectChanges();
+      await Promise.resolve();
+      fixture.detectChanges();
+    };
+    const askText = (value: string) => {
+      const box = el.querySelector<HTMLTextAreaElement>('#noche-prompt')!;
+      box.value = value;
+      box.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      (
+        el.querySelector('[data-testid="noche-ask"]') as HTMLButtonElement
+      ).click();
+    };
+    return { fixture, http, el, reported, settle, pump, askText };
+  }
+
+  it.each([
+    ['ADMIN', 'blocked', 'x-frame-options'],
+    ['ADMIN', 'unknown', 'known-frame-block'],
+    ['CUSTOMER', null, 'known-frame-block'],
+  ] as const)(
+    'shows a direct Divar link for %s with probe status %s',
+    async (role, probeStatus, failure) => {
+      const { fixture, http, el, reported, settle, askText } = setup(role);
+      askText('پژو ۲۰۷ سیرجان');
+      http.expectOne('/api/noche/understand').flush({
+        kind: 'divar',
+        summary: 'پژو ۲۰۷',
+        divar: { query: 'پژو ۲۰۷', city: 'سیرجان' },
+      });
+      await settle();
+      http.expectOne('/api/noche/search/divar').flush({
+        query: { query: 'پژو ۲۰۷', city: 'سیرجان' },
+        cityName: 'سیرجان',
+        lowestPriceToman: 650_000_000,
+        items: [
+          {
+            id: 'AAA1',
+            title: 'پژو ۲۰۷ سالم',
+            priceToman: 650_000_000,
+            url: 'https://divar.ir/v/AAA1',
+          },
+        ],
+        cached: false,
+        warnings: [],
+        fetchedAt: '2026-12-11T10:00:00Z',
+      } satisfies NocheDivarResult);
+      await settle();
+
+      const btn = el.querySelector(
+        '[data-testid="noche-divar-item"] button',
+      ) as HTMLButtonElement;
+      btn.click();
+      await settle();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
+
+      const frameSelector = '[data-testid="noche-preview-frame"]';
+      expect(document.querySelector(frameSelector)).toBeNull();
+      if (probeStatus) {
+        const probe = http.expectOne('/api/noche/preview-check');
+        expect(probe.request.body).toEqual({ url: 'https://divar.ir/v/AAA1' });
+        probe.flush({
+          host: 'divar.ir',
+          status: probeStatus,
+          reason: probeStatus === 'blocked' ? 'x-frame-options' : 'http-status',
+        });
+      } else {
+        http.expectNone('/api/noche/preview-check');
+      }
+      await settle();
+
+      expect(document.querySelector(frameSelector)).toBeNull();
+      const link = document.querySelector<HTMLAnchorElement>(
+        'a[href="https://divar.ir/v/AAA1"]',
+      );
+      expect(link?.target).toBe('_blank');
+      expect(
+        document.querySelector('[data-testid="noche-preview-blocked"]'),
+      ).not.toBeNull();
+      expect(reported).toHaveLength(1);
+      expect(reported[0].name).toBe('NocheIframeError');
+      expect(reported[0].message).toBe(`divar.ir (${failure})`);
+    },
+  );
+
+  it('opens Torob and the price source and reports frame errors, inconclusive probes and manual failures', async () => {
+    const { fixture, http, el, reported, settle, pump, askText } = setup();
+    // 1) Torob item -> iframe error event
+    askText('گوشی');
+    http.expectOne('/api/noche/understand').flush({
+      kind: 'shopping',
+      summary: 'گوشی',
+      shopping: { query: 'گوشی', sort: 'relevance' },
+    });
+    await settle();
+    http.expectOne('/api/noche/search/shopping').flush({
+      query: { query: 'گوشی', sort: 'relevance' },
+      items: [
+        {
+          id: 'tr-1',
+          source: 'torob',
+          title: 'گوشی ترب',
+          priceToman: 9_000_000,
+          url: 'https://torob.com/p/1/',
+          inStock: true,
+        },
+      ],
+      lowestPriceToman: 9_000_000,
+      cached: false,
+      warnings: [],
+      fetchedAt: '2026-12-11T10:00:00Z',
+    } satisfies NocheShoppingResult);
+    await settle();
+
+    (
+      el.querySelector(
+        '[data-testid="noche-product"] button',
+      ) as HTMLButtonElement
+    ).click();
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    http
+      .expectOne('/api/noche/preview-check')
+      .flush({ host: 'torob.com', status: 'no-block-observed' });
+    await settle();
+
+    const frame = document.querySelector<HTMLIFrameElement>(
+      '[data-testid="noche-preview-frame"]',
+    )!;
+    expect(frame.getAttribute('src')).toBe('https://torob.com/p/1/');
+    frame.dispatchEvent(new Event('error'));
+    await settle();
+    expect(
+      document.querySelector('[data-testid="noche-preview-frame"]'),
+    ).toBeNull();
+    expect(reported.map((e) => `${e.name}: ${e.message}`)).toContain(
+      'NocheIframeError: torob.com (frame-error)',
+    );
+
+    // Close preview before opening prices source.
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    // 2) Prices source -> opens in iframe and user clicks "صفحه باز نشد"
+    (
+      el.querySelector('[data-testid="noche-tab-prices"]') as HTMLButtonElement
+    ).click();
+    await pump();
+    http.expectOne('/api/noche/prices').flush({
+      items: [],
+      source: 'tgju.org',
+      sourceUrl: 'https://www.tgju.org/',
+      fetchedAt: '2026-12-11T10:00:00Z',
+      cached: false,
+      stale: false,
+      warnings: [],
+    } satisfies NochePricesResult);
+    await settle();
+
+    (
+      el.querySelector(
+        '[data-testid="noche-prices-source"] button',
+      ) as HTMLButtonElement
+    ).click();
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    http
+      .expectOne('/api/noche/preview-check')
+      .flush({ host: 'tgju.org', status: 'unknown', reason: 'http-status' });
+    await settle();
+
+    const priceFrame = document.querySelector<HTMLIFrameElement>(
+      '[data-testid="noche-preview-frame"]',
+    )!;
+    expect(priceFrame.getAttribute('src')).toBe('https://www.tgju.org/');
+    // An opaque document can dispatch load for a browser error page as well.
+    Object.defineProperty(priceFrame, 'contentDocument', { value: null });
+    priceFrame.dispatchEvent(new Event('load'));
+    await settle();
+    expect(
+      document.querySelector('[data-testid="noche-preview-unverified"]'),
+    ).not.toBeNull();
+    expect(reported.map((e) => `${e.name}: ${e.message}`)).toContain(
+      'NocheIframeProbeError: tgju.org (http-status)',
+    );
+    expect(
+      reported.filter(
+        (e) =>
+          e.message.startsWith('tgju.org') && e.name === 'NocheIframeError',
+      ),
+    ).toHaveLength(0);
+    (
+      document.querySelector(
+        '[data-testid="noche-preview-report"]',
+      ) as HTMLButtonElement
+    ).click();
+    await settle();
+    expect(reported.map((e) => `${e.name}: ${e.message}`)).toContain(
+      'NocheIframeError: tgju.org (user-reported)',
+    );
+  });
+
+  it('reports iframe load timeout to GlitchTip when load never fires', async () => {
+    vi.useFakeTimers();
+    const { fixture, http, el, reported, askText } = setup();
+    askText('پرواز تهران مشهد');
+    http.expectOne('/api/noche/understand').flush({
+      kind: 'travel',
+      summary: 'تهران به مشهد',
+      travel: {
+        mode: 'flight',
+        origin: 'تهران',
+        destination: 'مشهد',
+        date: '2026-12-12',
+        passengers: 1,
+      },
+    });
+    await vi.runOnlyPendingTimersAsync();
+    fixture.detectChanges();
+    http.expectOne('/api/noche/search/travel').flush({
+      query: {
+        mode: 'flight',
+        origin: 'تهران',
+        destination: 'مشهد',
+        date: '2026-12-12',
+        passengers: 1,
+      },
+      items: [
+        {
+          id: 'al-1',
+          provider: 'alibaba',
+          mode: 'flight',
+          title: 'تهران به مشهد',
+          carrier: 'ماهان',
+          origin: 'THR',
+          destination: 'MHD',
+          priceToman: 3_500_000,
+          url: 'https://www.alibaba.ir/flights/THR-MHD',
+        },
+      ],
+      lowestPriceToman: 3_500_000,
+      cached: false,
+      warnings: [],
+      fetchedAt: '2026-12-11T10:00:00Z',
+    });
+    await vi.runOnlyPendingTimersAsync();
+    fixture.detectChanges();
+
+    const btn = [...el.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('خرید در علی‌بابا'),
+    )!;
+    btn.click();
+    fixture.detectChanges();
+    await Promise.resolve();
+    fixture.detectChanges();
+    http
+      .expectOne('/api/noche/preview-check')
+      .flush({ host: 'alibaba.ir', status: 'no-block-observed' });
+
+    await vi.advanceTimersByTimeAsync(NOCHE_PREVIEW_TIMEOUT_MS + 50);
+    fixture.detectChanges();
+    expect(reported.map((e) => `${e.name}: ${e.message}`)).toContain(
+      'NocheIframeError: alibaba.ir (timeout)',
     );
   });
 });

@@ -12,32 +12,36 @@ for (const [net, bits] of [
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
   ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
   ['192.168.0.0', 16],
   ['198.18.0.0', 15],
-  ['224.0.0.0', 3],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
 ] as const)
   PRIVATE_V4.addSubnet(net, bits, 'ipv4');
+const GLOBAL_V6 = new BlockList();
+GLOBAL_V6.addSubnet('2000::', 3, 'ipv6');
+const MAPPED_V4 = new BlockList();
+MAPPED_V4.addSubnet('::ffff:0:0', 96, 'ipv6');
 const PRIVATE_V6 = new BlockList();
 for (const [net, bits] of [
-  ['::', 128],
-  ['::1', 128],
-  ['64:ff9b::', 96],
-  ['fc00::', 7],
-  ['fe80::', 10],
-  ['ff00::', 8],
+  ['2001::', 23],
+  ['2001:db8::', 32],
+  ['2002::', 16],
+  ['3fff::', 20],
 ] as const)
   PRIVATE_V6.addSubnet(net, bits, 'ipv6');
 
 export function isPrivateAddress(address: string): boolean {
   const family = isIP(address);
   if (!family) return true;
-  if (family === 6 && address.toLowerCase().startsWith('::ffff:')) {
-    const v4 = address.slice(7);
-    if (isIP(v4) === 4) return PRIVATE_V4.check(v4, 'ipv4');
-  }
-  return family === 4
-    ? PRIVATE_V4.check(address, 'ipv4')
-    : PRIVATE_V6.check(address, 'ipv6');
+  if (family === 4) return PRIVATE_V4.check(address, 'ipv4');
+  if (MAPPED_V4.check(address, 'ipv6'))
+    return PRIVATE_V4.check(address, 'ipv6');
+  return !GLOBAL_V6.check(address, 'ipv6') || PRIVATE_V6.check(address, 'ipv6');
 }
 
 export const PRIVATE_NETWORK_MESSAGE = 'این نشانی به شبکه داخلی سرور می‌رسد';

@@ -11,6 +11,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import {
   lucideExternalLink,
+  lucideEye,
   lucideImageOff,
   lucideMapPin,
   lucidePin,
@@ -41,6 +42,7 @@ import {
   AuthStore,
 } from '@all-in-one/web/shared';
 import { NocheSession } from './noche-session';
+import { type NochePreviewTarget, previewableUrl } from './noche-preview';
 
 /** Divar categories offered in the form, with Persian labels. */
 export const DIVAR_CATEGORY_LABELS: Record<NocheDivarCategory, string> = {
@@ -85,6 +87,7 @@ const SECONDARY_BTN =
   providers: [
     provideIcons({
       lucideExternalLink,
+      lucideEye,
       lucideImageOff,
       lucideMapPin,
       lucidePin,
@@ -324,17 +327,32 @@ const SECONDARY_BTN =
                       <span class="truncate">{{ item.placeText }}</span>
                     </p>
                   }
-                  <a
-                    aioBtn
-                    variant="outline"
-                    [class]="secondaryBtn + ' mt-auto w-full text-xs'"
-                    [href]="item.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <span>{{ 'دیدن آگهی در دیوار' | aioTranslate }}</span>
-                    <aio-icon name="lucideExternalLink" size="sm" />
-                  </a>
+                  @if (canPreview(item.url)) {
+                    <button
+                      aioBtn
+                      type="button"
+                      variant="outline"
+                      [class]="secondaryBtn + ' mt-auto w-full text-xs'"
+                      (click)="
+                        preview.emit({ title: item.title, url: item.url })
+                      "
+                    >
+                      <aio-icon name="lucideEye" size="sm" />
+                      <span>{{ 'دیدن آگهی در دیوار' | aioTranslate }}</span>
+                    </button>
+                  } @else {
+                    <a
+                      aioBtn
+                      variant="outline"
+                      [class]="secondaryBtn + ' mt-auto w-full text-xs'"
+                      [href]="item.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span>{{ 'دیدن آگهی در دیوار' | aioTranslate }}</span>
+                      <aio-icon name="lucideExternalLink" size="sm" />
+                    </a>
+                  }
                 </div>
               </article>
             }
@@ -361,6 +379,12 @@ export class NocheDivarPanel {
   readonly pinned = output<NocheWatchDto>();
   /** A search finished; Noocheh's personal suggestions change with it (PG-050). */
   readonly searched = output<void>();
+  /** Opens a Divar listing inside the shared Noocheh preview iframe (PG-053). */
+  readonly preview = output<NochePreviewTarget>();
+
+  protected canPreview(url: string): boolean {
+    return previewableUrl(url) !== null;
+  }
 
   protected readonly secondaryBtn = SECONDARY_BTN;
   protected readonly categories = Object.keys(

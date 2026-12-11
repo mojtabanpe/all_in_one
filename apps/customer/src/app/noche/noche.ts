@@ -632,24 +632,28 @@ const SECONDARY_BTN =
                             <button
                               aioBtn
                               type="button"
-                              variant="outline"
-                              [class]="secondaryBtn + ' w-full text-xs'"
+                              class="min-h-11 w-full gap-2 text-xs"
                               (click)="openPreview(item.title, item.url)"
                             >
                               <aio-icon name="lucideEye" size="sm" />
-                              <span>{{ 'پیش‌نمایش' | aioTranslate }}</span>
+                              <span>{{
+                                'خرید در فروشگاه' | aioTranslate
+                              }}</span>
                             </button>
+                          } @else {
+                            <a
+                              aioBtn
+                              class="min-h-11 w-full gap-2 text-xs"
+                              [href]="item.url"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <span>{{
+                                'خرید در فروشگاه' | aioTranslate
+                              }}</span>
+                              <aio-icon name="lucideExternalLink" size="sm" />
+                            </a>
                           }
-                          <a
-                            aioBtn
-                            class="min-h-11 w-full gap-2 text-xs"
-                            [href]="item.url"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            <span>{{ 'خرید در فروشگاه' | aioTranslate }}</span>
-                            <aio-icon name="lucideExternalLink" size="sm" />
-                          </a>
                         </div>
                       </div>
                     </article>
@@ -919,30 +923,29 @@ const SECONDARY_BTN =
                         {{ formatToman(item.priceToman) }}
                       </p>
 
-                      <div class="grid grid-cols-2 gap-2">
+                      <div class="grid gap-2">
                         @if (canPreview(item.url)) {
                           <button
                             aioBtn
                             type="button"
-                            variant="outline"
-                            [class]="secondaryBtn + ' text-xs'"
+                            class="min-h-11 w-full gap-2 text-xs"
                             (click)="openPreview(item.title, item.url)"
                           >
                             <aio-icon name="lucideEye" size="sm" />
-                            <span>{{ 'پیش‌نمایش' | aioTranslate }}</span>
+                            <span>{{ 'خرید در علی‌بابا' | aioTranslate }}</span>
                           </button>
+                        } @else {
+                          <a
+                            aioBtn
+                            class="min-h-11 w-full gap-2 text-xs"
+                            [href]="item.url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <span>{{ 'خرید در علی‌بابا' | aioTranslate }}</span>
+                            <aio-icon name="lucideExternalLink" size="sm" />
+                          </a>
                         }
-                        <a
-                          aioBtn
-                          class="min-h-11 gap-2 text-xs"
-                          [class.col-span-2]="!canPreview(item.url)"
-                          [href]="item.url"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          <span>{{ 'خرید در علی‌بابا' | aioTranslate }}</span>
-                          <aio-icon name="lucideExternalLink" size="sm" />
-                        </a>
                       </div>
                     </article>
                   }
@@ -956,11 +959,13 @@ const SECONDARY_BTN =
             [request]="divarRequest()"
             (pinned)="watches.reload()"
             (searched)="refreshSuggestions()"
+            (preview)="openPreview($event.title, $event.url)"
           />
         } @else {
           <customer-noche-prices
             [highlight]="priceHighlight()"
             [reloadKey]="pricesReloadKey()"
+            (preview)="openPreview($event.title, $event.url)"
           />
         }
 
