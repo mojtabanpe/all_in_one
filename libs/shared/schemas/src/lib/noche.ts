@@ -329,3 +329,27 @@ export type NocheUnderstanding =
   | { kind: 'prices'; summary: string; ids?: NochePriceId[] }
   | { kind: 'clarify'; question: string; domain?: NocheTab }
   | { kind: 'unsupported'; message: string };
+
+/** Most personal suggestions shown above the Noocheh box (PG-050). */
+export const MAX_NOCHE_SUGGESTIONS = 5;
+
+/**
+ * One personal suggestion, built only from this user's own saved searches (PG-050).
+ * `text` goes into the Noocheh box as a new request; nothing is sent or watched by itself.
+ */
+export interface NocheSuggestion {
+  id: string;
+  domain: NocheTab;
+  text: string;
+  /** Short Persian line on why, e.g. «سه بار این هفته گشتی». */
+  reason: string;
+}
+
+export interface NocheSuggestionsResult {
+  /** Empty for a user with no saved searches: the page then shows no suggestions at all. */
+  suggestions: NocheSuggestion[];
+  /** Saved searches of this user. */
+  historyCount: number;
+  /** 'ai' when our model ranked and phrased them, 'history' for the plain fallback. */
+  source: 'ai' | 'history' | 'none';
+}

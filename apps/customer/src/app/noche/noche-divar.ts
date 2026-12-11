@@ -359,6 +359,8 @@ export class NocheDivarPanel {
   /** A search built by Noocheh's AI step; runs once per `seq`. */
   readonly request = input<NocheDivarRequest | null>(null);
   readonly pinned = output<NocheWatchDto>();
+  /** A search finished; Noocheh's personal suggestions change with it (PG-050). */
+  readonly searched = output<void>();
 
   protected readonly secondaryBtn = SECONDARY_BTN;
   protected readonly categories = Object.keys(
@@ -441,6 +443,7 @@ export class NocheDivarPanel {
       );
       this.brokenImages.set(new Set());
       this.result.set(res);
+      this.searched.emit();
     } catch (error) {
       aioToast.error(apiErrorMessage(error, 'جست‌وجوی دیوار با خطا مواجه شد.'));
     } finally {

@@ -29,6 +29,7 @@ import {
   type NocheShoppingQuery,
   type NocheShoppingResult,
   type NocheShoppingSource,
+  type NocheSuggestionsResult,
   type NocheTab,
   type NocheTravelMode,
   type NocheTravelRangeResult,
@@ -79,14 +80,6 @@ const DAY_LABEL = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
   day: 'numeric',
   month: 'long',
 });
-
-const EXAMPLES = [
-  'گوشی سامسونگ A55 تا ۲۰ میلیون',
-  'پرواز تهران به مشهد از امروز تا ۳ روز دیگه',
-  'قطار تهران به اصفهان برای ۲ نفر',
-  'پژو ۲۰۷ در سیرجان تا ۷۰۰ میلیون',
-  'قیمت دلار و سکه امروز',
-];
 
 const TABS: readonly { id: NocheTab; label: string; icon: string }[] = [
   { id: 'shopping', label: 'خرید', icon: 'lucideShoppingBag' },
@@ -205,7 +198,7 @@ const SECONDARY_BTN =
             [attr.maxlength]="maxPrompt"
             class="block max-h-40 min-h-20 w-full min-w-0 resize-none overflow-x-hidden overflow-y-auto leading-relaxed whitespace-pre-wrap wrap-anywhere [field-sizing:content]"
             [placeholder]="
-              'مثلاً: یه گوشی سامسونگ تا ۲۰ میلیون، بلیط قطار تهران به مشهد، یا پژو ۲۰۷ در سیرجان'
+              'چه کالا، بلیط، آگهی دیوار یا قیمتی را برایت پیدا کنم؟'
                 | aioTranslate
             "
             [value]="prompt()"
@@ -215,16 +208,57 @@ const SECONDARY_BTN =
           ></textarea>
 
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex min-w-0 flex-wrap gap-2">
-              @for (example of examples; track example) {
+            <!-- Personal suggestions from this user's own searches only; none at all without history (PG-050). -->
+            <div
+              class="flex min-w-0 flex-wrap items-center gap-2"
+              data-testid="noche-suggestions"
+            >
+              @for (suggestion of suggestions(); track suggestion.id) {
                 <button
                   type="button"
                   class="min-h-9 max-w-full truncate rounded-full border border-border bg-muted/50 px-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                  data-testid="noche-suggestion"
+                  [title]="suggestion.reason"
+                  [attr.aria-label]="
+                    suggestion.text + ' (' + suggestion.reason + ')'
+                  "
                   [disabled]="thinking()"
-                  (click)="useExample(example)"
+                  (click)="useSuggestion(suggestion.text)"
                 >
-                  {{ example | aioTranslate }}
+                  {{ suggestion.text }}
                 </button>
+              }
+              @if (historyCount() > 0) {
+                @if (confirmClear()) {
+                  <span class="text-xs text-muted-foreground">
+                    {{ 'سابقهٔ جست‌وجوهایت پاک شود؟' | aioTranslate }}
+                  </span>
+                  <button
+                    type="button"
+                    class="min-h-9 px-2 text-xs font-medium text-destructive"
+                    data-testid="noche-clear-history-yes"
+                    [disabled]="clearing()"
+                    (click)="clearHistory()"
+                  >
+                    {{ 'بله، پاک کن' | aioTranslate }}
+                  </button>
+                  <button
+                    type="button"
+                    class="min-h-9 px-2 text-xs text-muted-foreground"
+                    (click)="confirmClear.set(false)"
+                  >
+                    {{ 'نه' | aioTranslate }}
+                  </button>
+                } @else {
+                  <button
+                    type="button"
+                    class="min-h-9 px-2 text-xs text-muted-foreground underline-offset-4 hover:underline"
+                    data-testid="noche-clear-history"
+                    (click)="confirmClear.set(true)"
+                  >
+                    {{ 'پاک کردن سابقه' | aioTranslate }}
+                  </button>
+                }
               }
             </div>
             <button
@@ -911,6 +945,7 @@ const SECONDARY_BTN =
             [showDetails]="showDetails()"
             [request]="divarRequest()"
             (pinned)="watches.reload()"
+            (searched)="refreshSuggestions()"
           />
         } @else {
           <customer-noche-prices
@@ -1190,7 +1225,6 @@ export class NochePage {
     inject(AuthStore).user()?.id,
   );
 
-  protected readonly examples = EXAMPLES;
   protected readonly maxPrompt = MAX_PROMPT;
   protected readonly secondaryBtn = SECONDARY_BTN;
   protected readonly tabs = TABS;
@@ -1263,15 +1297,51 @@ export class NochePage {
     this.watches.hasValue() ? this.watches.value() : [],
   );
 
+  // Personal suggestions (PG-050): built on the server from this user's saved searches.
+  protected readonly suggestionsRes = httpResource<NocheSuggestionsResult>(
+    () => `${this.api}/noche/suggestions`,
+  );
+  protected readonly suggestions = computed(() =>
+    this.suggestionsRes.hasValue()
+      ? this.suggestionsRes.value().suggestions
+      : [],
+  );
+  protected readonly historyCount = computed(() =>
+    this.suggestionsRes.hasValue()
+      ? this.suggestionsRes.value().historyCount
+      : 0,
+  );
+  protected readonly confirmClear = signal(false);
+  protected readonly clearing = signal(false);
+
   protected openAssistant(): void {
     this.assistant.ask(
       'سلام نوچه! می‌خوام برام یه خرید، بلیط یا آگهی دیوار رو بگردی.',
     );
   }
 
-  protected useExample(example: string): void {
-    this.prompt.set(example);
+  protected useSuggestion(text: string): void {
+    this.prompt.set(text);
     void this.askNoocheh();
+  }
+
+  /** A finished search changes the history, so the suggestions are asked for again. */
+  protected refreshSuggestions(): void {
+    this.suggestionsRes.reload();
+  }
+
+  protected async clearHistory(): Promise<void> {
+    this.clearing.set(true);
+    try {
+      await firstValueFrom(this.http.delete(`${this.api}/noche/history`));
+      this.confirmClear.set(false);
+      this.suggestionsRes.reload();
+      aioToast.success('سابقهٔ جست‌وجوهای نوچه پاک شد.');
+    } catch (error) {
+      aioToast.error(apiErrorMessage(error, 'پاک کردن سابقه انجام نشد.'));
+    } finally {
+      this.clearing.set(false);
+    }
   }
 
   protected submitOnEnter(event: Event): void {
@@ -1386,6 +1456,7 @@ export class NochePage {
         this.priceHighlight.set(result.ids?.length ? [...result.ids] : null);
         this.pricesReloadKey.update((k) => k + 1);
         this.activeTab.set('prices');
+        this.refreshSuggestions();
         return;
     }
   }
@@ -1428,6 +1499,7 @@ export class NochePage {
       );
       this.brokenImages.set(new Set());
       this.shoppingResult.set(result);
+      this.refreshSuggestions();
     } catch (error) {
       aioToast.error(apiErrorMessage(error, 'جست‌وجوی خرید با خطا مواجه شد.'));
     } finally {
@@ -1469,6 +1541,7 @@ export class NochePage {
         );
         this.travelRange.set(range);
         this.travelResult.set(null);
+        this.refreshSuggestions();
         return;
       }
       const result = await firstValueFrom(
@@ -1479,6 +1552,7 @@ export class NochePage {
       );
       this.travelRange.set(null);
       this.travelResult.set(result);
+      this.refreshSuggestions();
     } catch (error) {
       aioToast.error(apiErrorMessage(error, 'جست‌وجوی بلیط با خطا مواجه شد.'));
     } finally {

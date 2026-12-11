@@ -22,6 +22,7 @@ import {
   type NocheShoppingQuery,
   nocheShoppingQuerySchema,
   type NocheShoppingResult,
+  type NocheSuggestionsResult,
   type NocheTravelQuery,
   nocheTravelQuerySchema,
   type NocheTravelRangeQuery,
@@ -37,6 +38,7 @@ import {
 } from '@all-in-one/shared/schemas';
 import { NocheAccessGuard } from './noche-access';
 import { NocheDivarClient } from './noche-divar.client';
+import { NocheHistoryService } from './noche-history.service';
 import { NochePricesClient } from './noche-prices.client';
 import { NocheShoppingClient } from './noche-shopping.client';
 import { NocheTravelClient } from './noche-travel.client';
@@ -53,55 +55,106 @@ export class NocheController {
     private readonly understanding: NocheUnderstandService,
     private readonly divar: NocheDivarClient,
     private readonly prices: NochePricesClient,
+    private readonly history: NocheHistoryService,
   ) {}
 
   /** Our own AI step: plain text in, a clean store query or one short question out (PG-044). */
   @Post('understand')
   @HttpCode(200)
   @Throttle({ default: { limit: 15, ttl: 60_000 } })
-  understand(
+  async understand(
     @CurrentUser() user: AuthUser,
     @Body({ schema: nocheUnderstandSchema }) input: NocheUnderstandInput,
   ): Promise<NocheUnderstanding> {
-    return this.understanding.understand(user.id, input);
+    const understood = await this.understanding.understand(user.id, input);
+    // Price checks never hit a search route of their own, so the request is saved here (PG-050).
+    if (understood.kind === 'prices')
+      await this.history.record(user.id, {
+        domain: 'prices',
+        query: understood.ids?.length ? { ids: understood.ids } : {},
+      });
+    return understood;
+  }
+
+  /** Personal suggestions from this user's own saved searches; none without history (PG-050). */
+  @Get('suggestions')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  suggestions(@CurrentUser() user: AuthUser): Promise<NocheSuggestionsResult> {
+    return this.history.suggestions(user.id);
+  }
+
+  /** Deletes every saved search of this user. */
+  @Delete('history')
+  clearHistory(
+    @CurrentUser() user: AuthUser,
+  ): Promise<{ ok: true; deleted: number }> {
+    return this.history.clear(user.id);
   }
 
   @Post('search/shopping')
   @HttpCode(200)
   @Throttle({ default: { limit: 15, ttl: 60_000 } })
-  searchShopping(
+  async searchShopping(
+    @CurrentUser() user: AuthUser,
     @Body({ schema: nocheShoppingQuerySchema }) input: NocheShoppingQuery,
   ): Promise<NocheShoppingResult> {
-    return this.shopping.search(input);
+    const result = await this.shopping.search(input);
+    await this.history.record(
+      user.id,
+      { domain: 'shopping', query: input },
+      result.items.length,
+    );
+    return result;
   }
 
   @Post('search/travel')
   @HttpCode(200)
   @Throttle({ default: { limit: 15, ttl: 60_000 } })
-  searchTravel(
+  async searchTravel(
+    @CurrentUser() user: AuthUser,
     @Body({ schema: nocheTravelQuerySchema }) input: NocheTravelQuery,
   ): Promise<NocheTravelResult> {
-    return this.travel.search(input);
+    const result = await this.travel.search(input);
+    await this.history.record(
+      user.id,
+      { domain: 'travel', query: input },
+      result.items.length,
+    );
+    return result;
   }
 
   /** Several departure days, one search per day (PG-049). */
   @Post('search/travel/range')
   @HttpCode(200)
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
-  searchTravelRange(
+  async searchTravelRange(
+    @CurrentUser() user: AuthUser,
     @Body({ schema: nocheTravelRangeQuerySchema }) input: NocheTravelRangeQuery,
   ): Promise<NocheTravelRangeResult> {
-    return this.travel.searchRange(input);
+    const result = await this.travel.searchRange(input);
+    await this.history.record(
+      user.id,
+      { domain: 'travel', query: input },
+      result.days.reduce((sum, day) => sum + day.items.length, 0),
+    );
+    return result;
   }
 
   /** Divar classifieds, read-only (PG-047). */
   @Post('search/divar')
   @HttpCode(200)
   @Throttle({ default: { limit: 15, ttl: 60_000 } })
-  searchDivar(
+  async searchDivar(
+    @CurrentUser() user: AuthUser,
     @Body({ schema: nocheDivarQuerySchema }) input: NocheDivarQuery,
   ): Promise<NocheDivarResult> {
-    return this.divar.search(input);
+    const result = await this.divar.search(input);
+    await this.history.record(
+      user.id,
+      { domain: 'divar', query: input },
+      result.items.length,
+    );
+    return result;
   }
 
   /** Gold, coin and currency rates with source and time (PG-047). */
