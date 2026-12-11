@@ -512,6 +512,87 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     expect(document.body.textContent).toContain('باز کردن در تب جدید');
   });
 
+  it('shows one product per row on phones, closes the preview on back and keeps the search (PG-051)', async () => {
+    const { fixture, http, el, settle, typePrompt, ask } = setup();
+    typePrompt('گوشی');
+    ask();
+    http.expectOne('/api/noche/understand').flush({
+      kind: 'shopping',
+      summary: 'گوشی',
+      shopping: { query: 'گوشی', sort: 'relevance' },
+    });
+    await settle();
+    http.expectOne('/api/noche/search/shopping').flush(
+      shoppingResult([
+        {
+          id: 'dk-1',
+          source: 'digikala',
+          title: 'گوشی تست',
+          priceToman: 1_000_000,
+          url: 'https://www.digikala.com/product/dkp-1/',
+          inStock: true,
+        },
+      ]),
+    );
+    await settle();
+
+    const grid = el.querySelector(
+      '[data-testid="noche-product"]',
+    )!.parentElement!;
+    expect(grid.classList).toContain('grid-cols-1');
+    expect(grid.classList).not.toContain('grid-cols-2');
+
+    const startLength = history.length;
+    [
+      ...el.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="noche-product"] button',
+      ),
+    ]
+      .find((b) => b.textContent?.includes('پیش‌نمایش'))!
+      .click();
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(
+      document.querySelector('[data-testid="noche-preview-frame"]'),
+    ).not.toBeNull();
+    expect(history.state?.nochePreview).toBe(true);
+    expect(history.length).toBe(startLength + 1);
+
+    // The phone's back gesture: only the sheet closes, the page stays.
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(
+      document.querySelector('[data-testid="noche-preview-frame"]'),
+    ).toBeNull();
+
+    // Leaving the tab and coming back (component destroyed and created again) keeps the results.
+    fixture.destroy();
+    const again = TestBed.createComponent(NochePage);
+    again.detectChanges();
+    http.expectOne('/api/noche/watches').flush([]);
+    await again.whenStable();
+    again.detectChanges();
+    const back = again.nativeElement as HTMLElement;
+    expect(back.textContent).toContain('گوشی تست');
+    expect(
+      back.querySelector<HTMLTextAreaElement>('#noche-prompt')!.value,
+    ).toBe('گوشی');
+    http.expectNone('/api/noche/search/shopping');
+  });
+
+  it('starts from a clean page for another signed-in user (PG-051)', async () => {
+    const { NocheSession } = await import('./noche-session');
+    const session = TestBed.inject(NocheSession);
+    const first = session.for('user-a');
+    first.shopQuery.set('گوشی');
+    expect(session.for('user-a').shopQuery()).toBe('گوشی');
+    expect(session.for('user-b').shopQuery()).toBe('');
+    expect(session.for('user-a').shopQuery()).toBe('');
+  });
+
   it('allows preview only for https Digikala pages (Alibaba and Torob open in a new tab)', () => {
     expect(previewableUrl('https://www.digikala.com/product/dkp-1/')).toBe(
       'https://www.digikala.com/product/dkp-1/',

@@ -57,8 +57,10 @@ import {
   API_BASE_URL,
   apiErrorMessage,
   AssistantStore,
+  AuthStore,
 } from '@all-in-one/web/shared';
-import { NocheDivarPanel, type NocheDivarRequest } from './noche-divar';
+import { NocheDivarPanel } from './noche-divar';
+import { NocheSession } from './noche-session';
 import { NochePricesPanel } from './noche-prices';
 import {
   NochePreview,
@@ -70,15 +72,6 @@ import {
 const MAX_PROMPT = 600;
 
 /** Tomorrow's calendar day in Tehran as YYYY-MM-DD. */
-function tomorrowIso(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Tehran',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(Date.now() + 86_400_000));
-}
-
 /** Weekday, day and month in the Persian calendar, e.g. «سه‌شنبه ۲۰ آذر». */
 const DAY_LABEL = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
   timeZone: 'Asia/Tehran',
@@ -532,7 +525,7 @@ const SECONDARY_BTN =
                 </p>
               } @else {
                 <div
-                  class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+                  class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4"
                 >
                   @for (item of result.items; track item.id) {
                     <article
@@ -540,7 +533,7 @@ const SECONDARY_BTN =
                       data-testid="noche-product"
                     >
                       <div
-                        class="relative flex aspect-square items-center justify-center bg-white p-2"
+                        class="relative flex aspect-[4/3] items-center justify-center bg-white p-2 sm:aspect-square"
                       >
                         @if (item.imageUrl && !brokenImages().has(item.id)) {
                           <img
@@ -1192,6 +1185,10 @@ export class NochePage {
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
   private readonly assistant = inject(AssistantStore);
+  /** Kept while the user visits other tabs (PG-051). */
+  private readonly session = inject(NocheSession).for(
+    inject(AuthStore).user()?.id,
+  );
 
   protected readonly examples = EXAMPLES;
   protected readonly maxPrompt = MAX_PROMPT;
@@ -1199,40 +1196,40 @@ export class NochePage {
   protected readonly tabs = TABS;
   protected readonly watchLabels = WATCH_LABELS;
 
-  protected readonly activeTab = signal<NocheTab>('shopping');
+  protected readonly activeTab = this.session.activeTab;
   protected readonly searching = signal(false);
   protected readonly pinning = signal(false);
   protected readonly busyWatchId = signal<string | null>(null);
-  protected readonly showDetails = signal(false);
+  protected readonly showDetails = this.session.showDetails;
 
   // AI step state
-  protected readonly prompt = signal('');
+  protected readonly prompt = this.session.prompt;
   protected readonly thinking = signal(false);
   /** The request so far, including answers to Noocheh's questions. */
-  private readonly conversation = signal('');
-  protected readonly question = signal<string | null>(null);
-  protected readonly answer = signal('');
-  protected readonly understood = signal<string | null>(null);
-  protected readonly notice = signal<string | null>(null);
+  private readonly conversation = this.session.conversation;
+  protected readonly question = this.session.question;
+  protected readonly answer = this.session.answer;
+  protected readonly understood = this.session.understood;
+  protected readonly notice = this.session.notice;
 
   // Shopping form state
-  protected readonly shopQuery = signal('');
-  protected readonly shopMaxBudget = signal('');
-  protected readonly shopSource = signal<'all' | NocheShoppingSource>('all');
-  protected readonly shopSort = signal<'relevance' | 'cheapest'>('relevance');
-  protected readonly shoppingResult = signal<NocheShoppingResult | null>(null);
+  protected readonly shopQuery = this.session.shopQuery;
+  protected readonly shopMaxBudget = this.session.shopMaxBudget;
+  protected readonly shopSource = this.session.shopSource;
+  protected readonly shopSort = this.session.shopSort;
+  protected readonly shoppingResult = this.session.shoppingResult;
   protected readonly brokenImages = signal<ReadonlySet<string>>(new Set());
 
   // Travel form state
-  protected readonly travelMode = signal<NocheTravelMode>('flight');
-  protected readonly travelOrigin = signal('تهران');
-  protected readonly travelDest = signal('مشهد');
-  protected readonly travelDate = signal(tomorrowIso());
-  protected readonly travelPassengers = signal('1');
-  protected readonly travelResult = signal<NocheTravelResult | null>(null);
+  protected readonly travelMode = this.session.travelMode;
+  protected readonly travelOrigin = this.session.travelOrigin;
+  protected readonly travelDest = this.session.travelDest;
+  protected readonly travelDate = this.session.travelDate;
+  protected readonly travelPassengers = this.session.travelPassengers;
+  protected readonly travelResult = this.session.travelResult;
   /** Last day when several days are searched at once (PG-049); empty for one day. */
-  protected readonly travelDateTo = signal('');
-  protected readonly travelRange = signal<NocheTravelRangeResult | null>(null);
+  protected readonly travelDateTo = this.session.travelDateTo;
+  protected readonly travelRange = this.session.travelRange;
   /** The one-day result, or every day of a range search, in date order. */
   protected readonly travelDays = computed<NocheTravelResult[]>(() => {
     const range = this.travelRange();
@@ -1242,9 +1239,8 @@ export class NochePage {
   });
 
   // Divar and price panels (PG-047)
-  private requestSeq = 0;
-  protected readonly divarRequest = signal<NocheDivarRequest | null>(null);
-  protected readonly priceHighlight = signal<NochePriceId[] | null>(null);
+  protected readonly divarRequest = this.session.divarRequest;
+  protected readonly priceHighlight = this.session.priceHighlight;
   protected readonly pricesReloadKey = signal(0);
 
   protected readonly shownResult = computed(() =>
@@ -1377,7 +1373,10 @@ export class NochePage {
         this.question.set(null);
         this.answer.set('');
         this.understood.set(result.summary);
-        this.divarRequest.set({ query: result.divar, seq: ++this.requestSeq });
+        this.divarRequest.set({
+          query: result.divar,
+          seq: ++this.session.requestSeq,
+        });
         this.activeTab.set('divar');
         return;
       case 'prices':

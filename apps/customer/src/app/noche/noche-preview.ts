@@ -1,10 +1,14 @@
+import { DOCUMENT } from '@angular/common';
 import {
   Component,
   computed,
+  DestroyRef,
+  effect,
   inject,
   input,
   model,
   signal,
+  untracked,
 } from '@angular/core';
 import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { lucideExternalLink } from '@ng-icons/lucide';
@@ -124,6 +128,9 @@ export interface NochePreviewTarget {
 })
 export class NochePreview {
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly win = inject(DOCUMENT).defaultView;
+  /** True while our own history entry for the open sheet is on top (PG-051). */
+  private historyPushed = false;
 
   readonly open = model(false);
   readonly target = input<NochePreviewTarget | null>(null);
@@ -138,6 +145,44 @@ export class NochePreview {
     // Safe: only https pages on the allow-listed store hosts above reach the frame.
     return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
   });
+
+  constructor() {
+    // The phone's back gesture must close the sheet, not leave the Noche page (PG-051): an entry is
+    // added while the sheet is open, and going back past it only closes the sheet.
+    const win = this.win;
+    if (!win?.history) return;
+    const onPop = () => {
+      if (!this.historyPushed) return;
+      this.historyPushed = false;
+      this.open.set(false);
+    };
+    win.addEventListener('popstate', onPop);
+    inject(DestroyRef).onDestroy(() => {
+      win.removeEventListener('popstate', onPop);
+      this.dropHistoryEntry();
+    });
+    effect(() => {
+      const open = this.open();
+      untracked(() => {
+        if (open && !this.historyPushed) {
+          win.history.pushState(
+            { ...(win.history.state ?? {}), nochePreview: true },
+            '',
+          );
+          this.historyPushed = true;
+        } else if (!open) {
+          this.dropHistoryEntry();
+        }
+      });
+    });
+  }
+
+  /** Closed by a button or the backdrop: remove the entry so back works as before. */
+  private dropHistoryEntry(): void {
+    if (!this.historyPushed) return;
+    this.historyPushed = false;
+    if (this.win?.history.state?.nochePreview) this.win.history.back();
+  }
 
   protected markLoaded(): void {
     this.loadedUrl.set(this.url());
