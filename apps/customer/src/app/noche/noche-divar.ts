@@ -35,7 +35,12 @@ import {
   AioTranslate,
   provideIcons,
 } from '@all-in-one/ui';
-import { API_BASE_URL, apiErrorMessage } from '@all-in-one/web/shared';
+import {
+  API_BASE_URL,
+  apiErrorMessage,
+  AuthStore,
+} from '@all-in-one/web/shared';
+import { NocheSession } from './noche-session';
 
 /** Divar categories offered in the form, with Persian labels. */
 export const DIVAR_CATEGORY_LABELS: Record<NocheDivarCategory, string> = {
@@ -361,20 +366,26 @@ export class NocheDivarPanel {
   ) as NocheDivarCategory[];
   protected readonly categoryLabels = DIVAR_CATEGORY_LABELS;
 
-  protected readonly query = signal('');
-  protected readonly city = signal('تهران');
-  protected readonly category = signal<NocheDivarCategory | ''>('');
-  protected readonly minPrice = signal('');
-  protected readonly maxPrice = signal('');
+  /** Kept while the user visits other tabs (PG-051). */
+  private readonly session = inject(NocheSession).for(
+    inject(AuthStore).user()?.id,
+  );
+  protected readonly query = this.session.divarQuery;
+  protected readonly city = this.session.divarCity;
+  protected readonly category = this.session.divarCategory;
+  protected readonly minPrice = this.session.divarMinPrice;
+  protected readonly maxPrice = this.session.divarMaxPrice;
   protected readonly searching = signal(false);
   protected readonly pinning = signal(false);
-  protected readonly result = signal<NocheDivarResult | null>(null);
+  protected readonly result = this.session.divarResult;
   protected readonly brokenImages = signal<ReadonlySet<string>>(new Set());
 
   constructor() {
     effect(() => {
       const req = this.request();
-      if (!req) return;
+      // Coming back to the tab must not search again for a request already handled (PG-051).
+      if (!req || req === this.session.divarHandled) return;
+      this.session.divarHandled = req;
       untracked(() => {
         this.fill(req.query);
         void this.search();
