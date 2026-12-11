@@ -238,6 +238,11 @@ describe('NochePricesPanel customisation & multi-source (PG-057)', () => {
     expect(coin?.querySelector('time')?.textContent).toBe('۲۰ آذر، ۲۰:۵۵');
     expect(coin?.textContent).toContain('زمان دریافت');
     expect(coin?.textContent).not.toContain('٪');
+    expect(
+      el
+        .querySelector('[data-testid="noche-prices-source"] time')
+        ?.getAttribute('datetime'),
+    ).toBe(initial.fetchedAt);
   });
 
   it('hides the fetch time when Chand provides a link without a quote', async () => {
