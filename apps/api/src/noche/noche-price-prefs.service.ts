@@ -16,6 +16,7 @@ import {
   NOCHE_PRICE_SOURCE_CATALOG,
   type NocheBuiltinPriceSourceId,
   type NocheCustomPriceSource,
+  type NochePriceAdapterId,
   type NochePriceCardPref,
   type NochePricePrefsDto,
   type NochePriceSourceInfo,
@@ -42,11 +43,11 @@ const RESERVED_LOCAL_HOSTS = new Set([
 /** Matches a safe public HTTPS host to a built-in live rate adapter, or 'link'. */
 export function resolvePriceAdapter(
   host: string,
-): NocheBuiltinPriceSourceId | 'link' {
+): NochePriceAdapterId | 'link' {
   const lower = host.toLowerCase();
   for (const meta of NOCHE_PRICE_SOURCE_CATALOG) {
     if (lower === meta.host || lower.endsWith(`.${meta.host}`)) {
-      return meta.id;
+      return meta.adapter;
     }
   }
   return 'link';
@@ -145,7 +146,7 @@ export function buildPriceSourceCatalog(
       host: meta.host,
       url: meta.url,
       builtin: true,
-      adapter: meta.id,
+      adapter: meta.adapter,
       supportedIds: meta.supportedIds,
       enabled: enabledSet.has(meta.id),
     }),

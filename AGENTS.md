@@ -1185,3 +1185,9 @@ contain`). Works on the web, the PWA and the current Android shell without a new
      `alanchand` in `NochePricesClient` route through the server's local HTTP proxy (`NOCHE_PROXY_URL`, defaulting
      to `http://127.0.0.1:7890` in `deploy/compose.yml`, falling back to `SMTP_PROXY_URL` if unset) via `undici`
      `ProxyAgent`, while domestic feeds (`tgju`, `pricetoday`) stay direct.
+
+213. **Noche keeps Chand and AlanChand as separate price sources (2026-12-11).**
+     The owner clarified that «چند» is distinct from «الان چند» (PG-059). Preserve the saved AlanChand ID
+     and label it «الان چند». Use only a verified quote feed for «چند»; the official Chand app link can
+     be listed independently until a feed is available. If a source reports only a trading date, do not
+     display an inferred clock time. Mark fetch time separately from the source's update time.
