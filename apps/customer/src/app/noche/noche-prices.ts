@@ -627,11 +627,19 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
               >{{ d.source }}</a
             >
           }
-          ، {{ 'زمان دریافت:' | aioTranslate }} {{ formatTime(d.fetchedAt) }}.
-          {{
-            'قیمت‌ها نرخ بازار آزادند و فقط برای اطلاع نمایش داده می‌شوند.'
-              | aioTranslate
-          }}
+          @if (hasAvailableQuotes()) {
+            @if (d.fetchedAt; as receivedAt) {
+              ، {{ 'زمان دریافت:' | aioTranslate }}
+              <time [attr.datetime]="receivedAt">{{
+                formatTime(receivedAt)
+              }}</time>
+            }
+            .
+            {{
+              'قیمت‌ها نرخ بازار آزادند و فقط برای اطلاع نمایش داده می‌شوند.'
+                | aioTranslate
+            }}
+          }
         </p>
       }
 
@@ -1035,6 +1043,10 @@ export class NochePricesPanel {
       ...all.filter((i) => !wanted.includes(i.id)),
     ];
   });
+
+  protected readonly hasAvailableQuotes = computed(() =>
+    this.items().some((item) => !item.unavailable),
+  );
 
   protected canPreview(url: string): boolean {
     return previewableUrl(url) !== null;

@@ -216,6 +216,44 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
     expect(res.customized).toBe(true);
   });
 
+  it('reports a fetch time only when a configured card receives a quote', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonRes({
+        current: { price_dollar_rl: { p: '2910000' } },
+      }),
+    );
+    const client = new NochePricesClient(new NocheCache(), fetchMock);
+    const prefs: NochePricePrefsDto = {
+      enabledSources: ['chand', 'tgju'],
+      customSources: [],
+      cards: [{ id: 'usd', sourceId: 'chand' }],
+    };
+    const linkOnly = await client.latestForPrefs(
+      prefs,
+      buildPriceSourceCatalog(prefs),
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(linkOnly.fetchedAt).toBeUndefined();
+    expect(linkOnly.items[0].fetchedAt).toBeUndefined();
+
+    prefs.cards.push({ id: 'eur', sourceId: 'tgju' });
+    const missingQuote = await client.latestForPrefs(
+      prefs,
+      buildPriceSourceCatalog(prefs),
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(missingQuote.fetchedAt).toBeUndefined();
+    expect(missingQuote.items.every((item) => item.unavailable)).toBe(true);
+
+    prefs.cards[0] = { id: 'usd', sourceId: 'tgju' };
+    const withQuote = await client.latestForPrefs(
+      prefs,
+      buildPriceSourceCatalog(prefs),
+    );
+    expect(withQuote.fetchedAt).toBeTypeOf('string');
+    expect(withQuote.fetchedAt).toBe(withQuote.items[0].fetchedAt);
+  });
+
   it('fetches Bonbast two-step token + cookie flow cleanly', async () => {
     const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = String(input);

@@ -436,8 +436,8 @@ export interface NochePricesResult {
   /** Human source name(s), e.g. «tgju.org» or «TGJU، بن‌بست». */
   source: string;
   sourceUrl: string;
-  /** When we fetched these numbers (ISO). Older than now when served stale. */
-  fetchedAt: string;
+  /** Latest fetch time of the returned quotes (ISO), absent when none are available. */
+  fetchedAt?: string;
   cached: boolean;
   /** True when the live source failed and these are the last good numbers. */
   stale: boolean;

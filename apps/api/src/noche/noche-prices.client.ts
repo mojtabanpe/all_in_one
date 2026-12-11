@@ -273,7 +273,6 @@ export class NochePricesClient {
       items: [],
       source: 'tgju.org',
       sourceUrl: TGJU_PAGE,
-      fetchedAt: new Date().toISOString(),
       cached: false,
       stale: false,
       warnings: [
@@ -313,7 +312,7 @@ export class NochePricesClient {
     let primaryUrl = TGJU_PAGE;
     let anyCached = false;
     let anyStale = false;
-    let latestFetchedAt = '';
+    let latestFetchedAt: string | undefined;
 
     for (const card of prefs.cards) {
       const def = DEF_BY_ID.get(card.id);
@@ -348,21 +347,23 @@ export class NochePricesClient {
       }
 
       const outcome = outcomes.get(info.adapter);
-      if (outcome?.cached) anyCached = true;
-      if (outcome?.stale) anyStale = true;
-      if (outcome?.fetchedAt && outcome.fetchedAt > latestFetchedAt) {
-        latestFetchedAt = outcome.fetchedAt;
-      }
-
       const matched = outcome?.itemsById.get(def.id);
-      if (matched) {
+      if (outcome && matched) {
+        if (outcome.cached) anyCached = true;
+        if (outcome.stale) anyStale = true;
+        if (
+          outcome.fetchedAt &&
+          (!latestFetchedAt || outcome.fetchedAt > latestFetchedAt)
+        ) {
+          latestFetchedAt = outcome.fetchedAt;
+        }
         items.push({
           ...matched,
-          fetchedAt: outcome?.fetchedAt,
+          fetchedAt: outcome.fetchedAt,
           sourceId,
           sourceLabel,
           sourceUrl,
-          ...(outcome?.stale ? { note: 'آخرین نرخ ذخیره‌شدهٔ این منبع' } : {}),
+          ...(outcome.stale ? { note: 'آخرین نرخ ذخیره‌شدهٔ این منبع' } : {}),
         });
       } else {
         const supportsAsset = info.supportedIds.includes(def.id);
@@ -395,7 +396,7 @@ export class NochePricesClient {
       items,
       source: usedLabels.length ? usedLabels.join('، ') : 'tgju.org',
       sourceUrl: primaryUrl,
-      fetchedAt: latestFetchedAt || new Date().toISOString(),
+      fetchedAt: latestFetchedAt,
       cached: anyCached,
       stale: anyStale,
       warnings,

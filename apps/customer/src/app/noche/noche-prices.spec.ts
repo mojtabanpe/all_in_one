@@ -240,6 +240,37 @@ describe('NochePricesPanel customisation & multi-source (PG-057)', () => {
     expect(coin?.textContent).not.toContain('٪');
   });
 
+  it('hides the fetch time when Chand provides a link without a quote', async () => {
+    const initial = sampleResponse();
+    const { el } = await setup({
+      ...initial,
+      source: 'چند',
+      sourceUrl: 'https://chand.app/',
+      items: [
+        {
+          ...initial.items[0],
+          value: 0,
+          updatedAt: undefined,
+          sourceId: 'chand',
+          sourceLabel: 'چند',
+          sourceUrl: 'https://chand.app/',
+          unavailable: true,
+          note: 'برای مشاهدهٔ نرخ به منبع مراجعه کنید.',
+        },
+      ],
+      prefs: {
+        enabledSources: ['chand'],
+        customSources: [],
+        cards: [{ id: 'usd', sourceId: 'chand' }],
+      },
+      sources: buildSources(['chand']),
+    });
+    const footer = el.querySelector('[data-testid="noche-prices-source"]');
+    expect(footer?.querySelector('a')?.href).toBe('https://chand.app/');
+    expect(footer?.querySelector('time')).toBeNull();
+    expect(footer?.textContent).not.toContain('زمان دریافت');
+  });
+
   it('adds a missing card via the Add Card dialog and saves it', async () => {
     const { http, el, settle } = await setup();
     const addBtn = el.querySelector<HTMLButtonElement>(
