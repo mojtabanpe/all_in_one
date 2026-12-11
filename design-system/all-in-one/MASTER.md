@@ -16,6 +16,10 @@ specification below is historical where it conflicts with this section.
 - Surface radius 16–24px, control radius 12px. Default controls are at least 44px.
 - No glossy gradients or deep pillow shadows. Glass is subtle and supports hierarchy.
 - Sidebar navigation is calm and spacious; the mobile bottom navigation remains floating.
+- Customer mobile navigation (PG-052): Home and Sections stay visible with up to three saved shortcuts.
+  The assistant is an icon-only button beside the dock. The dock, Sections and Bottom navigation settings
+  follow the device color scheme. Their dark surfaces use `#102120` and `#192e2a`, with `#e8f4ef`
+  text and the `#a7e4c9` primary accent. The remaining app pages keep their existing theme.
 - Dashboard: personal greeting, one clear hero action, live summaries, four module
   shortcuts, and actual next tasks. Unknown/error states never masquerade as zero
   in the hero. No fabricated achievement metrics or decorative charts.
@@ -69,7 +73,7 @@ Living style guide: admin app → **طراحی** (`/design`), rendered from the 
     **Vazirmatn Variable** draws Persian; both are self-hosted through `@fontsource-variable`.
   - Applet accents (directive 17) replace graphite as `--primary` inside each applet.
   - Contrast: several Skeuo values were darkened to pass WCAG AA (see "Contrast" below).
-- Light theme only; there is no dark mode.
+- Light by default. See the current system for the customer navigation dark palette.
 
 ## Palette
 
