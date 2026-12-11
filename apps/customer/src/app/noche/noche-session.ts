@@ -1,15 +1,14 @@
 import { Injectable, signal } from '@angular/core';
-import type { NocheDivarRequest } from './noche-divar';
+import type {
+  NocheCatalogResult,
+  NocheSearchSource,
+  NocheTripResult,
+} from './noche-search';
 import type {
   NocheDivarCategory,
-  NocheDivarResult,
   NochePriceId,
-  NocheShoppingResult,
-  NocheShoppingSource,
   NocheTab,
   NocheTravelMode,
-  NocheTravelRangeResult,
-  NocheTravelResult,
 } from '@all-in-one/shared/schemas';
 
 function tomorrowIso(): string {
@@ -23,7 +22,8 @@ function tomorrowIso(): string {
 
 /** Everything a Noche search leaves on screen: forms, the AI step and the last results. */
 export class NocheSessionState {
-  readonly activeTab = signal<NocheTab>('shopping');
+  readonly activeTab = signal<Exclude<NocheTab, 'divar'>>('shopping');
+  readonly searching = signal(false);
   readonly showDetails = signal(false);
 
   readonly prompt = signal('');
@@ -35,32 +35,28 @@ export class NocheSessionState {
 
   readonly shopQuery = signal('');
   readonly shopMaxBudget = signal('');
-  readonly shopSource = signal<'all' | NocheShoppingSource>('all');
+  readonly shopSources = signal<NocheSearchSource[]>([
+    'digikala',
+    'torob',
+    'divar',
+  ]);
+  readonly shopMinBudget = signal('');
   readonly shopSort = signal<'relevance' | 'cheapest'>('relevance');
-  readonly shoppingResult = signal<NocheShoppingResult | null>(null);
+  readonly catalogResult = signal<NocheCatalogResult | null>(null);
 
   readonly travelMode = signal<NocheTravelMode>('flight');
-  readonly travelOrigin = signal('تهران');
-  readonly travelDest = signal('مشهد');
+  readonly travelOrigin = signal('');
+  readonly travelDest = signal('');
   readonly travelDate = signal(tomorrowIso());
   readonly travelPassengers = signal('1');
-  readonly travelResult = signal<NocheTravelResult | null>(null);
+  readonly travelResult = signal<NocheTripResult | null>(null);
   readonly travelDateTo = signal('');
-  readonly travelRange = signal<NocheTravelRangeResult | null>(null);
 
-  readonly divarRequest = signal<NocheDivarRequest | null>(null);
   readonly priceHighlight = signal<NochePriceId[] | null>(null);
 
-  // Divar panel (its own form and last result)
-  readonly divarQuery = signal('');
+  // Filters specific to classified listings.
   readonly divarCity = signal('تهران');
   readonly divarCategory = signal<NocheDivarCategory | ''>('');
-  readonly divarMinPrice = signal('');
-  readonly divarMaxPrice = signal('');
-  readonly divarResult = signal<NocheDivarResult | null>(null);
-  /** The last AI request the Divar panel already ran, so coming back does not search again. */
-  divarHandled: NocheDivarRequest | null = null;
-  requestSeq = 0;
 }
 
 /**

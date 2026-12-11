@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpClient, httpResource } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -20,21 +21,24 @@ import {
   lucideShoppingBag,
   lucideSlidersHorizontal,
   lucideSparkles,
-  lucideStore,
   lucideTrash2,
   lucideX,
 } from '@ng-icons/lucide';
 import {
+  MAX_NOCHE_DIVAR_PRICE_TOMAN,
+  MAX_NOCHE_PRICE_TOMAN,
   MAX_NOCHE_REFRESH_MINUTES,
   MIN_NOCHE_REFRESH_MINUTES,
+  type CreateNocheWatchInput,
+  type NocheDivarCategory,
+  type NocheDivarQuery,
+  type NocheDivarResult,
   type NocheDomain,
-  type NochePriceId,
   type NocheShoppingQuery,
   type NocheShoppingResult,
   type NocheShoppingSource,
   type NocheSuggestionsResult,
-  type NocheTab,
-  type NocheTravelMode,
+  type NocheTravelQuery,
   type NocheTravelRangeResult,
   type NocheTravelResult,
   type NocheUnderstanding,
@@ -44,12 +48,14 @@ import {
   AioBadge,
   AioButton,
   AioCard,
+  AioCheckbox,
   AioDateInput,
   AioIcon,
   AioInput,
   AioLabel,
   AioNativeSelect,
   AioNativeSelectOption,
+  AioPopoverDirectives,
   AioSpinner,
   AioSwitch,
   AioTextarea,
@@ -63,7 +69,15 @@ import {
   AssistantStore,
   AuthStore,
 } from '@all-in-one/web/shared';
-import { NocheDivarPanel } from './noche-divar';
+import {
+  catalogItems,
+  DIVAR_CATEGORY_LABELS,
+  NOCHE_SEARCH_SOURCES,
+  NOCHE_SOURCE_LABELS,
+  type NocheCatalogResult,
+  type NocheSearchSource,
+  type NocheTripResult,
+} from './noche-search';
 import { NocheSession } from './noche-session';
 import { NochePricesPanel } from './noche-prices';
 import {
@@ -84,12 +98,11 @@ const DAY_LABEL = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
   month: 'long',
 });
 
-const TABS: readonly { id: NocheTab; label: string; icon: string }[] = [
-  { id: 'shopping', label: 'خرید', icon: 'lucideShoppingBag' },
+const TABS = [
+  { id: 'shopping', label: 'جست‌وجو', icon: 'lucideShoppingBag' },
   { id: 'travel', label: 'بلیط و سفر', icon: 'lucidePlane' },
-  { id: 'divar', label: 'دیوار', icon: 'lucideStore' },
   { id: 'prices', label: 'طلا و ارز', icon: 'lucideCoins' },
-];
+] as const;
 
 const WATCH_LABELS: Record<NocheDomain, string> = {
   shopping: 'خرید',
@@ -113,17 +126,19 @@ const SECONDARY_BTN =
     AioBadge,
     AioButton,
     AioCard,
+    AioCheckbox,
     AioDateInput,
     AioIcon,
     AioInput,
     AioLabel,
     AioNativeSelect,
     AioNativeSelectOption,
+    AioPopoverDirectives,
     AioSpinner,
     AioSwitch,
     AioTextarea,
     AioTranslate,
-    NocheDivarPanel,
+    NgTemplateOutlet,
     NochePreview,
     NochePricesPanel,
   ],
@@ -147,7 +162,6 @@ const SECONDARY_BTN =
       lucideShoppingBag,
       lucideSlidersHorizontal,
       lucideSparkles,
-      lucideStore,
       lucideTrash2,
       lucideX,
     }),
@@ -397,26 +411,83 @@ const SECONDARY_BTN =
             }
           </div>
 
-          @if (activeTab() !== 'prices') {
-            <button
-              aioBtn
-              type="button"
-              variant="outline"
-              [class]="secondaryBtn"
-              [attr.aria-expanded]="showDetails()"
-              aria-controls="noche-details"
-              (click)="showDetails.set(!showDetails())"
-            >
-              <aio-icon name="lucideSlidersHorizontal" size="sm" />
-              <span>{{ 'جزئیات جست‌وجو' | aioTranslate }}</span>
-              <aio-icon
-                name="lucideChevronDown"
-                size="sm"
-                class="transition-transform"
-                [class.rotate-180]="showDetails()"
-              />
-            </button>
-          }
+          <div class="flex flex-wrap items-center gap-2">
+            @if (activeTab() === 'shopping') {
+              <aio-popover align="start">
+                <button
+                  aioBtn
+                  aioPopoverTrigger
+                  type="button"
+                  variant="outline"
+                  [class]="secondaryBtn"
+                  data-testid="noche-sources"
+                >
+                  <span class="text-muted-foreground">{{
+                    'منابع:' | aioTranslate
+                  }}</span>
+                  <span class="max-w-40 truncate">{{
+                    sourceSummary() | aioTranslate
+                  }}</span>
+                  <aio-icon name="lucideChevronDown" size="sm" />
+                </button>
+                <ng-template aioPopoverPortal>
+                  <aio-popover-content
+                    class="applet-noche w-52 max-w-[calc(100vw-2rem)] gap-0 rounded-2xl p-2 text-start"
+                    [attr.aria-label]="'منابع جست‌وجو' | aioTranslate"
+                  >
+                    <label
+                      aioLabel
+                      for="noche-source-all"
+                      class="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2.5 transition-colors hover:bg-muted/60"
+                    >
+                      <aio-checkbox
+                        inputId="noche-source-all"
+                        [checked]="allSourcesSelected()"
+                        (checkedChange)="toggleAllSources($event)"
+                      />
+                      {{ 'همهٔ منابع' | aioTranslate }}
+                    </label>
+                    <div class="my-1 border-t border-border/60"></div>
+                    @for (source of sources; track source) {
+                      <label
+                        aioLabel
+                        [attr.for]="'noche-source-' + source"
+                        class="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2.5 transition-colors hover:bg-muted/60"
+                      >
+                        <aio-checkbox
+                          [inputId]="'noche-source-' + source"
+                          [checked]="shopSources().includes(source)"
+                          (checkedChange)="toggleSource(source, $event)"
+                        />
+                        {{ sourceLabels[source] | aioTranslate }}
+                      </label>
+                    }
+                  </aio-popover-content>
+                </ng-template>
+              </aio-popover>
+            }
+
+            @if (activeTab() !== 'prices') {
+              <button
+                aioBtn
+                type="button"
+                variant="outline"
+                [class]="secondaryBtn"
+                [attr.aria-expanded]="showDetails()"
+                aria-controls="noche-details"
+                (click)="showDetails.set(!showDetails())"
+              >
+                <aio-icon name="lucideSlidersHorizontal" size="sm" />
+                <span>{{ 'جزئیات جست‌وجو' | aioTranslate }}</span>
+                <aio-icon
+                  name="lucideChevronDown"
+                  size="sm"
+                  class="transition-transform"
+                  [class.rotate-180]="showDetails()"
+                />
+              </button>
+            }
+          </div>
         </div>
 
         @if (activeTab() === 'shopping') {
@@ -426,84 +497,119 @@ const SECONDARY_BTN =
               class="grid min-w-0 gap-3 rounded-2xl border border-border bg-muted/30 p-3.5 sm:grid-cols-12"
               (submit)="runShoppingSearch($event)"
             >
-              <div class="min-w-0 space-y-1.5 sm:col-span-4">
-                <label aioLabel for="noche-shop-query">{{
-                  'نام کالا یا مدل' | aioTranslate
-                }}</label>
-                <input
-                  aioInput
-                  id="noche-shop-query"
-                  type="text"
-                  maxlength="120"
-                  class="min-h-11 w-full min-w-0"
-                  [value]="shopQuery()"
-                  (input)="shopQuery.set($any($event.target).value)"
-                  placeholder="مثلاً: گوشی سامسونگ A55"
-                />
-              </div>
+              @if (needsCatalogQuery()) {
+                <div class="min-w-0 space-y-1.5 sm:col-span-4">
+                  <label aioLabel for="noche-shop-query">{{
+                    'نام کالا یا مدل' | aioTranslate
+                  }}</label>
+                  <input
+                    aioInput
+                    id="noche-shop-query"
+                    type="text"
+                    maxlength="120"
+                    class="min-h-11 w-full min-w-0"
+                    [value]="shopQuery()"
+                    (input)="shopQuery.set($any($event.target).value)"
+                    placeholder="مثلاً: گوشی سامسونگ A55"
+                  />
+                </div>
 
-              <div class="min-w-0 space-y-1.5 sm:col-span-3">
-                <label aioLabel for="noche-shop-budget">{{
-                  'سقف بودجه (تومان)' | aioTranslate
-                }}</label>
-                <input
-                  aioInput
-                  id="noche-shop-budget"
-                  type="number"
-                  inputmode="numeric"
-                  min="0"
-                  class="min-h-11 w-full min-w-0"
-                  [value]="shopMaxBudget()"
-                  (input)="shopMaxBudget.set($any($event.target).value)"
-                  placeholder="مثلاً: 20000000"
-                />
-              </div>
+                <div class="min-w-0 space-y-1.5 sm:col-span-3">
+                  <label aioLabel for="noche-shop-budget">{{
+                    'سقف بودجه (تومان)' | aioTranslate
+                  }}</label>
+                  <input
+                    aioInput
+                    id="noche-shop-budget"
+                    type="number"
+                    inputmode="numeric"
+                    min="0"
+                    class="min-h-11 w-full min-w-0"
+                    [value]="shopMaxBudget()"
+                    (input)="shopMaxBudget.set($any($event.target).value)"
+                    placeholder="مثلاً: 20000000"
+                  />
+                </div>
 
-              <div class="min-w-0 space-y-1.5 sm:col-span-2">
-                <label aioLabel for="noche-shop-source">{{
-                  'منبع' | aioTranslate
-                }}</label>
-                <aio-native-select
-                  inputId="noche-shop-source"
-                  [value]="shopSource()"
-                  (valueChange)="shopSource.set($any($event))"
-                >
-                  <option aioNativeSelectOption value="all">
-                    {{ 'دیجی‌کالا و ترب' | aioTranslate }}
-                  </option>
-                  <option aioNativeSelectOption value="digikala">
-                    {{ 'فقط دیجی‌کالا' | aioTranslate }}
-                  </option>
-                  <option aioNativeSelectOption value="torob">
-                    {{ 'فقط ترب' | aioTranslate }}
-                  </option>
-                </aio-native-select>
-              </div>
-
-              <div class="min-w-0 space-y-1.5 sm:col-span-3">
-                <label aioLabel for="noche-shop-sort">{{
-                  'مرتب‌سازی' | aioTranslate
-                }}</label>
-                <aio-native-select
-                  inputId="noche-shop-sort"
-                  [value]="shopSort()"
-                  (valueChange)="shopSort.set($any($event))"
-                >
-                  <option aioNativeSelectOption value="relevance">
-                    {{ 'مرتبط‌ترین' | aioTranslate }}
-                  </option>
-                  <option aioNativeSelectOption value="cheapest">
-                    {{ 'ارزان‌ترین' | aioTranslate }}
-                  </option>
-                </aio-native-select>
-              </div>
-
+                <div class="min-w-0 space-y-1.5 sm:col-span-3">
+                  <label aioLabel for="noche-shop-sort">{{
+                    'مرتب‌سازی' | aioTranslate
+                  }}</label>
+                  <aio-native-select
+                    inputId="noche-shop-sort"
+                    [value]="shopSort()"
+                    (valueChange)="shopSort.set($any($event))"
+                  >
+                    <option aioNativeSelectOption value="relevance">
+                      {{ 'مرتبط‌ترین' | aioTranslate }}
+                    </option>
+                    <option aioNativeSelectOption value="cheapest">
+                      {{ 'ارزان‌ترین' | aioTranslate }}
+                    </option>
+                  </aio-native-select>
+                </div>
+              }
+              @if (shopSources().includes('divar')) {
+                <div class="min-w-0 space-y-1.5 sm:col-span-3">
+                  <label aioLabel for="noche-divar-city">{{
+                    'شهر دیوار' | aioTranslate
+                  }}</label>
+                  <input
+                    aioInput
+                    id="noche-divar-city"
+                    class="min-h-11 w-full"
+                    maxlength="60"
+                    [value]="divarCity()"
+                    (input)="divarCity.set($any($event.target).value)"
+                  />
+                </div>
+                <div class="min-w-0 space-y-1.5 sm:col-span-4">
+                  <label aioLabel for="noche-divar-category">{{
+                    'دستهٔ دیوار' | aioTranslate
+                  }}</label>
+                  <aio-native-select
+                    inputId="noche-divar-category"
+                    [value]="divarCategory()"
+                    (valueChange)="divarCategory.set($any($event))"
+                  >
+                    <option aioNativeSelectOption value="">
+                      {{ 'همهٔ دسته‌ها' | aioTranslate }}
+                    </option>
+                    @for (category of divarCategories; track category) {
+                      <option aioNativeSelectOption [value]="category">
+                        {{ divarCategoryLabels[category] | aioTranslate }}
+                      </option>
+                    }
+                  </aio-native-select>
+                </div>
+                <div class="min-w-0 space-y-1.5 sm:col-span-3">
+                  <label aioLabel for="noche-divar-min">{{
+                    'حداقل قیمت دیوار (تومان)' | aioTranslate
+                  }}</label>
+                  <input
+                    aioInput
+                    id="noche-divar-min"
+                    type="number"
+                    inputmode="numeric"
+                    min="0"
+                    class="min-h-11 w-full"
+                    [value]="shopMinBudget()"
+                    (input)="shopMinBudget.set($any($event.target).value)"
+                  />
+                </div>
+              }
+              @if (shopSources().includes('alibaba')) {
+                <p class="text-sm font-medium sm:col-span-12">
+                  {{ sourceLabels.alibaba | aioTranslate }}
+                </p>
+                <ng-container [ngTemplateOutlet]="travelFields" />
+              }
               <div class="sm:col-span-12">
                 <button
                   aioBtn
                   type="submit"
                   class="min-h-11 w-full gap-2 sm:w-auto"
-                  [disabled]="searching() || !shopQuery().trim()"
+                  [disabled]="searching() || thinking() || !canSearchCatalog()"
                 >
                   @if (searching()) {
                     <aio-spinner size="sm" />
@@ -516,25 +622,25 @@ const SECONDARY_BTN =
             </form>
           }
 
-          @if (searching() && !shoppingResult()) {
+          @if (searching() && !catalogResult()) {
             <div class="flex justify-center py-8"><aio-spinner /></div>
           }
 
-          @if (shoppingResult(); as result) {
+          @if (catalogResult(); as result) {
             <div class="min-w-0 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
                   <span class="font-medium break-words">
-                    «{{ result.query.query }}»
+                    {{
+                      result.query
+                        ? '«' + result.query + '»'
+                        : ('نتایج جست‌وجو' | aioTranslate)
+                    }}
                   </span>
-                  <span class="text-muted-foreground">
-                    {{ result.items.length.toLocaleString('fa-IR') }}
-                    {{ 'گزینه' | aioTranslate }}
-                  </span>
-                  @if (result.lowestPriceToman) {
-                    <span aioBadge variant="secondary">
-                      {{ 'کمترین قیمت:' | aioTranslate }}
-                      {{ formatToman(result.lowestPriceToman) }}
+                  @if (result.searchedCatalog) {
+                    <span class="text-muted-foreground">
+                      {{ items().length.toLocaleString('fa-IR') }}
+                      {{ 'گزینه' | aioTranslate }}
                     </span>
                   }
                   @if (searching()) {
@@ -542,20 +648,37 @@ const SECONDARY_BTN =
                   }
                 </div>
 
-                <button
-                  aioBtn
-                  type="button"
-                  variant="outline"
-                  [class]="secondaryBtn"
-                  [disabled]="pinning()"
-                  (click)="pinShopping(result)"
-                >
-                  <aio-icon name="lucidePin" size="sm" />
-                  <span>{{ 'پین در رصدهای من' | aioTranslate }}</span>
-                </button>
+                <div class="flex flex-wrap gap-2">
+                  @if (result.shopping; as shopping) {
+                    <button
+                      aioBtn
+                      type="button"
+                      variant="outline"
+                      [class]="secondaryBtn"
+                      [disabled]="pinning()"
+                      (click)="pinShopping(shopping)"
+                    >
+                      <aio-icon name="lucidePin" size="sm" />
+                      <span>{{ 'پین خرید در رصدهای من' | aioTranslate }}</span>
+                    </button>
+                  }
+                  @if (result.divar; as divar) {
+                    <button
+                      aioBtn
+                      type="button"
+                      variant="outline"
+                      [class]="secondaryBtn"
+                      [disabled]="pinning()"
+                      (click)="pinDivar(divar)"
+                    >
+                      <aio-icon name="lucidePin" size="sm" />
+                      <span>{{ 'پین دیوار در رصدهای من' | aioTranslate }}</span>
+                    </button>
+                  }
+                </div>
               </div>
 
-              @for (warning of result.warnings; track warning) {
+              @for (warning of catalogWarnings(); track warning) {
                 <p
                   class="rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground"
                 >
@@ -563,18 +686,27 @@ const SECONDARY_BTN =
                 </p>
               }
 
-              @if (result.items.length === 0) {
+              @if (
+                result.searchedCatalog && !searching() && items().length === 0
+              ) {
                 <p class="text-sm text-muted-foreground">
                   {{ 'نتیجه‌ای با این فیلتر پیدا نشد.' | aioTranslate }}
                 </p>
-              } @else {
+              }
+              @if (items().length) {
                 <div
                   class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+                  data-testid="noche-catalog-items"
                 >
-                  @for (item of result.items; track item.id) {
+                  @for (item of items(); track item.id) {
                     <article
                       class="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
-                      data-testid="noche-product"
+                      [attr.data-testid]="
+                        item.source === 'divar'
+                          ? 'noche-divar-item'
+                          : 'noche-product'
+                      "
+                      [attr.data-source]="item.source"
                     >
                       <div
                         class="relative flex aspect-[4/3] items-center justify-center bg-white p-2 sm:aspect-square"
@@ -601,7 +733,7 @@ const SECONDARY_BTN =
                           variant="outline"
                           class="absolute start-2 top-2 bg-card/90"
                         >
-                          {{ item.source === 'digikala' ? 'دیجی‌کالا' : 'ترب' }}
+                          {{ sourceLabels[item.source] | aioTranslate }}
                         </span>
                       </div>
 
@@ -614,13 +746,22 @@ const SECONDARY_BTN =
                         </h3>
                         <div class="mt-auto space-y-0.5">
                           <p class="text-base font-bold text-primary">
-                            {{ formatToman(item.priceToman) }}
+                            @if (item.priceText) {
+                              {{ item.priceText }}
+                            } @else if (item.priceToman !== undefined) {
+                              {{ formatToman(item.priceToman) }}
+                            }
                           </p>
-                          @if (item.shopText) {
+                          @if (item.detail) {
                             <p class="truncate text-xs text-muted-foreground">
-                              {{ item.shopText }}
+                              {{ item.detail }}
                             </p>
-                          } @else if (item.rating) {
+                          }
+                          @if (item.placeText) {
+                            <p class="truncate text-xs text-muted-foreground">
+                              {{ item.placeText }}
+                            </p>
+                          } @else if (!item.detail && item.rating) {
                             <p class="text-xs text-muted-foreground">
                               {{ 'امتیاز' | aioTranslate }}
                               {{ item.rating.toLocaleString('fa-IR') }}
@@ -637,7 +778,10 @@ const SECONDARY_BTN =
                             >
                               <aio-icon name="lucideEye" size="sm" />
                               <span>{{
-                                'خرید در فروشگاه' | aioTranslate
+                                (item.source === 'divar'
+                                  ? 'دیدن آگهی در دیوار'
+                                  : 'خرید در فروشگاه'
+                                ) | aioTranslate
                               }}</span>
                             </button>
                           } @else {
@@ -649,7 +793,10 @@ const SECONDARY_BTN =
                               rel="noopener noreferrer"
                             >
                               <span>{{
-                                'خرید در فروشگاه' | aioTranslate
+                                (item.source === 'divar'
+                                  ? 'دیدن آگهی در دیوار'
+                                  : 'خرید در فروشگاه'
+                                ) | aioTranslate
                               }}</span>
                               <aio-icon name="lucideExternalLink" size="sm" />
                             </a>
@@ -660,6 +807,22 @@ const SECONDARY_BTN =
                   }
                 </div>
               }
+
+              @if (result.travel; as trip) {
+                <div class="min-w-0 space-y-3">
+                  <ng-container
+                    [ngTemplateOutlet]="travelResults"
+                    [ngTemplateOutletContext]="{ $implicit: trip }"
+                  />
+                </div>
+              }
+              @if (result.showPrices) {
+                <customer-noche-prices
+                  [highlight]="priceHighlight()"
+                  [reloadKey]="pricesReloadKey()"
+                  (preview)="openPreview($event.title, $event.url)"
+                />
+              }
             </div>
           }
         } @else if (activeTab() === 'travel') {
@@ -669,97 +832,7 @@ const SECONDARY_BTN =
               class="grid min-w-0 gap-3 rounded-2xl border border-border bg-muted/30 p-3.5 sm:grid-cols-12"
               (submit)="runTravelSearch($event)"
             >
-              <div class="min-w-0 space-y-1.5 sm:col-span-2">
-                <label aioLabel for="noche-travel-mode">{{
-                  'نوع سفر' | aioTranslate
-                }}</label>
-                <aio-native-select
-                  inputId="noche-travel-mode"
-                  [value]="travelMode()"
-                  (valueChange)="travelMode.set($any($event))"
-                >
-                  <option aioNativeSelectOption value="flight">
-                    {{ 'پرواز' | aioTranslate }}
-                  </option>
-                  <option aioNativeSelectOption value="train">
-                    {{ 'قطار' | aioTranslate }}
-                  </option>
-                  <option aioNativeSelectOption value="bus">
-                    {{ 'اتوبوس' | aioTranslate }}
-                  </option>
-                </aio-native-select>
-              </div>
-
-              <div class="min-w-0 space-y-1.5 sm:col-span-2">
-                <label aioLabel for="noche-travel-origin">{{
-                  'مبدا' | aioTranslate
-                }}</label>
-                <input
-                  aioInput
-                  id="noche-travel-origin"
-                  type="text"
-                  maxlength="60"
-                  class="min-h-11 w-full min-w-0"
-                  [value]="travelOrigin()"
-                  (input)="travelOrigin.set($any($event.target).value)"
-                  placeholder="تهران"
-                />
-              </div>
-
-              <div class="min-w-0 space-y-1.5 sm:col-span-2">
-                <label aioLabel for="noche-travel-dest">{{
-                  'مقصد' | aioTranslate
-                }}</label>
-                <input
-                  aioInput
-                  id="noche-travel-dest"
-                  type="text"
-                  maxlength="60"
-                  class="min-h-11 w-full min-w-0"
-                  [value]="travelDest()"
-                  (input)="travelDest.set($any($event.target).value)"
-                  placeholder="مشهد"
-                />
-              </div>
-
-              <div class="min-w-0 space-y-1.5 sm:col-span-2">
-                <label aioLabel for="noche-travel-date">{{
-                  'تاریخ حرکت' | aioTranslate
-                }}</label>
-                <aio-date-input
-                  inputId="noche-travel-date"
-                  [value]="travelDate()"
-                  (valueChange)="travelDate.set($event || travelDate())"
-                />
-              </div>
-
-              <div class="min-w-0 space-y-1.5 sm:col-span-2">
-                <label aioLabel for="noche-travel-date-to">{{
-                  'تا تاریخ (اختیاری)' | aioTranslate
-                }}</label>
-                <aio-date-input
-                  inputId="noche-travel-date-to"
-                  [value]="travelDateTo()"
-                  (valueChange)="travelDateTo.set($event || '')"
-                />
-              </div>
-
-              <div class="min-w-0 space-y-1.5 sm:col-span-2">
-                <label aioLabel for="noche-travel-pax">{{
-                  'مسافر' | aioTranslate
-                }}</label>
-                <input
-                  aioInput
-                  id="noche-travel-pax"
-                  type="number"
-                  inputmode="numeric"
-                  min="1"
-                  max="9"
-                  class="min-h-11 w-full min-w-0"
-                  [value]="travelPassengers()"
-                  (input)="travelPassengers.set($any($event.target).value)"
-                />
-              </div>
+              <ng-container [ngTemplateOutlet]="travelFields" />
 
               <div class="sm:col-span-12">
                 <button
@@ -783,184 +856,16 @@ const SECONDARY_BTN =
             </form>
           }
 
-          @if (searching() && travelDays().length === 0) {
+          @if (searching() && !travelResult()) {
             <div class="flex justify-center py-8"><aio-spinner /></div>
           }
 
-          @if (travelRange(); as range) {
-            <div
-              class="flex min-w-0 flex-wrap items-center gap-2 text-sm"
-              data-testid="noche-travel-range"
-            >
-              <span class="font-medium">
-                {{ range.originName }} ← {{ range.destinationName }}
-              </span>
-              <span class="text-muted-foreground">
-                {{ range.days.length.toLocaleString('fa-IR') }}
-                {{ 'روز' | aioTranslate }}
-              </span>
-              @if (range.lowestPriceToman && range.cheapestDate) {
-                <span aioBadge variant="secondary">
-                  {{ 'ارزان‌ترین:' | aioTranslate }}
-                  {{ formatToman(range.lowestPriceToman) }}
-                  {{ dayLabel(range.cheapestDate) }}
-                </span>
-              }
-              @if (searching()) {
-                <aio-spinner size="sm" />
-              }
-            </div>
-            @for (warning of range.warnings; track warning) {
-              <p
-                class="rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground"
-              >
-                {{ warning }}
-              </p>
-            }
+          @if (travelResult(); as trip) {
+            <ng-container
+              [ngTemplateOutlet]="travelResults"
+              [ngTemplateOutletContext]="{ $implicit: trip }"
+            />
           }
-
-          @for (result of travelDays(); track result.query.date) {
-            <section
-              class="min-w-0 space-y-3"
-              data-testid="noche-travel-day"
-              [class]="
-                isCheapestDay(result)
-                  ? 'rounded-2xl p-2 ring-2 ring-primary/40'
-                  : ''
-              "
-            >
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-                  @if (travelRange()) {
-                    <h3 class="font-semibold">
-                      {{ dayLabel(result.query.date) }}
-                    </h3>
-                  } @else {
-                    <span class="font-medium">
-                      {{ result.originName }} ← {{ result.destinationName }}
-                    </span>
-                    <span class="text-muted-foreground">{{
-                      result.jalaliDate
-                    }}</span>
-                  }
-                  @if (result.lowestPriceToman) {
-                    <span aioBadge variant="secondary">
-                      {{ 'شروع از:' | aioTranslate }}
-                      {{ formatToman(result.lowestPriceToman) }}
-                    </span>
-                  }
-                  @if (isCheapestDay(result)) {
-                    <span aioBadge data-testid="noche-travel-cheapest">
-                      {{ 'ارزان‌ترین روز' | aioTranslate }}
-                    </span>
-                  }
-                  @if (searching() && !travelRange()) {
-                    <aio-spinner size="sm" />
-                  }
-                </div>
-
-                <button
-                  aioBtn
-                  type="button"
-                  variant="outline"
-                  [class]="secondaryBtn"
-                  [disabled]="pinning()"
-                  (click)="pinTravel(result)"
-                >
-                  <aio-icon name="lucidePin" size="sm" />
-                  <span>{{ 'پین در رصدهای من' | aioTranslate }}</span>
-                </button>
-              </div>
-
-              @for (warning of result.warnings; track warning) {
-                <p
-                  class="rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground"
-                >
-                  {{ warning }}
-                </p>
-              }
-
-              @if (result.items.length === 0) {
-                <p class="text-sm text-muted-foreground">
-                  {{
-                    'در این روز بلیطی پیدا نشد؛ می‌توانید این مسیر را پین کنید تا در داشبورد رصد بماند.'
-                      | aioTranslate
-                  }}
-                </p>
-              } @else {
-                <div class="grid min-w-0 gap-3 sm:grid-cols-2">
-                  @for (item of result.items; track item.id) {
-                    <article
-                      class="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-sm"
-                    >
-                      <div
-                        class="flex min-w-0 items-start justify-between gap-2"
-                      >
-                        <div class="min-w-0 space-y-1">
-                          <h3 class="text-sm font-semibold break-words">
-                            {{ item.carrier }}
-                          </h3>
-                          <p class="text-xs text-muted-foreground break-words">
-                            {{ item.title }}
-                          </p>
-                        </div>
-                        <div class="shrink-0 text-end">
-                          @if (item.departureTime) {
-                            <p class="text-lg font-bold">
-                              {{ item.departureTime }}
-                            </p>
-                          }
-                          @if (item.seatsLeft) {
-                            <p class="text-xs text-muted-foreground">
-                              {{ item.seatsLeft.toLocaleString('fa-IR') }}
-                              {{ 'صندلی' | aioTranslate }}
-                            </p>
-                          }
-                        </div>
-                      </div>
-
-                      <p class="text-base font-bold text-primary">
-                        {{ formatToman(item.priceToman) }}
-                      </p>
-
-                      <div class="grid gap-2">
-                        @if (canPreview(item.url)) {
-                          <button
-                            aioBtn
-                            type="button"
-                            class="min-h-11 w-full gap-2 text-xs"
-                            (click)="openPreview(item.title, item.url)"
-                          >
-                            <aio-icon name="lucideEye" size="sm" />
-                            <span>{{ 'خرید در علی‌بابا' | aioTranslate }}</span>
-                          </button>
-                        } @else {
-                          <a
-                            aioBtn
-                            class="min-h-11 w-full gap-2 text-xs"
-                            [href]="item.url"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            <span>{{ 'خرید در علی‌بابا' | aioTranslate }}</span>
-                            <aio-icon name="lucideExternalLink" size="sm" />
-                          </a>
-                        }
-                      </div>
-                    </article>
-                  }
-                </div>
-              }
-            </section>
-          }
-        } @else if (activeTab() === 'divar') {
-          <customer-noche-divar
-            [showDetails]="showDetails()"
-            [request]="divarRequest()"
-            (pinned)="watches.reload()"
-            (searched)="refreshSuggestions()"
-            (preview)="openPreview($event.title, $event.url)"
-          />
         } @else {
           <customer-noche-prices
             [highlight]="priceHighlight()"
@@ -983,6 +888,272 @@ const SECONDARY_BTN =
           </p>
         }
       </section>
+
+      <ng-template #travelFields>
+        <div class="min-w-0 space-y-1.5 sm:col-span-2">
+          <label aioLabel for="noche-travel-mode">{{
+            'نوع سفر' | aioTranslate
+          }}</label>
+          <aio-native-select
+            inputId="noche-travel-mode"
+            [value]="travelMode()"
+            (valueChange)="travelMode.set($any($event))"
+          >
+            <option aioNativeSelectOption value="flight">
+              {{ 'پرواز' | aioTranslate }}
+            </option>
+            <option aioNativeSelectOption value="train">
+              {{ 'قطار' | aioTranslate }}
+            </option>
+            <option aioNativeSelectOption value="bus">
+              {{ 'اتوبوس' | aioTranslate }}
+            </option>
+          </aio-native-select>
+        </div>
+
+        <div class="min-w-0 space-y-1.5 sm:col-span-2">
+          <label aioLabel for="noche-travel-origin">{{
+            'مبدا' | aioTranslate
+          }}</label>
+          <input
+            aioInput
+            id="noche-travel-origin"
+            type="text"
+            maxlength="60"
+            class="min-h-11 w-full min-w-0"
+            [value]="travelOrigin()"
+            (input)="travelOrigin.set($any($event.target).value)"
+            placeholder="تهران"
+          />
+        </div>
+
+        <div class="min-w-0 space-y-1.5 sm:col-span-2">
+          <label aioLabel for="noche-travel-dest">{{
+            'مقصد' | aioTranslate
+          }}</label>
+          <input
+            aioInput
+            id="noche-travel-dest"
+            type="text"
+            maxlength="60"
+            class="min-h-11 w-full min-w-0"
+            [value]="travelDest()"
+            (input)="travelDest.set($any($event.target).value)"
+            placeholder="مشهد"
+          />
+        </div>
+
+        <div class="min-w-0 space-y-1.5 sm:col-span-2">
+          <label aioLabel for="noche-travel-date">{{
+            'تاریخ حرکت' | aioTranslate
+          }}</label>
+          <aio-date-input
+            inputId="noche-travel-date"
+            [value]="travelDate()"
+            (valueChange)="travelDate.set($event || travelDate())"
+          />
+        </div>
+
+        <div class="min-w-0 space-y-1.5 sm:col-span-2">
+          <label aioLabel for="noche-travel-date-to">{{
+            'تا تاریخ (اختیاری)' | aioTranslate
+          }}</label>
+          <aio-date-input
+            inputId="noche-travel-date-to"
+            [value]="travelDateTo()"
+            (valueChange)="travelDateTo.set($event || '')"
+          />
+        </div>
+
+        <div class="min-w-0 space-y-1.5 sm:col-span-2">
+          <label aioLabel for="noche-travel-pax">{{
+            'مسافر' | aioTranslate
+          }}</label>
+          <input
+            aioInput
+            id="noche-travel-pax"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            max="9"
+            class="min-h-11 w-full min-w-0"
+            [value]="travelPassengers()"
+            (input)="travelPassengers.set($any($event.target).value)"
+          />
+        </div>
+      </ng-template>
+
+      <ng-template #travelResults let-trip>
+        @let range = 'days' in trip ? trip : null;
+        @let days = tripDays(trip);
+        @if (range) {
+          <div
+            class="flex min-w-0 flex-wrap items-center gap-2 text-sm"
+            data-testid="noche-travel-range"
+          >
+            <span class="font-medium">
+              {{ range.originName }} ← {{ range.destinationName }}
+            </span>
+            <span class="text-muted-foreground">
+              {{ range.days.length.toLocaleString('fa-IR') }}
+              {{ 'روز' | aioTranslate }}
+            </span>
+            @if (range.lowestPriceToman && range.cheapestDate) {
+              <span aioBadge variant="secondary">
+                {{ 'ارزان‌ترین:' | aioTranslate }}
+                {{ formatToman(range.lowestPriceToman) }}
+                {{ dayLabel(range.cheapestDate) }}
+              </span>
+            }
+            @if (searching()) {
+              <aio-spinner size="sm" />
+            }
+          </div>
+          @for (warning of range.warnings; track warning) {
+            <p
+              class="rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground"
+            >
+              {{ warning }}
+            </p>
+          }
+        }
+
+        @for (result of days; track result.query.date) {
+          <section
+            class="min-w-0 space-y-3"
+            data-testid="noche-travel-day"
+            [class]="
+              isCheapestDay(result, range)
+                ? 'rounded-2xl p-2 ring-2 ring-primary/40'
+                : ''
+            "
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                @if (range) {
+                  <h3 class="font-semibold">
+                    {{ dayLabel(result.query.date) }}
+                  </h3>
+                } @else {
+                  <span class="font-medium">
+                    {{ result.originName }} ← {{ result.destinationName }}
+                  </span>
+                  <span class="text-muted-foreground">{{
+                    result.jalaliDate
+                  }}</span>
+                }
+                @if (result.lowestPriceToman) {
+                  <span aioBadge variant="secondary">
+                    {{ 'شروع از:' | aioTranslate }}
+                    {{ formatToman(result.lowestPriceToman) }}
+                  </span>
+                }
+                @if (isCheapestDay(result, range)) {
+                  <span aioBadge data-testid="noche-travel-cheapest">
+                    {{ 'ارزان‌ترین روز' | aioTranslate }}
+                  </span>
+                }
+                @if (searching() && !range) {
+                  <aio-spinner size="sm" />
+                }
+              </div>
+
+              <button
+                aioBtn
+                type="button"
+                variant="outline"
+                [class]="secondaryBtn"
+                [disabled]="pinning()"
+                (click)="pinTravel(result)"
+              >
+                <aio-icon name="lucidePin" size="sm" />
+                <span>{{ 'پین در رصدهای من' | aioTranslate }}</span>
+              </button>
+            </div>
+
+            @for (warning of result.warnings; track warning) {
+              <p
+                class="rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground"
+              >
+                {{ warning }}
+              </p>
+            }
+
+            @if (result.items.length === 0) {
+              <p class="text-sm text-muted-foreground">
+                {{
+                  'در این روز بلیطی پیدا نشد؛ می‌توانید این مسیر را پین کنید تا در داشبورد رصد بماند.'
+                    | aioTranslate
+                }}
+              </p>
+            } @else {
+              <div class="grid min-w-0 gap-3 sm:grid-cols-2">
+                @for (item of result.items; track item.id) {
+                  <article
+                    class="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-sm"
+                  >
+                    <div class="flex min-w-0 items-start justify-between gap-2">
+                      <div class="min-w-0 space-y-1">
+                        <h3 class="text-sm font-semibold break-words">
+                          {{ item.carrier }}
+                        </h3>
+                        <p class="text-xs text-muted-foreground break-words">
+                          {{ item.title }}
+                        </p>
+                      </div>
+                      <div class="shrink-0 text-end">
+                        <span aioBadge variant="outline">{{
+                          sourceLabels.alibaba | aioTranslate
+                        }}</span>
+                        @if (item.departureTime) {
+                          <p class="text-lg font-bold">
+                            {{ item.departureTime }}
+                          </p>
+                        }
+                        @if (item.seatsLeft) {
+                          <p class="text-xs text-muted-foreground">
+                            {{ item.seatsLeft.toLocaleString('fa-IR') }}
+                            {{ 'صندلی' | aioTranslate }}
+                          </p>
+                        }
+                      </div>
+                    </div>
+
+                    <p class="text-base font-bold text-primary">
+                      {{ formatToman(item.priceToman) }}
+                    </p>
+
+                    <div class="grid gap-2">
+                      @if (canPreview(item.url)) {
+                        <button
+                          aioBtn
+                          type="button"
+                          class="min-h-11 w-full gap-2 text-xs"
+                          (click)="openPreview(item.title, item.url)"
+                        >
+                          <aio-icon name="lucideEye" size="sm" />
+                          <span>{{ 'خرید در علی‌بابا' | aioTranslate }}</span>
+                        </button>
+                      } @else {
+                        <a
+                          aioBtn
+                          class="min-h-11 w-full gap-2 text-xs"
+                          [href]="item.url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <span>{{ 'خرید در علی‌بابا' | aioTranslate }}</span>
+                          <aio-icon name="lucideExternalLink" size="sm" />
+                        </a>
+                      }
+                    </div>
+                  </article>
+                }
+              </div>
+            }
+          </section>
+        }
+      </ng-template>
 
       <!-- Watch cards dashboard ("رصدهای من") -->
       <section class="min-w-0 space-y-4">
@@ -1302,7 +1473,7 @@ export class NochePage {
   protected readonly watchNotifyLabels = WATCH_NOTIFY_LABELS;
 
   protected readonly activeTab = this.session.activeTab;
-  protected readonly searching = signal(false);
+  protected readonly searching = this.session.searching;
   protected readonly pinning = signal(false);
   protected readonly busyWatchId = signal<string | null>(null);
   protected readonly showDetails = this.session.showDetails;
@@ -1317,41 +1488,75 @@ export class NochePage {
   protected readonly understood = this.session.understood;
   protected readonly notice = this.session.notice;
 
-  // Shopping form state
+  // The source selection and results survive navigation (PG-051).
+  protected readonly sources = NOCHE_SEARCH_SOURCES;
+  protected readonly sourceLabels = NOCHE_SOURCE_LABELS;
+  protected readonly shopSources = this.session.shopSources;
   protected readonly shopQuery = this.session.shopQuery;
+  protected readonly shopMinBudget = this.session.shopMinBudget;
   protected readonly shopMaxBudget = this.session.shopMaxBudget;
-  protected readonly shopSource = this.session.shopSource;
   protected readonly shopSort = this.session.shopSort;
-  protected readonly shoppingResult = this.session.shoppingResult;
+  protected readonly catalogResult = this.session.catalogResult;
+  protected readonly divarCity = this.session.divarCity;
+  protected readonly divarCategory = this.session.divarCategory;
+  protected readonly divarCategoryLabels = DIVAR_CATEGORY_LABELS;
+  protected readonly divarCategories = Object.keys(
+    DIVAR_CATEGORY_LABELS,
+  ) as NocheDivarCategory[];
+  protected readonly allSourcesSelected = computed(
+    () => this.shopSources().length === this.sources.length,
+  );
+  protected readonly sourceSummary = computed(() => {
+    if (this.allSourcesSelected()) return 'همهٔ منابع';
+    const selected = this.shopSources();
+    return selected.length
+      ? selected.map((source) => this.sourceLabels[source]).join('، ')
+      : 'انتخاب کنید';
+  });
+  protected readonly needsCatalogQuery = computed(() =>
+    this.shopSources().some(
+      (source) =>
+        source === 'digikala' || source === 'torob' || source === 'divar',
+    ),
+  );
+  protected readonly canSearchCatalog = computed(() => {
+    const sources = this.shopSources();
+    return (
+      (this.needsCatalogQuery() && !!this.shopQuery().trim()) ||
+      sources.includes('prices') ||
+      (sources.includes('alibaba') && this.hasTravelRoute())
+    );
+  });
+  protected readonly items = computed(() => catalogItems(this.catalogResult()));
+  protected readonly catalogWarnings = computed(() => {
+    const result = this.catalogResult();
+    return result
+      ? [
+          ...new Set([
+            ...result.warnings,
+            ...(result.shopping?.warnings ?? []),
+            ...(result.divar?.warnings ?? []),
+          ]),
+        ]
+      : [];
+  });
   protected readonly brokenImages = signal<ReadonlySet<string>>(new Set());
 
-  // Travel form state
+  // Structured travel fields are also used when Alibaba is selected.
   protected readonly travelMode = this.session.travelMode;
   protected readonly travelOrigin = this.session.travelOrigin;
   protected readonly travelDest = this.session.travelDest;
   protected readonly travelDate = this.session.travelDate;
   protected readonly travelPassengers = this.session.travelPassengers;
   protected readonly travelResult = this.session.travelResult;
-  /** Last day when several days are searched at once (PG-049); empty for one day. */
   protected readonly travelDateTo = this.session.travelDateTo;
-  protected readonly travelRange = this.session.travelRange;
-  /** The one-day result, or every day of a range search, in date order. */
-  protected readonly travelDays = computed<NocheTravelResult[]>(() => {
-    const range = this.travelRange();
-    if (range) return range.days;
-    const single = this.travelResult();
-    return single ? [single] : [];
-  });
-
-  // Divar and price panels (PG-047)
-  protected readonly divarRequest = this.session.divarRequest;
   protected readonly priceHighlight = this.session.priceHighlight;
   protected readonly pricesReloadKey = signal(0);
 
   protected readonly shownResult = computed(() =>
     this.activeTab() === 'shopping'
-      ? this.shoppingResult()
-      : (this.travelRange() ?? this.travelResult()),
+      ? this.catalogResult()
+      : this.travelResult(),
   );
 
   // In-app store preview (bottom sheet on phones, modal on larger screens)
@@ -1427,7 +1632,7 @@ export class NochePage {
   protected async askNoocheh(event?: Event): Promise<void> {
     event?.preventDefault();
     const text = this.prompt().trim();
-    if (!text || this.thinking()) return;
+    if (!text || this.thinking() || this.searching()) return;
     this.conversation.set(text);
     await this.understand(text);
   }
@@ -1478,7 +1683,6 @@ export class NochePage {
   private async apply(result: NocheUnderstanding): Promise<void> {
     switch (result.kind) {
       case 'clarify':
-        if (result.domain) this.activeTab.set(result.domain);
         this.question.set(result.question);
         this.answer.set('');
         return;
@@ -1491,8 +1695,20 @@ export class NochePage {
         this.answer.set('');
         this.understood.set(result.summary);
         this.fillShopping(result.shopping);
+        if (this.shopSources().length > 0 && !this.needsCatalogQuery()) {
+          this.shopSources.update((current) =>
+            this.sources.filter(
+              (option) =>
+                option === 'digikala' ||
+                option === 'torob' ||
+                option === 'divar' ||
+                current.includes(option),
+            ),
+          );
+        }
         this.activeTab.set('shopping');
-        await this.searchShopping();
+        this.priceHighlight.set(null);
+        await this.searchCatalog();
         return;
       case 'travel': {
         this.question.set(null);
@@ -1507,123 +1723,281 @@ export class NochePage {
         this.travelPassengers.set(String(travel.passengers ?? 1));
         if (result.note)
           this.understood.set(`${result.summary} (${result.note})`);
-        this.activeTab.set('travel');
-        await this.searchTravel();
+        if (
+          this.activeTab() === 'shopping' &&
+          this.shopSources().includes('alibaba')
+        ) {
+          this.priceHighlight.set(null);
+          await this.searchCatalog('');
+        } else {
+          this.activeTab.set('travel');
+          await this.searchTravel();
+        }
         return;
       }
       case 'divar':
         this.question.set(null);
         this.answer.set('');
         this.understood.set(result.summary);
-        this.divarRequest.set({
-          query: result.divar,
-          seq: ++this.session.requestSeq,
-        });
-        this.activeTab.set('divar');
+        this.fillShopping(result.divar);
+        this.divarCity.set(result.divar.city);
+        this.divarCategory.set(result.divar.category ?? '');
+        if (
+          this.shopSources().length > 0 &&
+          !this.shopSources().includes('divar')
+        ) {
+          this.toggleSource('divar', true);
+        }
+        this.priceHighlight.set(null);
+        this.activeTab.set('shopping');
+        await this.searchCatalog();
         return;
       case 'prices':
         this.question.set(null);
         this.answer.set('');
         this.understood.set(result.summary);
         this.priceHighlight.set(result.ids?.length ? [...result.ids] : null);
-        this.pricesReloadKey.update((k) => k + 1);
-        this.activeTab.set('prices');
-        this.refreshSuggestions();
+        if (
+          this.activeTab() === 'shopping' &&
+          this.shopSources().includes('prices')
+        ) {
+          await this.searchCatalog('');
+        } else {
+          this.pricesReloadKey.update((k) => k + 1);
+          this.activeTab.set('prices');
+          this.refreshSuggestions();
+        }
         return;
     }
   }
 
   private fillShopping(query: NocheShoppingQuery): void {
     this.shopQuery.set(query.query);
+    this.shopMinBudget.set(
+      query.minPriceToman ? String(query.minPriceToman) : '',
+    );
     this.shopMaxBudget.set(
       query.maxPriceToman ? String(query.maxPriceToman) : '',
     );
     this.shopSort.set(query.sort ?? 'relevance');
+    this.divarCategory.set('');
+  }
+
+  protected toggleAllSources(selected: boolean): void {
+    this.shopSources.set(selected ? this.sources : []);
+    if (selected) this.showDetails.set(true);
+  }
+
+  protected toggleSource(source: NocheSearchSource, selected: boolean): void {
+    this.shopSources.update((current) =>
+      this.sources.filter((option) =>
+        option === source ? selected : current.includes(option),
+      ),
+    );
+    if (selected && (source === 'alibaba' || source === 'prices'))
+      this.showDetails.set(true);
   }
 
   protected async runShoppingSearch(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.searching() || this.thinking() || !this.canSearchCatalog()) return;
     this.understood.set(null);
-    await this.searchShopping();
+    this.priceHighlight.set(null);
+    await this.searchCatalog();
   }
 
-  private async searchShopping(): Promise<void> {
-    const query = this.shopQuery().trim();
-    if (!query) return;
+  private priceFilter(raw: string, maximum: number): number | undefined {
+    const value = Math.round(Number(raw));
+    return Number.isFinite(value) && value > 0
+      ? Math.min(value, maximum)
+      : undefined;
+  }
+
+  private async searchCatalog(query = this.shopQuery().trim()): Promise<void> {
+    if (this.searching()) return;
+    const sources = this.shopSources();
+    if (!sources.length) {
+      this.notice.set('دست‌کم یک منبع جست‌وجو را انتخاب کن.');
+      return;
+    }
+
+    const shopSources = sources.filter(
+      (source): source is NocheShoppingSource =>
+        source === 'digikala' || source === 'torob',
+    );
+    const useDivar = sources.includes('divar');
+    const useTravel = sources.includes('alibaba');
+    const city = this.divarCity().trim();
+    const travel = useTravel ? this.buildTravelQuery() : null;
+    const result: NocheCatalogResult = {
+      query,
+      sort: this.shopSort(),
+      searchedCatalog: !!query && (shopSources.length > 0 || useDivar),
+      showPrices: sources.includes('prices'),
+      warnings: [],
+    };
+    if (query && useDivar && city.length < 2)
+      result.warnings.push('برای جست‌وجو در دیوار، شهر را وارد کن.');
+    if (useTravel && !travel)
+      result.warnings.push(
+        'برای جست‌وجو در علی‌بابا، مبدا، مقصد و تاریخ را وارد کن.',
+      );
 
     this.searching.set(true);
-    try {
-      const budget = Number(this.shopMaxBudget());
-      const source = this.shopSource();
-      const body = {
+    this.brokenImages.set(new Set());
+    this.catalogResult.set(result);
+    if (result.showPrices) this.pricesReloadKey.update((key) => key + 1);
+    const pending: Promise<void>[] = [];
+
+    if (query && shopSources.length) {
+      const body: NocheShoppingQuery = {
         query,
-        ...(Number.isFinite(budget) && budget > 0
-          ? { maxPriceToman: Math.round(budget) }
-          : {}),
-        ...(source !== 'all' ? { sources: [source] } : {}),
-        sort: this.shopSort(),
+        maxPriceToman: this.priceFilter(
+          this.shopMaxBudget(),
+          MAX_NOCHE_PRICE_TOMAN,
+        ),
+        sort: result.sort,
+        sources: shopSources,
       };
-      const result = await firstValueFrom(
-        this.http.post<NocheShoppingResult>(
-          `${this.api}/noche/search/shopping`,
-          body,
+      pending.push(
+        this.loadCatalogSource(
+          shopSources,
+          'shopping',
+          firstValueFrom(
+            this.http.post<NocheShoppingResult>(
+              `${this.api}/noche/search/shopping`,
+              body,
+            ),
+          ),
         ),
       );
-      this.brokenImages.set(new Set());
-      this.shoppingResult.set(result);
+    }
+
+    if (query && useDivar && city.length >= 2) {
+      let min = this.priceFilter(
+        this.shopMinBudget(),
+        MAX_NOCHE_DIVAR_PRICE_TOMAN,
+      );
+      let max = this.priceFilter(
+        this.shopMaxBudget(),
+        MAX_NOCHE_DIVAR_PRICE_TOMAN,
+      );
+      if (min !== undefined && max !== undefined && min > max)
+        [min, max] = [max, min];
+      const body: NocheDivarQuery = {
+        query,
+        city,
+        category: this.divarCategory() || undefined,
+        minPriceToman: min,
+        maxPriceToman: max,
+      };
+      pending.push(
+        this.loadCatalogSource(
+          ['divar'],
+          'divar',
+          firstValueFrom(
+            this.http.post<NocheDivarResult>(
+              `${this.api}/noche/search/divar`,
+              body,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (travel)
+      pending.push(
+        this.loadCatalogSource(['alibaba'], 'travel', this.fetchTravel(travel)),
+      );
+
+    try {
+      await Promise.all(pending);
       this.refreshSuggestions();
-    } catch (error) {
-      aioToast.error(apiErrorMessage(error, 'جست‌وجوی خرید با خطا مواجه شد.'));
     } finally {
       this.searching.set(false);
     }
   }
 
+  private async loadCatalogSource<K extends 'shopping' | 'divar' | 'travel'>(
+    sources: NocheSearchSource[],
+    key: K,
+    request: Promise<NonNullable<NocheCatalogResult[K]>>,
+  ): Promise<void> {
+    try {
+      const response = await request;
+      this.catalogResult.update(
+        (result) => result && { ...result, [key]: response },
+      );
+    } catch {
+      const labels = sources
+        .map((source) => this.sourceLabels[source])
+        .join('، ');
+      this.catalogResult.update(
+        (result) =>
+          result && {
+            ...result,
+            warnings: [
+              ...result.warnings,
+              `دریافت نتیجه از «${labels}» ممکن نشد.`,
+            ],
+          },
+      );
+    }
+  }
+
   protected async runTravelSearch(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.searching() || this.thinking()) return;
     this.understood.set(null);
     await this.searchTravel();
   }
 
-  private async searchTravel(): Promise<void> {
-    const origin = this.travelOrigin().trim();
-    const destination = this.travelDest().trim();
-    if (!origin || !destination) return;
+  private hasTravelRoute(): boolean {
+    return (
+      this.travelOrigin().trim().length >= 2 &&
+      this.travelDest().trim().length >= 2 &&
+      !!this.travelDate()
+    );
+  }
 
-    this.searching.set(true);
-    try {
-      const pax = Math.min(
+  private buildTravelQuery(): NocheTravelQuery | null {
+    if (!this.hasTravelRoute()) return null;
+    return {
+      mode: this.travelMode(),
+      origin: this.travelOrigin().trim(),
+      destination: this.travelDest().trim(),
+      date: this.travelDate(),
+      passengers: Math.min(
         Math.max(Number(this.travelPassengers()) || 1, 1),
         9,
-      );
-      const body = {
-        mode: this.travelMode(),
-        origin,
-        destination,
-        date: this.travelDate(),
-        passengers: pax,
-      };
-      const dateTo = this.travelDateTo();
-      if (dateTo && dateTo !== body.date) {
-        const range = await firstValueFrom(
-          this.http.post<NocheTravelRangeResult>(
-            `${this.api}/noche/search/travel/range`,
-            { ...body, dateTo },
-          ),
-        );
-        this.travelRange.set(range);
-        this.travelResult.set(null);
-        this.refreshSuggestions();
-        return;
-      }
-      const result = await firstValueFrom(
-        this.http.post<NocheTravelResult>(
-          `${this.api}/noche/search/travel`,
-          body,
+      ),
+    };
+  }
+
+  private fetchTravel(body: NocheTravelQuery): Promise<NocheTripResult> {
+    const dateTo = this.travelDateTo();
+    if (dateTo && dateTo !== body.date) {
+      return firstValueFrom(
+        this.http.post<NocheTravelRangeResult>(
+          `${this.api}/noche/search/travel/range`,
+          { ...body, dateTo },
         ),
       );
-      this.travelRange.set(null);
-      this.travelResult.set(result);
+    }
+    return firstValueFrom(
+      this.http.post<NocheTravelResult>(
+        `${this.api}/noche/search/travel`,
+        body,
+      ),
+    );
+  }
+
+  private async searchTravel(): Promise<void> {
+    const query = this.buildTravelQuery();
+    if (!query || this.searching()) return;
+    this.searching.set(true);
+    try {
+      this.travelResult.set(await this.fetchTravel(query));
       this.refreshSuggestions();
     } catch (error) {
       aioToast.error(apiErrorMessage(error, 'جست‌وجوی بلیط با خطا مواجه شد.'));
@@ -1632,11 +2006,18 @@ export class NochePage {
     }
   }
 
-  /** Highlights the cheapest day when several days were searched. */
-  protected isCheapestDay(day: NocheTravelResult): boolean {
-    const range = this.travelRange();
+  protected tripDays(result: NocheTripResult): NocheTravelResult[] {
+    return 'days' in result ? result.days : [result];
+  }
+
+  protected isCheapestDay(
+    result: NocheTravelResult,
+    range: NocheTravelRangeResult | null,
+  ): boolean {
     return (
-      !!range && range.days.length > 1 && range.cheapestDate === day.query.date
+      !!range &&
+      range.days.length > 1 &&
+      range.cheapestDate === result.query.date
     );
   }
 
@@ -1668,33 +2049,25 @@ export class NochePage {
     globalThis.open?.(url, '_blank', 'noopener,noreferrer');
   }
 
-  protected async pinShopping(result: NocheShoppingResult): Promise<void> {
-    this.pinning.set(true);
-    try {
-      await firstValueFrom(
-        this.http.post<NocheWatchDto>(`${this.api}/noche/watches`, {
-          domain: 'shopping',
-          shopping: result.query,
-          // Strictly OFF by default until user explicitly turns on "خبرم کن"
-          notifyOnChange: false,
-        }),
-      );
-      aioToast.success('در داشبورد «رصدهای من» پین شد (هشدار خاموش است).');
-      this.watches.reload();
-    } catch (error) {
-      aioToast.error(apiErrorMessage(error, 'پین کردن کارت رصد ناموفق بود.'));
-    } finally {
-      this.pinning.set(false);
-    }
+  protected pinShopping(result: NocheShoppingResult): Promise<void> {
+    return this.pin({ domain: 'shopping', shopping: result.query });
   }
 
-  protected async pinTravel(result: NocheTravelResult): Promise<void> {
+  protected pinDivar(result: NocheDivarResult): Promise<void> {
+    return this.pin({ domain: 'divar', divar: result.query });
+  }
+
+  protected pinTravel(result: NocheTravelResult): Promise<void> {
+    return this.pin({ domain: 'travel', travel: result.query });
+  }
+
+  private async pin(input: CreateNocheWatchInput): Promise<void> {
     this.pinning.set(true);
     try {
       await firstValueFrom(
         this.http.post<NocheWatchDto>(`${this.api}/noche/watches`, {
-          domain: 'travel',
-          travel: result.query,
+          ...input,
+          // Strictly off until the user turns on «خبرم کن».
           notifyOnChange: false,
         }),
       );
