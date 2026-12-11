@@ -1,21 +1,23 @@
 import { z } from 'zod';
 
+export function normalizeHttpProxyUrl(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed || !/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.hostname ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
 const httpProxyUrl = (name: string) =>
   z
-    .union([
-      z.literal(''),
-      z.string().refine(
-        (value) => {
-          try {
-            const parsed = new URL(value);
-            return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-          } catch {
-            return false;
-          }
-        },
-        { message: `${name} must be an http:// or https:// URL` },
-      ),
-    ])
+    .string()
+    .trim()
+    .refine((value) => value === '' || normalizeHttpProxyUrl(value) !== null, {
+      message: `${name} must be an http:// or https:// URL`,
+    })
     .optional();
 
 export const envSchema = z.object({

@@ -37,6 +37,10 @@ describe.each(['SMTP_PROXY_URL', 'NOCHE_PROXY_URL'] as const)(
         [key]: '127.0.0.1:7890',
       });
       expect(schemeless.success).toBe(false);
+      expect(
+        envSchema.safeParse({ ...baseEnv, [key]: 'http:proxy.example.test' })
+          .success,
+      ).toBe(false);
     });
   },
 );

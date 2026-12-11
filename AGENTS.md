@@ -1179,9 +1179,10 @@ contain`). Works on the web, the PWA and the current Android shell without a new
      `TRIAL_ENDING`) without «لغو۱۱». Password change and password reset themselves (and email security notices)
      stay intact; only the post-change SMS notice is removed.
 
-212. **Route Noche AlanChand (چند) and Bonbast (بن‌بست) price traffic through the local proxy (2026-12-11).**
-     Per owner instruction (Poshtetgarm channel, message `6b7b3e0e-8ff5-4b8f-9f2b-932c17602efb`, task PG-058:
-     «فقط باید بدونی ک چند و بن بست باید از پشت پراکسی رد شه ترافیکشون»), outbound requests for `bonbast` and
-     `alanchand` in `NochePricesClient` route through the server's local HTTP proxy (`NOCHE_PROXY_URL`, defaulting
-     to `http://127.0.0.1:7890` in `deploy/compose.yml`, falling back to `SMTP_PROXY_URL` if unset) via `undici`
-     `ProxyAgent`, while domestic feeds (`tgju`, `pricetoday`) stay direct.
+212. **Route Noche Chand (چند) and Bonbast (بن‌بست) price traffic through the local proxy (2026-12-11).**
+     The owner requested proxying these two sources (PG-058, channel message `6b7b3e0e-8ff5-4b8f-9f2b-932c17602efb`)
+     and clarified that Chand is distinct from AlanChand (`ccacd1cb-390a-4441-9692-f0f902661d39`). Bonbast uses
+     the local HTTP proxy with no direct fallback or logging of its proxy endpoint or credentials. AlanChand,
+     TGJU and PriceToDay connect directly. Route any future server-side Chand rate feed through that same proxy.
+     The public Chand website supplies an app link only. `NOCHE_PROXY_URL` defaults to the local proxy in production
+     Compose and falls back to `SMTP_PROXY_URL` when unset in the API.
