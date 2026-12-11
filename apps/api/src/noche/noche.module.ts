@@ -3,6 +3,7 @@ import { PushModule } from '../push/push.module';
 import { NocheAccessGuard, NocheAccessService } from './noche-access';
 import { NocheCache } from './noche-cache';
 import { NocheDivarClient } from './noche-divar.client';
+import { NocheHistoryService } from './noche-history.service';
 import { NochePricesClient } from './noche-prices.client';
 import { NocheLocationsService } from './noche-locations';
 import { NocheController } from './noche.controller';
@@ -25,6 +26,7 @@ import { NocheWatchService } from './noche-watch.service';
     NochePricesClient,
     NocheWatchService,
     NocheUnderstandService,
+    NocheHistoryService,
   ],
   exports: [
     NocheAccessService,

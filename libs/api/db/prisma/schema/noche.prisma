@@ -35,3 +35,21 @@ model NocheWatch {
   @@index([paused, lastCheckedAt])
   @@map("noche_watches")
 }
+
+/// One Noche search by one user (PG-050). Private to that user; used only for their own suggestions.
+model NocheSearch {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 'shopping' | 'travel' | 'divar' | 'prices'
+  domain      String   @db.VarChar(16)
+  /// Normalized key without dates, so repeats of the same search group together.
+  key         String   @db.VarChar(200)
+  /// Normalized query (JSON) as it was searched.
+  queryJson   Json
+  resultCount Int?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("noche_searches")
+}

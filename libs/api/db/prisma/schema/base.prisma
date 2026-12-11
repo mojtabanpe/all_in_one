@@ -105,6 +105,7 @@ model User {
   aiPresets UserAiPreset[]
   aiUsage   AiUsageDay[]
   nocheWatches NocheWatch[]
+  nocheSearches NocheSearch[]
 
   @@index([vpnSyncAt])
   @@map("users")

@@ -1,4 +1,10 @@
-import { provideHttpClient } from '@angular/common/http';
+import {
+  type HttpInterceptorFn,
+  HttpResponse,
+  provideHttpClient,
+  withInterceptors,
+} from '@angular/common/http';
+import { of } from 'rxjs';
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -16,6 +22,7 @@ import {
   type NocheDivarResult,
   type NochePricesResult,
   type NocheShoppingResult,
+  type NocheSuggestionsResult,
   type NocheWatchDto,
 } from '@all-in-one/shared/schemas';
 import {
@@ -26,6 +33,34 @@ import {
 import { nocheGuard } from './noche.guard';
 import { NochePage } from './noche';
 import { previewableUrl } from './noche-preview';
+
+/**
+ * Personal suggestions (PG-050) are answered here, so every page test sees the server's reply without
+ * a pending request; `suggestionsReply` sets what the server returns and `suggestionCalls` counts asks.
+ */
+const NO_SUGGESTIONS: NocheSuggestionsResult = {
+  suggestions: [],
+  historyCount: 0,
+  source: 'none',
+};
+let suggestionsReply: NocheSuggestionsResult = NO_SUGGESTIONS;
+const suggestionCalls: string[] = [];
+const suggestionsStub: HttpInterceptorFn = (req, next) => {
+  if (
+    req.url.endsWith('/noche/suggestions') ||
+    req.url.endsWith('/noche/history')
+  ) {
+    suggestionCalls.push(`${req.method} ${req.url}`);
+    if (req.method === 'DELETE') {
+      suggestionsReply = NO_SUGGESTIONS;
+      return of(
+        new HttpResponse({ status: 200, body: { ok: true, deleted: 3 } }),
+      );
+    }
+    return of(new HttpResponse({ status: 200, body: suggestionsReply }));
+  }
+  return next(req);
+};
 
 describe('nocheGuard', () => {
   afterEach(() => TestBed.resetTestingModule());
@@ -78,7 +113,7 @@ describe('NochePage', () => {
     TestBed.configureTestingModule({
       imports: [NochePage],
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withInterceptors([suggestionsStub])),
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: API_BASE_URL, useValue: '/api' },
@@ -144,13 +179,16 @@ describe('NochePage', () => {
 });
 
 describe('NochePage AI step, images and preview (PG-044)', () => {
-  afterEach(() => TestBed.resetTestingModule());
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    suggestionsReply = NO_SUGGESTIONS;
+  });
 
   function setup() {
     TestBed.configureTestingModule({
       imports: [NochePage],
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withInterceptors([suggestionsStub])),
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: API_BASE_URL, useValue: '/api' },
@@ -408,6 +446,113 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     expect(header.textContent).toContain('۴٬۰۰۰٬۰۰۰');
   });
 
+  it('shows no suggestions at all for a user without search history (PG-050)', async () => {
+    suggestionsReply = NO_SUGGESTIONS;
+    const { el, settle } = setup();
+    await settle();
+    expect(
+      el.querySelectorAll('[data-testid="noche-suggestion"]'),
+    ).toHaveLength(0);
+    expect(el.querySelector('[data-testid="noche-clear-history"]')).toBeNull();
+    const text = el.textContent ?? '';
+    for (const fixed of [
+      'پژو ۲۰۷',
+      'قیمت دلار و سکه امروز',
+      'قطار تهران به اصفهان',
+    ])
+      expect(text).not.toContain(fixed);
+  });
+
+  it('shows the personal suggestions, sends a tapped one to the AI step and asks again after a search (PG-050)', async () => {
+    suggestionsReply = {
+      suggestions: [
+        {
+          id: 'c1',
+          domain: 'travel',
+          text: 'پرواز تهران به سیرجان فردا',
+          reason: 'این هفته ۳ بار گشتی',
+        },
+        {
+          id: 'c2',
+          domain: 'shopping',
+          text: 'گوشی سامسونگ A55 تا ۲۰ میلیون',
+          reason: 'جست‌وجوی اخیرت',
+        },
+      ],
+      historyCount: 4,
+      source: 'ai',
+    };
+    const { http, el, settle } = setup();
+    await settle();
+    const chips = el.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="noche-suggestion"]',
+    );
+    expect([...chips].map((c) => c.textContent?.trim())).toEqual([
+      'پرواز تهران به سیرجان فردا',
+      'گوشی سامسونگ A55 تا ۲۰ میلیون',
+    ]);
+    expect(chips[0].title).toBe('این هفته ۳ بار گشتی');
+
+    const asked = suggestionCalls.length;
+    suggestionsReply = {
+      ...suggestionsReply,
+      suggestions: [suggestionsReply.suggestions[1]],
+    };
+    chips[1].click();
+    const understand = http.expectOne('/api/noche/understand');
+    expect(understand.request.body.text).toBe('گوشی سامسونگ A55 تا ۲۰ میلیون');
+    understand.flush({
+      kind: 'shopping',
+      summary: 'گوشی سامسونگ A55',
+      shopping: { query: 'گوشی سامسونگ A55', maxPriceToman: 20_000_000 },
+    });
+    await settle();
+    http.expectOne('/api/noche/search/shopping').flush(shoppingResult([]));
+    await settle();
+    await settle();
+    expect(suggestionCalls.length).toBeGreaterThan(asked);
+    expect(
+      el.querySelectorAll('[data-testid="noche-suggestion"]'),
+    ).toHaveLength(1);
+  });
+
+  it('clears the search history only after a second tap and then shows no suggestions (PG-050)', async () => {
+    suggestionsReply = {
+      suggestions: [
+        {
+          id: 'c1',
+          domain: 'prices',
+          text: 'قیمت طلا و دلار امروز',
+          reason: 'جست‌وجوی اخیرت',
+        },
+      ],
+      historyCount: 1,
+      source: 'history',
+    };
+    const { el, settle } = setup();
+    await settle();
+    const before = suggestionCalls.filter((c) => c.startsWith('DELETE')).length;
+    el.querySelector<HTMLButtonElement>(
+      '[data-testid="noche-clear-history"]',
+    )!.click();
+    await settle();
+    expect(suggestionCalls.filter((c) => c.startsWith('DELETE'))).toHaveLength(
+      before,
+    );
+    el.querySelector<HTMLButtonElement>(
+      '[data-testid="noche-clear-history-yes"]',
+    )!.click();
+    await settle();
+    await settle();
+    expect(suggestionCalls.filter((c) => c.startsWith('DELETE'))).toHaveLength(
+      before + 1,
+    );
+    expect(
+      el.querySelectorAll('[data-testid="noche-suggestion"]'),
+    ).toHaveLength(0);
+    expect(el.querySelector('[data-testid="noche-clear-history"]')).toBeNull();
+  });
+
   it('shows product images (no referrer, lazy) with a placeholder when an image fails', async () => {
     const { http, el, settle, typePrompt, ask } = setup();
     typePrompt('گوشی سامسونگ');
@@ -614,7 +759,7 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
     TestBed.configureTestingModule({
       imports: [NochePage],
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withInterceptors([suggestionsStub])),
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: API_BASE_URL, useValue: '/api' },
