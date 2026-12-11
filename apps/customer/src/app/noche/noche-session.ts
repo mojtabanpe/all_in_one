@@ -57,6 +57,8 @@ export class NocheSessionState {
   // Filters specific to classified listings.
   readonly divarCity = signal('تهران');
   readonly divarCategory = signal<NocheDivarCategory | ''>('');
+  /** PG-062: Divar «آگهی‌دهنده: شخصی» (no agencies, dealers or shops). */
+  readonly divarPersonalOnly = signal(false);
 }
 
 /**

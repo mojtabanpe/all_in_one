@@ -48,6 +48,7 @@ const divarQueryInput = {
     .max(MAX_NOCHE_DIVAR_PRICE_TOMAN)
     .optional(),
   limit: z.number().int().min(1).max(20).optional(),
+  personalOnly: z.boolean().optional(),
 };
 
 /**
@@ -124,7 +125,7 @@ export function nocheTools(sink: ToolSink, deps: NocheToolDeps): void {
     'noche_search_divar',
     {
       description:
-        'Search Divar (divar.ir) classified ads in one Iranian city, optionally by category and price range in Toman. Read-only: returns titles, asking prices, place/age and links; never seller phone numbers.',
+        "Search Divar (divar.ir) classified ads in one Iranian city, optionally by category and price range in Toman. Read-only: returns titles, asking prices, place/age and links; never seller phone numbers. personalOnly=true keeps only private sellers (no agencies, car dealers or shops) using Divar's own advertiser filter; personalFilter.status says whether Divar could apply it ('unsupported' = results are not filtered).",
       scope: 'noche:read',
       kind: 'read',
       input: divarQueryInput,

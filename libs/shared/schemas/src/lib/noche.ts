@@ -119,6 +119,11 @@ export const nocheDivarQuerySchema = z.object({
   minPriceToman: z.optional(divarPriceField),
   maxPriceToman: z.optional(divarPriceField),
   limit: z.optional(z.number().check(z.int(), z.minimum(1), z.maximum(20))),
+  /**
+   * PG-062: only ads from private sellers, via Divar's own advertiser filter
+   * («آگهی‌دهنده: شخصی»; no agencies, car dealers or shops).
+   */
+  personalOnly: z.optional(z.boolean()),
 });
 export type NocheDivarQuery = z.infer<typeof nocheDivarQuerySchema>;
 
@@ -235,9 +240,22 @@ export interface NocheDivarItem {
   url: string;
 }
 
+/**
+ * How «فقط آگهی‌های شخصی» was handled (PG-062). `applied`: Divar itself filtered
+ * by advertiser in `category`. `unsupported`: Divar has no advertiser filter for
+ * this search, so the items are NOT filtered. `unavailable`: Divar failed.
+ */
+export interface NocheDivarPersonalFilter {
+  status: 'applied' | 'unsupported' | 'unavailable';
+  /** Divar category the filter ran in, e.g. `light` or `apartment-sell`. */
+  category?: string;
+}
+
 export interface NocheDivarResult {
   query: NocheDivarQuery;
   cityName: string;
+  /** Present only when `query.personalOnly` was requested. */
+  personalFilter?: NocheDivarPersonalFilter;
   items: NocheDivarItem[];
   lowestPriceToman: number | null;
   cached: boolean;
