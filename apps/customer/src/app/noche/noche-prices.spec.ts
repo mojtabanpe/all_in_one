@@ -1,0 +1,235 @@
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import {
+  NOCHE_PRICE_SOURCE_CATALOG,
+  type NochePriceSourceInfo,
+  type NochePricesResult,
+} from '@all-in-one/shared/schemas';
+import { API_BASE_URL } from '@all-in-one/web/shared';
+import { NochePricesPanel } from './noche-prices';
+
+function buildSources(enabled: string[]): NochePriceSourceInfo[] {
+  return NOCHE_PRICE_SOURCE_CATALOG.map((meta) => ({
+    ...meta,
+    builtin: true,
+    adapter: meta.id,
+    enabled: enabled.includes(meta.id),
+  }));
+}
+
+function sampleResponse(
+  over: Partial<NochePricesResult> = {},
+): NochePricesResult {
+  return {
+    items: [
+      {
+        id: 'usd',
+        label: 'دلار آزاد',
+        value: 291_000,
+        unit: 'toman',
+        change: 1_500,
+        changePercent: 0.52,
+        direction: 'up',
+        updatedAt: '2026-12-11T10:00:00.000Z',
+        sourceId: 'tgju',
+        sourceLabel: 'TGJU',
+        sourceUrl: 'https://www.tgju.org/',
+      },
+      {
+        id: 'coin_emami',
+        label: 'سکه امامی',
+        value: 263_320_000,
+        unit: 'toman',
+        change: -100_000,
+        changePercent: -0.04,
+        direction: 'down',
+        sourceId: 'tgju',
+        sourceLabel: 'TGJU',
+        sourceUrl: 'https://www.tgju.org/',
+      },
+    ],
+    source: 'TGJU',
+    sourceUrl: 'https://www.tgju.org/',
+    fetchedAt: '2026-12-11T10:05:00.000Z',
+    cached: false,
+    stale: false,
+    warnings: [],
+    prefs: {
+      enabledSources: ['tgju'],
+      customSources: [],
+      cards: [
+        { id: 'usd', sourceId: 'tgju' },
+        { id: 'coin_emami', sourceId: 'tgju' },
+      ],
+    },
+    sources: buildSources(['tgju']),
+    customized: false,
+    ...over,
+  };
+}
+
+describe('NochePricesPanel customisation & multi-source (PG-057)', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  async function setup(initial = sampleResponse()) {
+    TestBed.configureTestingModule({
+      imports: [NochePricesPanel],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: API_BASE_URL, useValue: '/api' },
+      ],
+    });
+    const fixture = TestBed.createComponent(NochePricesPanel);
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    TestBed.tick();
+    http.expectOne('/api/noche/prices').flush(initial);
+    const settle = async () => {
+      await fixture.whenStable();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
+    };
+    await settle();
+    const el = fixture.nativeElement as HTMLElement;
+    return { fixture, http, el, settle };
+  }
+
+  it('removes a card and persists updated prefs via PUT /api/noche/prices/prefs', async () => {
+    const { http, el, settle } = await setup();
+    const cards = el.querySelectorAll('[data-testid="noche-price"]');
+    expect(cards).toHaveLength(2);
+
+    const removeBtn = cards[1].querySelector<HTMLButtonElement>(
+      '[data-testid="noche-price-remove"]',
+    );
+    expect(removeBtn).not.toBeNull();
+    removeBtn?.click();
+
+    const put = http.expectOne('/api/noche/prices/prefs');
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body.cards).toEqual([{ id: 'usd', sourceId: 'tgju' }]);
+    put.flush(
+      sampleResponse({
+        items: [sampleResponse().items[0]],
+        prefs: {
+          enabledSources: ['tgju'],
+          customSources: [],
+          cards: [{ id: 'usd', sourceId: 'tgju' }],
+        },
+        customized: true,
+      }),
+    );
+    await settle();
+
+    expect(el.querySelectorAll('[data-testid="noche-price"]')).toHaveLength(1);
+    expect(
+      el.querySelector('[data-testid="noche-prices-reset"]'),
+    ).not.toBeNull();
+  });
+
+  it('adds Bonbast & AlanChand sources, changes a card source, and resets to default', async () => {
+    const withBonbast = sampleResponse({
+      prefs: {
+        enabledSources: ['tgju', 'bonbast', 'alanchand'],
+        customSources: [],
+        cards: [
+          { id: 'usd', sourceId: 'tgju' },
+          { id: 'coin_emami', sourceId: 'tgju' },
+        ],
+      },
+      sources: buildSources(['tgju', 'bonbast', 'alanchand']),
+      customized: true,
+    });
+    const { http, el, settle } = await setup(withBonbast);
+
+    // Open per-card source switcher on USD card and choose Bonbast.
+    const srcBtn = el.querySelector<HTMLButtonElement>(
+      '[data-price-id="usd"] [data-testid="noche-price-source-btn"]',
+    );
+    srcBtn?.click();
+    await settle();
+
+    const bonbastOption = document.querySelector<HTMLButtonElement>(
+      '[data-source-option="bonbast"]',
+    );
+    expect(bonbastOption?.textContent).toContain('بن‌بست');
+    bonbastOption?.click();
+
+    const put = http.expectOne('/api/noche/prices/prefs');
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body.cards[0]).toEqual({
+      id: 'usd',
+      sourceId: 'bonbast',
+    });
+    put.flush(
+      sampleResponse({
+        items: [
+          {
+            ...sampleResponse().items[0],
+            value: 290_800,
+            sourceId: 'bonbast',
+            sourceLabel: 'بن‌بست',
+            sourceUrl: 'https://www.bonbast.com/',
+          },
+          sampleResponse().items[1],
+        ],
+        source: 'بن‌بست، TGJU',
+        prefs: {
+          enabledSources: ['tgju', 'bonbast', 'alanchand'],
+          customSources: [],
+          cards: [
+            { id: 'usd', sourceId: 'bonbast' },
+            { id: 'coin_emami', sourceId: 'tgju' },
+          ],
+        },
+        sources: buildSources(['tgju', 'bonbast', 'alanchand']),
+        customized: true,
+      }),
+    );
+    await settle();
+
+    const usdCard = el.querySelector('[data-price-id="usd"]');
+    expect(usdCard?.textContent).toContain('۲۹۰٬۸۰۰ تومان');
+    expect(usdCard?.textContent).toContain('بن‌بست');
+
+    // Reset back to defaults via DELETE /api/noche/prices/prefs.
+    const resetBtn = el.querySelector<HTMLButtonElement>(
+      '[data-testid="noche-prices-reset"]',
+    );
+    resetBtn?.click();
+    const del = http.expectOne('/api/noche/prices/prefs');
+    expect(del.request.method).toBe('DELETE');
+    del.flush(sampleResponse());
+    await settle();
+    expect(el.querySelector('[data-testid="noche-prices-reset"]')).toBeNull();
+  });
+
+  it('adds a missing card via the Add Card dialog and saves it', async () => {
+    const { http, el, settle } = await setup();
+    const addBtn = el.querySelector<HTMLButtonElement>(
+      '[data-testid="noche-prices-add-card"]',
+    );
+    addBtn?.click();
+    await settle();
+
+    const addGold = document.querySelector<HTMLButtonElement>(
+      '[data-add-id="gold_18k"]',
+    );
+    expect(addGold).not.toBeNull();
+    addGold?.click();
+
+    const put = http.expectOne('/api/noche/prices/prefs');
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body.cards.map((c: { id: string }) => c.id)).toContain(
+      'gold_18k',
+    );
+    put.flush(sampleResponse({ customized: true }));
+    await settle();
+  });
+});

@@ -245,7 +245,7 @@ export interface NocheDivarResult {
   fetchedAt: string;
 }
 
-/** Gold, coin and currency rates (PG-047). */
+/** Gold, coin and currency rates (PG-047, customisable per account in PG-057). */
 export const NOCHE_PRICE_IDS = [
   'usd',
   'eur',
@@ -261,10 +261,135 @@ export const NOCHE_PRICE_IDS = [
 ] as const;
 export type NochePriceId = (typeof NOCHE_PRICE_IDS)[number];
 
+/** Built-in live market data sources supported by Noocheh (PG-057). */
+export const NOCHE_BUILTIN_PRICE_SOURCES = [
+  'tgju',
+  'bonbast',
+  'alanchand',
+  'pricetoday',
+] as const;
+export type NocheBuiltinPriceSourceId =
+  (typeof NOCHE_BUILTIN_PRICE_SOURCES)[number];
+
+export interface NochePriceSourceMeta {
+  id: NocheBuiltinPriceSourceId;
+  label: string;
+  shortLabel: string;
+  host: string;
+  url: string;
+  supportedIds: readonly NochePriceId[];
+}
+
+const BONBAST_ALANCHAND_IDS: readonly NochePriceId[] = [
+  'usd',
+  'eur',
+  'coin_emami',
+  'coin_bahar',
+  'coin_half',
+  'coin_quarter',
+  'coin_gram',
+  'gold_18k',
+  'gold_mesghal',
+  'gold_ounce',
+];
+
+export const NOCHE_PRICE_SOURCE_CATALOG: readonly NochePriceSourceMeta[] = [
+  {
+    id: 'tgju',
+    label: 'شبکه طلا و ارز (TGJU)',
+    shortLabel: 'TGJU',
+    host: 'tgju.org',
+    url: 'https://www.tgju.org/',
+    supportedIds: NOCHE_PRICE_IDS,
+  },
+  {
+    id: 'bonbast',
+    label: 'بن‌بست (Bonbast)',
+    shortLabel: 'بن‌بست',
+    host: 'bonbast.com',
+    url: 'https://www.bonbast.com/',
+    supportedIds: BONBAST_ALANCHAND_IDS,
+  },
+  {
+    id: 'alanchand',
+    label: 'چند / الان چند؟ (AlanChand)',
+    shortLabel: 'چند',
+    host: 'alanchand.com',
+    url: 'https://alanchand.com/currencies-price',
+    supportedIds: BONBAST_ALANCHAND_IDS,
+  },
+  {
+    id: 'pricetoday',
+    label: 'PriceToDay (فقط دلار)',
+    shortLabel: 'PriceToDay',
+    host: 'priceto.day',
+    url: 'https://priceto.day/',
+    supportedIds: ['usd'],
+  },
+];
+
+export const MAX_NOCHE_CUSTOM_PRICE_SOURCES = 8;
+
+const safeSourceIdField = z
+  .string()
+  .check(z.trim(), z.minLength(1), z.maxLength(40), z.regex(/^[a-z0-9:_-]+$/));
+
+export const nocheCustomPriceSourceSchema = z.object({
+  id: safeSourceIdField,
+  label: z.string().check(z.trim(), z.minLength(1), z.maxLength(40)),
+  url: z.string().check(z.trim(), z.minLength(8), z.maxLength(300)),
+});
+export type NocheCustomPriceSource = z.infer<
+  typeof nocheCustomPriceSourceSchema
+>;
+
+export const nochePriceCardPrefSchema = z.object({
+  id: z.enum(NOCHE_PRICE_IDS),
+  sourceId: safeSourceIdField,
+});
+export type NochePriceCardPref = z.infer<typeof nochePriceCardPrefSchema>;
+
+export const updateNochePricePrefsSchema = z.object({
+  enabledSources: z
+    .array(z.enum(NOCHE_BUILTIN_PRICE_SOURCES))
+    .check(z.maxLength(NOCHE_BUILTIN_PRICE_SOURCES.length)),
+  customSources: z
+    .array(nocheCustomPriceSourceSchema)
+    .check(z.maxLength(MAX_NOCHE_CUSTOM_PRICE_SOURCES)),
+  cards: z
+    .array(nochePriceCardPrefSchema)
+    .check(z.maxLength(NOCHE_PRICE_IDS.length)),
+});
+export type UpdateNochePricePrefsInput = z.infer<
+  typeof updateNochePricePrefsSchema
+>;
+export type NochePricePrefsDto = UpdateNochePricePrefsInput;
+
+export function defaultNochePricePrefs(): NochePricePrefsDto {
+  return {
+    enabledSources: ['tgju'],
+    customSources: [],
+    cards: NOCHE_PRICE_IDS.map((id) => ({ id, sourceId: 'tgju' })),
+  };
+}
+
+export interface NochePriceSourceInfo {
+  id: string;
+  label: string;
+  shortLabel: string;
+  host: string;
+  url: string;
+  builtin: boolean;
+  /** Resolved live rate parser, or 'link' for general websites without an automatic parser. */
+  adapter: NocheBuiltinPriceSourceId | 'link';
+  supportedIds: readonly NochePriceId[];
+  enabled: boolean;
+}
+
 export interface NochePriceItem {
   id: NochePriceId;
   label: string;
-  /** Toman, except the ounce, which is in US dollars. */
+  /** Toman, except the ounce, which is in US dollars. 0 when unavailable from chosen source. */
   value: number;
   unit: 'toman' | 'usd';
   /** Change since the previous close, in the same unit; may be 0. */
@@ -273,11 +398,19 @@ export interface NochePriceItem {
   direction: 'up' | 'down' | 'flat';
   /** Source's own update time (ISO), when it gives one. */
   updatedAt?: string;
+  /** Per-card source metadata (PG-057). */
+  sourceId?: string;
+  sourceLabel?: string;
+  sourceUrl?: string;
+  /** True when the chosen source failed or does not quote this asset. */
+  unavailable?: boolean;
+  /** Short Persian explanation when unavailable or served stale. */
+  note?: string;
 }
 
 export interface NochePricesResult {
   items: NochePriceItem[];
-  /** Human source name(s), e.g. «tgju.org». */
+  /** Human source name(s), e.g. «tgju.org» or «TGJU، بن‌بست». */
   source: string;
   sourceUrl: string;
   /** When we fetched these numbers (ISO). Older than now when served stale. */
@@ -286,6 +419,12 @@ export interface NochePricesResult {
   /** True when the live source failed and these are the last good numbers. */
   stale: boolean;
   warnings: string[];
+  /** Saved per-account card & source configuration (PG-057). */
+  prefs?: NochePricePrefsDto;
+  /** Full catalog of built-in + custom sources with enabled flags (PG-057). */
+  sources?: NochePriceSourceInfo[];
+  /** True when prefs differ from the default set of cards/sources. */
+  customized?: boolean;
 }
 
 export interface NocheWatchSnapshotItem {
@@ -379,6 +518,8 @@ export const NOCHE_PREVIEW_HOSTS = [
   'alibaba.ir',
   'divar.ir',
   'tgju.org',
+  'bonbast.com',
+  'alanchand.com',
   'priceto.day',
 ] as const;
 

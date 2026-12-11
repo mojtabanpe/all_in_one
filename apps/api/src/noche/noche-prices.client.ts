@@ -1,10 +1,15 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import type {
-  NochePriceId,
-  NochePriceItem,
-  NochePricesResult,
+import {
+  NOCHE_PRICE_SOURCE_CATALOG,
+  type NocheBuiltinPriceSourceId,
+  type NochePriceId,
+  type NochePriceItem,
+  type NochePricePrefsDto,
+  type NochePriceSourceInfo,
+  type NochePricesResult,
 } from '@all-in-one/shared/schemas';
 import { NocheCache } from './noche-cache';
+import { isPricePrefsCustomized } from './noche-price-prefs.service';
 import {
   describeError,
   failureWarning,
@@ -14,12 +19,16 @@ import {
 } from './noche-shopping.client';
 
 /**
- * Gold, coin and currency rates (PG-047). Main source: TGJU's public market
- * feed (the numbers on tgju.org). Backup for the dollar only: priceto.day.
- * When both fail, the last good numbers are shown with their real time.
+ * Gold, coin and currency rates (PG-047 & PG-057).
+ * Supports live fetching from TGJU, Bonbast, AlanChand (چند) and PriceToDay,
+ * with per-source caching, stale fallback and error isolation across sources.
  */
 const TGJU_URL = 'https://call1.tgju.org/ajax.json';
 const TGJU_PAGE = 'https://www.tgju.org/';
+const BONBAST_PAGE = 'https://www.bonbast.com/';
+const BONBAST_JSON_URL = 'https://www.bonbast.com/json';
+const ALANCHAND_CURRENCIES_URL = 'https://alanchand.com/currencies-price';
+const ALANCHAND_GOLD_URL = 'https://alanchand.com/gold-price';
 const PRICETODAY_USD_URL = 'https://api.priceto.day/v1/latest/irr/usd';
 const PRICETODAY_PAGE = 'https://priceto.day/';
 
@@ -32,30 +41,84 @@ const HEADERS = {
     'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
 };
 
+const HTML_HEADERS = {
+  Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+  'Accept-Language': 'fa-IR,fa;q=0.9,en;q=0.8',
+  'User-Agent': HEADERS['User-Agent'],
+};
+
 interface PriceDef {
   id: NochePriceId;
   tgjuKey: string;
+  bonbastKey?: string;
+  alanchandKey?: string;
   label: string;
   unit: 'toman' | 'usd';
 }
 
-/** Order here is the display order. TGJU quotes Rial; we show Toman. */
+/** Order here is the default display order. TGJU quotes Rial; Bonbast & AlanChand quote Toman. */
 export const NOCHE_PRICE_DEFS: readonly PriceDef[] = [
-  { id: 'usd', tgjuKey: 'price_dollar_rl', label: 'دلار آزاد', unit: 'toman' },
-  { id: 'eur', tgjuKey: 'price_eur', label: 'یورو', unit: 'toman' },
-  { id: 'coin_emami', tgjuKey: 'sekee', label: 'سکه امامی', unit: 'toman' },
+  {
+    id: 'usd',
+    tgjuKey: 'price_dollar_rl',
+    bonbastKey: 'usd1',
+    alanchandKey: 'c.usd',
+    label: 'دلار آزاد',
+    unit: 'toman',
+  },
+  {
+    id: 'eur',
+    tgjuKey: 'price_eur',
+    bonbastKey: 'eur1',
+    alanchandKey: 'c.eur',
+    label: 'یورو',
+    unit: 'toman',
+  },
+  {
+    id: 'coin_emami',
+    tgjuKey: 'sekee',
+    bonbastKey: 'emami1',
+    alanchandKey: 'g.sekkeh',
+    label: 'سکه امامی',
+    unit: 'toman',
+  },
   {
     id: 'coin_bahar',
     tgjuKey: 'sekeb',
+    bonbastKey: 'azadi1',
+    alanchandKey: 'g.bahar',
     label: 'سکه بهار آزادی',
     unit: 'toman',
   },
-  { id: 'coin_half', tgjuKey: 'nim', label: 'نیم سکه', unit: 'toman' },
-  { id: 'coin_quarter', tgjuKey: 'rob', label: 'ربع سکه', unit: 'toman' },
-  { id: 'coin_gram', tgjuKey: 'gerami', label: 'سکه گرمی', unit: 'toman' },
+  {
+    id: 'coin_half',
+    tgjuKey: 'nim',
+    bonbastKey: 'azadi1_2',
+    alanchandKey: 'g.nim',
+    label: 'نیم سکه',
+    unit: 'toman',
+  },
+  {
+    id: 'coin_quarter',
+    tgjuKey: 'rob',
+    bonbastKey: 'azadi1_4',
+    alanchandKey: 'g.rob',
+    label: 'ربع سکه',
+    unit: 'toman',
+  },
+  {
+    id: 'coin_gram',
+    tgjuKey: 'gerami',
+    bonbastKey: 'azadi1g',
+    alanchandKey: 'g.sek',
+    label: 'سکه گرمی',
+    unit: 'toman',
+  },
   {
     id: 'gold_18k',
     tgjuKey: 'geram18',
+    bonbastKey: 'gol18',
+    alanchandKey: 'g.18ayar',
     label: 'طلای ۱۸ عیار (هر گرم)',
     unit: 'toman',
   },
@@ -68,11 +131,25 @@ export const NOCHE_PRICE_DEFS: readonly PriceDef[] = [
   {
     id: 'gold_mesghal',
     tgjuKey: 'mesghal',
+    bonbastKey: 'mithqal',
+    alanchandKey: 'g.abshodeh',
     label: 'مثقال طلا',
     unit: 'toman',
   },
-  { id: 'gold_ounce', tgjuKey: 'ons', label: 'انس جهانی طلا', unit: 'usd' },
+  {
+    id: 'gold_ounce',
+    tgjuKey: 'ons',
+    bonbastKey: 'ounce',
+    alanchandKey: 'g.usd_xau',
+    label: 'انس جهانی طلا',
+    unit: 'usd',
+  },
 ];
+
+const DEF_BY_ID = new Map(NOCHE_PRICE_DEFS.map((def) => [def.id, def]));
+const SOURCE_META_BY_ID = new Map(
+  NOCHE_PRICE_SOURCE_CATALOG.map((meta) => [meta.id, meta]),
+);
 
 interface TgjuEntry {
   p?: string;
@@ -84,12 +161,27 @@ interface TgjuEntry {
 
 type Fresh = Omit<NochePricesResult, 'cached' | 'stale'>;
 
+interface SourceFetchOutcome {
+  sourceId: NocheBuiltinPriceSourceId;
+  itemsById: Map<NochePriceId, NochePriceItem>;
+  fetchedAt: string;
+  cached: boolean;
+  stale: boolean;
+  warning?: string;
+  ok: boolean;
+}
+
 @Injectable()
 export class NochePricesClient {
   private readonly logger = new Logger(NochePricesClient.name);
   private readonly fetchFn: NocheFetchFn;
-  /** Last complete answer, shown (marked stale) when every source fails. */
+  /** Last complete answer for legacy latest(), shown stale when every source fails. */
   private lastGood: Fresh | null = null;
+  /** Per-source last good snapshot, so one failing source degrades gracefully on its own. */
+  private readonly lastGoodBySource = new Map<
+    NocheBuiltinPriceSourceId,
+    { items: NochePriceItem[]; fetchedAt: string }
+  >();
 
   constructor(
     private readonly cache: NocheCache,
@@ -98,6 +190,7 @@ export class NochePricesClient {
     this.fetchFn = fetchFn ?? globalThis.fetch.bind(globalThis);
   }
 
+  /** Legacy single-feed latest() kept for MCP tools and backward compatibility. */
   async latest(options?: { force?: boolean }): Promise<NochePricesResult> {
     const { value, cached } = await this.cache.getOrFetch(
       'prices:latest',
@@ -128,6 +221,207 @@ export class NochePricesClient {
         'قیمت طلا و ارز فعلاً از هیچ منبعی دریافت نشد؛ کمی بعد دوباره امتحان کن.',
       ],
     };
+  }
+
+  /**
+   * Per-account customisable prices (PG-057): fetches only the distinct live
+   * adapters referenced by the user's cards in parallel and isolates failures.
+   */
+  async latestForPrefs(
+    prefs: NochePricePrefsDto,
+    sources: NochePriceSourceInfo[],
+    options?: { force?: boolean },
+  ): Promise<NochePricesResult> {
+    const sourceById = new Map(sources.map((src) => [src.id, src]));
+    const adaptersNeeded = new Set<NocheBuiltinPriceSourceId>();
+    for (const card of prefs.cards) {
+      const info = sourceById.get(card.sourceId);
+      if (info && info.adapter !== 'link') {
+        adaptersNeeded.add(info.adapter);
+      }
+    }
+
+    const outcomes = new Map<NocheBuiltinPriceSourceId, SourceFetchOutcome>();
+    await Promise.all(
+      [...adaptersNeeded].map(async (adapter) => {
+        outcomes.set(adapter, await this.fetchAdapterCached(adapter, options));
+      }),
+    );
+
+    const items: NochePriceItem[] = [];
+    const warnings: string[] = [];
+    const usedLabels: string[] = [];
+    let primaryUrl = TGJU_PAGE;
+    let anyCached = false;
+    let anyStale = false;
+    let latestFetchedAt = '';
+
+    for (const card of prefs.cards) {
+      const def = DEF_BY_ID.get(card.id);
+      if (!def) continue;
+      const info =
+        sourceById.get(card.sourceId) ?? sourceById.get('tgju') ?? sources[0];
+      const sourceLabel = info?.shortLabel ?? 'TGJU';
+      const sourceUrl = info?.url ?? TGJU_PAGE;
+      const sourceId = info?.id ?? 'tgju';
+
+      if (!usedLabels.includes(sourceLabel)) {
+        usedLabels.push(sourceLabel);
+        if (usedLabels.length === 1) primaryUrl = sourceUrl;
+      }
+
+      if (!info || info.adapter === 'link') {
+        items.push({
+          id: def.id,
+          label: def.label,
+          value: 0,
+          unit: def.unit,
+          change: 0,
+          changePercent: 0,
+          direction: 'flat',
+          sourceId,
+          sourceLabel,
+          sourceUrl,
+          unavailable: true,
+          note: 'منبع وب‌سایت سفارشی؛ برای مشاهدهٔ نرخ روی نام منبع بزن.',
+        });
+        continue;
+      }
+
+      const outcome = outcomes.get(info.adapter);
+      if (outcome?.cached) anyCached = true;
+      if (outcome?.stale) anyStale = true;
+      if (outcome && outcome.fetchedAt > latestFetchedAt) {
+        latestFetchedAt = outcome.fetchedAt;
+      }
+
+      const matched = outcome?.itemsById.get(def.id);
+      if (matched) {
+        items.push({
+          ...matched,
+          sourceId,
+          sourceLabel,
+          sourceUrl,
+          ...(outcome?.stale ? { note: 'آخرین نرخ ذخیره‌شدهٔ این منبع' } : {}),
+        });
+      } else {
+        const supportsAsset = info.supportedIds.includes(def.id);
+        items.push({
+          id: def.id,
+          label: def.label,
+          value: 0,
+          unit: def.unit,
+          change: 0,
+          changePercent: 0,
+          direction: 'flat',
+          sourceId,
+          sourceLabel,
+          sourceUrl,
+          unavailable: true,
+          note: supportsAsset
+            ? 'دریافت نرخ از این منبع الان ممکن نشد.'
+            : `${sourceLabel} نرخ این دارایی را ارائه نمی‌دهد.`,
+        });
+      }
+    }
+
+    for (const outcome of outcomes.values()) {
+      if (outcome.warning && !warnings.includes(outcome.warning)) {
+        warnings.push(outcome.warning);
+      }
+    }
+
+    return {
+      items,
+      source: usedLabels.length ? usedLabels.join('، ') : 'tgju.org',
+      sourceUrl: primaryUrl,
+      fetchedAt: latestFetchedAt || new Date().toISOString(),
+      cached: anyCached,
+      stale: anyStale,
+      warnings,
+      prefs,
+      sources,
+      customized: isPricePrefsCustomized(prefs),
+    };
+  }
+
+  private async fetchAdapterCached(
+    sourceId: NocheBuiltinPriceSourceId,
+    options?: { force?: boolean },
+  ): Promise<SourceFetchOutcome> {
+    const label = SOURCE_META_BY_ID.get(sourceId)?.label ?? sourceId;
+    let lastError: unknown = null;
+    const { value, cached } = await this.cache.getOrFetch(
+      `prices:source:${sourceId}`,
+      CACHE_TTL_MS,
+      async () => {
+        try {
+          const items = await this.fetchByAdapter(sourceId);
+          if (!items.length) return null;
+          const snapshot = { items, fetchedAt: new Date().toISOString() };
+          this.lastGoodBySource.set(sourceId, snapshot);
+          return snapshot;
+        } catch (error) {
+          lastError = error;
+          this.logger.warn(
+            `Noche prices ${sourceId} failed: ${describeError(error)}`,
+          );
+          return null;
+        }
+      },
+      { force: options?.force, cacheIf: (v) => v !== null },
+    );
+
+    if (value) {
+      return {
+        sourceId,
+        itemsById: new Map(value.items.map((item) => [item.id, item])),
+        fetchedAt: value.fetchedAt,
+        cached,
+        stale: false,
+        ok: true,
+      };
+    }
+
+    const fallback = this.lastGoodBySource.get(sourceId);
+    if (fallback) {
+      return {
+        sourceId,
+        itemsById: new Map(fallback.items.map((item) => [item.id, item])),
+        fetchedAt: fallback.fetchedAt,
+        cached: true,
+        stale: true,
+        warning: `منبع «${label}» الان پاسخ نداد؛ آخرین نرخ دریافت‌شده نمایش داده شد.`,
+        ok: false,
+      };
+    }
+
+    return {
+      sourceId,
+      itemsById: new Map(),
+      fetchedAt: new Date().toISOString(),
+      cached: false,
+      stale: false,
+      warning: lastError
+        ? failureWarning(label, lastError)
+        : `منبع «${label}» نرخی برنگرداند.`,
+      ok: false,
+    };
+  }
+
+  private async fetchByAdapter(
+    sourceId: NocheBuiltinPriceSourceId,
+  ): Promise<NochePriceItem[]> {
+    switch (sourceId) {
+      case 'tgju':
+        return this.fetchTgju();
+      case 'bonbast':
+        return this.fetchBonbast();
+      case 'alanchand':
+        return this.fetchAlanchand();
+      case 'pricetoday':
+        return [await this.fetchPricetodayUsd()];
+    }
   }
 
   /** null when no source gave any number (so nothing is cached). */
@@ -184,6 +478,65 @@ export class NochePricesClient {
     return parseTgju(body.current ?? {});
   }
 
+  private async fetchBonbast(): Promise<NochePriceItem[]> {
+    const pageRes = await this.fetchFn(BONBAST_PAGE, {
+      headers: HTML_HEADERS,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!pageRes.ok) throw new UpstreamHttpError('Bonbast', pageRes.status);
+    const html = await pageRes.text();
+    const paramMatch = /param["']?\s*:\s*["']([^"']+)["']/.exec(html);
+    if (!paramMatch?.[1]) {
+      throw new Error('Bonbast: missing param token');
+    }
+    const cookieHeader = extractCookieHeader(pageRes.headers);
+    const jsonRes = await this.fetchFn(BONBAST_JSON_URL, {
+      method: 'POST',
+      headers: {
+        ...HEADERS,
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        Referer: BONBAST_PAGE,
+        Origin: 'https://www.bonbast.com',
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+      },
+      body: new URLSearchParams({ param: paramMatch[1] }).toString(),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!jsonRes.ok) throw new UpstreamHttpError('Bonbast', jsonRes.status);
+    const data = (await jsonRes.json()) as Record<string, unknown>;
+    return parseBonbast(data);
+  }
+
+  private async fetchAlanchand(): Promise<NochePriceItem[]> {
+    const [currencies, gold] = await Promise.allSettled([
+      this.fetchHtml(ALANCHAND_CURRENCIES_URL, 'AlanChand'),
+      this.fetchHtml(ALANCHAND_GOLD_URL, 'AlanChand'),
+    ]);
+    const currenciesHtml =
+      currencies.status === 'fulfilled' ? currencies.value : '';
+    const goldHtml = gold.status === 'fulfilled' ? gold.value : '';
+    if (!currenciesHtml && !goldHtml) {
+      const reason =
+        currencies.status === 'rejected'
+          ? currencies.reason
+          : gold.status === 'rejected'
+            ? gold.reason
+            : new Error('AlanChand: empty response');
+      throw reason;
+    }
+    return parseAlanchand(currenciesHtml, goldHtml);
+  }
+
+  private async fetchHtml(url: string, provider: string): Promise<string> {
+    const res = await this.fetchFn(url, {
+      headers: HTML_HEADERS,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new UpstreamHttpError(provider, res.status);
+    return res.text();
+  }
+
   private async fetchPricetodayUsd(): Promise<NochePriceItem> {
     const res = await this.fetchFn(PRICETODAY_USD_URL, {
       headers: HEADERS,
@@ -211,10 +564,35 @@ export class NochePricesClient {
   }
 }
 
-function num(text: string | number | undefined): number | null {
+function extractCookieHeader(headers: Headers): string {
+  const getSetCookie = (headers as Headers & { getSetCookie?: () => string[] })
+    .getSetCookie;
+  const rawList =
+    typeof getSetCookie === 'function'
+      ? getSetCookie.call(headers)
+      : headers.get('set-cookie')
+        ? [headers.get('set-cookie') as string]
+        : [];
+  return rawList
+    .map((line) => line.split(';')[0]?.trim())
+    .filter(Boolean)
+    .join('; ');
+}
+
+function normalizeDigits(text: string): string {
+  return text
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u2212−]/g, '-')
+    .replace(/[٬,]/g, '')
+    .replace(/[%٪]/g, '')
+    .trim();
+}
+
+function num(text: string | number | unknown): number | null {
   if (typeof text === 'number') return Number.isFinite(text) ? text : null;
-  if (!text) return null;
-  const value = Number(text.replace(/,/g, ''));
+  if (typeof text !== 'string' || !text.trim()) return null;
+  const value = Number(normalizeDigits(text));
   return Number.isFinite(value) ? value : null;
 }
 
@@ -258,6 +636,93 @@ export function parseTgju(
       changePercent: sign * Math.abs(num(entry.dp) ?? 0),
       direction,
       ...(updatedAt ? { updatedAt } : {}),
+    });
+  }
+  return items;
+}
+
+/** Parses Bonbast's `/json` payload (values are already in Toman, ounce in USD). */
+export function parseBonbast(data: Record<string, unknown>): NochePriceItem[] {
+  const updatedAt =
+    typeof data['last_modified'] === 'string'
+      ? (() => {
+          const parsed = new Date(`${data['last_modified']} UTC`);
+          return Number.isNaN(parsed.getTime())
+            ? undefined
+            : parsed.toISOString();
+        })()
+      : undefined;
+
+  const items: NochePriceItem[] = [];
+  for (const def of NOCHE_PRICE_DEFS) {
+    if (!def.bonbastKey) continue;
+    const raw = num(data[def.bonbastKey]);
+    if (raw === null || raw <= 0) continue;
+    const value =
+      def.unit === 'toman' ? Math.round(raw) : Math.round(raw * 100) / 100;
+    items.push({
+      id: def.id,
+      label: def.label,
+      value,
+      unit: def.unit,
+      change: 0,
+      changePercent: 0,
+      direction: 'flat',
+      ...(updatedAt ? { updatedAt } : {}),
+    });
+  }
+  return items;
+}
+
+/** Parses AlanChand (`alanchand.com`) `data-live` attributes from currencies & gold HTML. */
+export function parseAlanchand(
+  currenciesHtml: string,
+  goldHtml: string,
+): NochePriceItem[] {
+  const values = new Map<string, { s?: number; p?: number }>();
+  const scan = (html: string) => {
+    const regex =
+      /data-live="([^"]+)"[^>]*data-f="([sp])"[^>]*>([^<]+)<|data-f="([sp])"[^>]*data-live="([^"]+)"[^>]*>([^<]+)</g;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(html)) !== null) {
+      const key = match[1] ?? match[5];
+      const field = (match[2] ?? match[4]) as 's' | 'p';
+      const parsed = num(match[3] ?? match[6]);
+      if (!key || parsed === null) continue;
+      const entry = values.get(key) ?? {};
+      if (entry[field] === undefined) entry[field] = parsed;
+      values.set(key, entry);
+    }
+  };
+  scan(currenciesHtml);
+  scan(goldHtml);
+
+  const items: NochePriceItem[] = [];
+  for (const def of NOCHE_PRICE_DEFS) {
+    if (!def.alanchandKey) continue;
+    const entry = values.get(def.alanchandKey);
+    if (!entry || entry.s === undefined || entry.s <= 0) continue;
+    const value =
+      def.unit === 'toman'
+        ? Math.round(entry.s)
+        : Math.round(entry.s * 100) / 100;
+    const pct = entry.p ?? 0;
+    const direction: NochePriceItem['direction'] =
+      pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat';
+    const estimatedChange =
+      pct !== 0
+        ? def.unit === 'toman'
+          ? Math.round((value * pct) / 100)
+          : Math.round(((value * pct) / 100) * 100) / 100
+        : 0;
+    items.push({
+      id: def.id,
+      label: def.label,
+      value,
+      unit: def.unit,
+      change: estimatedChange,
+      changePercent: pct,
+      direction,
     });
   }
   return items;

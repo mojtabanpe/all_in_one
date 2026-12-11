@@ -1,0 +1,302 @@
+import { BadRequestException } from '@nestjs/common';
+import type { PrismaService } from '@all-in-one/api/db';
+import {
+  defaultNochePricePrefs,
+  type NochePricePrefsDto,
+} from '@all-in-one/shared/schemas';
+import { NocheCache } from './noche-cache';
+import {
+  buildPriceSourceCatalog,
+  isPricePrefsCustomized,
+  NochePricePrefsService,
+  resolvePriceAdapter,
+  validateSafeCustomSourceUrl,
+} from './noche-price-prefs.service';
+import {
+  NochePricesClient,
+  parseAlanchand,
+  parseBonbast,
+} from './noche-prices.client';
+import type { NocheFetchFn } from './noche-shopping.client';
+
+const jsonRes = (
+  body: unknown,
+  status = 200,
+  headers?: Record<string, string>,
+) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', ...headers },
+  });
+
+describe('PG-057 multi-source price parsers', () => {
+  it('parses Bonbast JSON payload in Toman and USD ounce', () => {
+    const items = parseBonbast({
+      usd1: '290800',
+      eur1: '313650',
+      emami1: '262000000',
+      azadi1: '258000000',
+      azadi1_2: '138000000',
+      azadi1_4: '75000000',
+      azadi1g: '37000000',
+      gol18: '25728334',
+      mithqal: '111450000',
+      ounce: '3713.26',
+      last_modified: 'December 11, 2026 16:22',
+    });
+    const byId = Object.fromEntries(items.map((item) => [item.id, item]));
+    expect(items).toHaveLength(10);
+    expect(byId['usd'].value).toBe(290_800);
+    expect(byId['coin_emami'].value).toBe(262_000_000);
+    expect(byId['gold_18k'].value).toBe(25_728_334);
+    expect(byId['gold_ounce'].value).toBe(3713.26);
+    expect(byId['gold_ounce'].unit).toBe('usd');
+    expect(byId['usd'].updatedAt).toBe('2026-12-11T16:22:00.000Z');
+  });
+
+  it('parses AlanChand (چند) Persian digits and percent changes', () => {
+    const currenciesHtml = `
+      <b data-live="c.usd" data-f="s">۲۹۲,۲۰۰</b>
+      <bdi data-live="c.usd" data-f="p">−۰.۵۸%</bdi>
+      <b data-live="c.eur" data-f="s">۳۱۵,۲۰۰</b>
+      <bdi data-f="p" data-live="c.eur">+۱.۲۵%</bdi>
+    `;
+    const goldHtml = `
+      <span data-live="g.sekkeh" data-f="s">۲۵۹,۹۰۰,۰۰۰</span>
+      <span data-live="g.18ayar" data-f="s">۲۵,۶۸۴,۵۰۰</span>
+      <span data-live="g.usd_xau" data-f="s">۳,۷۰۴.۸۹</span>
+    `;
+    const items = parseAlanchand(currenciesHtml, goldHtml);
+    const byId = Object.fromEntries(items.map((item) => [item.id, item]));
+    expect(byId['usd'].value).toBe(292_200);
+    expect(byId['usd'].direction).toBe('down');
+    expect(byId['usd'].changePercent).toBe(-0.58);
+    expect(byId['eur'].value).toBe(315_200);
+    expect(byId['eur'].direction).toBe('up');
+    expect(byId['eur'].changePercent).toBe(1.25);
+    expect(byId['coin_emami'].value).toBe(259_900_000);
+    expect(byId['gold_18k'].value).toBe(25_684_500);
+    expect(byId['gold_ounce'].value).toBe(3704.89);
+  });
+});
+
+describe('PG-057 NochePricesClient.latestForPrefs', () => {
+  it('fetches distinct card sources in parallel and isolates one failing source', async () => {
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('tgju.org')) {
+        return jsonRes({
+          current: {
+            geram18: { p: '263392000', d: '1000000', dp: 0.38, dt: 'high' },
+          },
+        });
+      }
+      if (url.includes('alanchand.com/currencies-price')) {
+        return new Response('<b data-live="c.usd" data-f="s">۲۹۲,۲۰۰</b>');
+      }
+      if (url.includes('alanchand.com/gold-price')) {
+        return new Response(
+          '<b data-live="g.sekkeh" data-f="s">۲۵۹,۹۰۰,۰۰۰</b>',
+        );
+      }
+      if (url.includes('bonbast.com')) {
+        return new Response('unavailable', { status: 503 });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const prefs: NochePricePrefsDto = {
+      enabledSources: ['tgju', 'bonbast', 'alanchand'],
+      customSources: [
+        {
+          id: 'custom-site',
+          label: 'سایت دلخواه',
+          url: 'https://rates.example.com/',
+        },
+      ],
+      cards: [
+        { id: 'usd', sourceId: 'alanchand' },
+        { id: 'eur', sourceId: 'bonbast' },
+        { id: 'gold_18k', sourceId: 'tgju' },
+        { id: 'gold_24k', sourceId: 'alanchand' },
+        { id: 'coin_emami', sourceId: 'custom-site' },
+      ],
+    };
+
+    const client = new NochePricesClient(
+      new NocheCache(),
+      fetchMock as unknown as NocheFetchFn,
+    );
+    const sources = buildPriceSourceCatalog(prefs);
+    const res = await client.latestForPrefs(prefs, sources);
+
+    expect(res.items.map((item) => item.id)).toEqual([
+      'usd',
+      'eur',
+      'gold_18k',
+      'gold_24k',
+      'coin_emami',
+    ]);
+    expect(res.items[0]).toMatchObject({
+      id: 'usd',
+      value: 292_200,
+      sourceId: 'alanchand',
+      sourceLabel: 'چند',
+    });
+    expect(res.items[1]).toMatchObject({
+      id: 'eur',
+      unavailable: true,
+      sourceId: 'bonbast',
+      sourceLabel: 'بن‌بست',
+    });
+    expect(res.items[2]).toMatchObject({
+      id: 'gold_18k',
+      value: 26_339_200,
+      sourceId: 'tgju',
+      sourceLabel: 'TGJU',
+    });
+    expect(res.items[3]).toMatchObject({
+      id: 'gold_24k',
+      unavailable: true,
+      note: 'چند نرخ این دارایی را ارائه نمی‌دهد.',
+    });
+    expect(res.items[4]).toMatchObject({
+      id: 'coin_emami',
+      unavailable: true,
+      sourceId: 'custom-site',
+    });
+    expect(res.warnings.length).toBeGreaterThan(0);
+    expect(res.customized).toBe(true);
+  });
+
+  it('fetches Bonbast two-step token + cookie flow cleanly', async () => {
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://www.bonbast.com/') {
+        return new Response(
+          `<script>$.post('/json', {param: "abc,xyz,2026"}, fn)</script>`,
+          {
+            status: 200,
+            headers: { 'set-cookie': 'PHPSESSID=test123; path=/' },
+          },
+        );
+      }
+      if (url === 'https://www.bonbast.com/json') {
+        expect(init?.method).toBe('POST');
+        expect(String(init?.body)).toContain('param=abc%2Cxyz%2C2026');
+        const h = init?.headers as Record<string, string>;
+        expect(h['Cookie']).toContain('PHPSESSID=test123');
+        return jsonRes({ usd1: '290800', emami1: '262000000' });
+      }
+      return new Response('unexpected', { status: 404 });
+    });
+
+    const prefs: NochePricePrefsDto = {
+      enabledSources: ['bonbast'],
+      customSources: [],
+      cards: [{ id: 'usd', sourceId: 'bonbast' }],
+    };
+    const client = new NochePricesClient(
+      new NocheCache(),
+      fetchMock as unknown as NocheFetchFn,
+    );
+    const res = await client.latestForPrefs(
+      prefs,
+      buildPriceSourceCatalog(prefs),
+    );
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0].value).toBe(290_800);
+    expect(res.items[0].sourceLabel).toBe('بن‌بست');
+  });
+});
+
+describe('PG-057 SSRF guard & NochePricePrefsService', () => {
+  const publicLookup = async () => [{ address: '93.184.216.34' }];
+  const privateLookup = async () => [{ address: '10.0.0.5' }];
+
+  it.each([
+    'http://bonbast.com/',
+    'https://localhost/rates',
+    'https://127.0.0.1/',
+    'https://169.254.169.254/latest/meta-data/',
+    'https://192.168.1.1/',
+    'https://internal.local/',
+    'https://user:pass@bonbast.com/',
+    'https://bonbast.com:8443/',
+  ])('rejects unsafe custom source URL %s', async (badUrl) => {
+    await expect(
+      validateSafeCustomSourceUrl(badUrl, publicLookup),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('rejects a hostname whose DNS resolves to a private IP', async () => {
+    await expect(
+      validateSafeCustomSourceUrl('https://rebind.example.com/', privateLookup),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('accepts valid public HTTPS URLs and resolves known adapters', async () => {
+    const bonbast = await validateSafeCustomSourceUrl(
+      'https://www.bonbast.com/',
+      publicLookup,
+    );
+    expect(bonbast.host).toBe('www.bonbast.com');
+    expect(resolvePriceAdapter(bonbast.host)).toBe('bonbast');
+    expect(resolvePriceAdapter('alanchand.com')).toBe('alanchand');
+    expect(resolvePriceAdapter('rates.example.com')).toBe('link');
+  });
+
+  it('saves, reads and resets per-user price prefs in Prisma', async () => {
+    const store = new Map<string, unknown>();
+    const prisma = {
+      nochePricePrefs: {
+        findUnique: vi.fn(async ({ where }: { where: { userId: string } }) =>
+          store.has(where.userId)
+            ? { configJson: store.get(where.userId) }
+            : null,
+        ),
+        upsert: vi.fn(
+          async ({
+            where,
+            create,
+          }: {
+            where: { userId: string };
+            create: { configJson: unknown };
+          }) => {
+            store.set(where.userId, create.configJson);
+            return create;
+          },
+        ),
+        deleteMany: vi.fn(async ({ where }: { where: { userId: string } }) => {
+          store.delete(where.userId);
+          return { count: 1 };
+        }),
+      },
+    } as unknown as PrismaService;
+
+    const service = new NochePricePrefsService(prisma, publicLookup);
+    const initial = await service.get('u-1');
+    expect(initial).toEqual(defaultNochePricePrefs());
+    expect(isPricePrefsCustomized(initial)).toBe(false);
+
+    const saved = await service.save('u-1', {
+      enabledSources: ['tgju', 'bonbast', 'alanchand'],
+      customSources: [
+        { id: 'my-gold', label: 'طلایار', url: 'https://rates.example.com/' },
+      ],
+      cards: [
+        { id: 'usd', sourceId: 'bonbast' },
+        { id: 'gold_18k', sourceId: 'alanchand' },
+      ],
+    });
+    expect(saved.cards).toHaveLength(2);
+    expect(isPricePrefsCustomized(saved)).toBe(true);
+
+    const loaded = await service.get('u-1');
+    expect(loaded).toEqual(saved);
+
+    const reset = await service.reset('u-1');
+    expect(reset).toEqual(defaultNochePricePrefs());
+    expect(await service.get('u-1')).toEqual(defaultNochePricePrefs());
+  });
+});
