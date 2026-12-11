@@ -65,6 +65,15 @@ export const nocheTravelQuerySchema = z.object({
 });
 export type NocheTravelQuery = z.infer<typeof nocheTravelQuerySchema>;
 
+/** Most days one range search covers (PG-049); longer ranges are cut with a note. */
+export const MAX_NOCHE_TRAVEL_RANGE_DAYS = 7;
+
+/** Several departure days in one go: `date` is the first day, `dateTo` the last (PG-049). */
+export const nocheTravelRangeQuerySchema = z.extend(nocheTravelQuerySchema, {
+  dateTo: z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/)),
+});
+export type NocheTravelRangeQuery = z.infer<typeof nocheTravelRangeQuerySchema>;
+
 /**
  * Divar categories Noocheh may filter by (PG-047). Checked live against
  * Divar's search; anything else searches all categories.
@@ -181,6 +190,21 @@ export interface NocheTravelResult {
   fetchedAt: string;
 }
 
+/** One search per day of the range, in date order (PG-049). */
+export interface NocheTravelRangeResult {
+  query: NocheTravelRangeQuery;
+  originName: string;
+  destinationName: string;
+  days: NocheTravelResult[];
+  /** Cheapest seat over all days, and the day it is on. */
+  lowestPriceToman: number | null;
+  cheapestDate: string | null;
+  /** True when the asked range was longer than MAX_NOCHE_TRAVEL_RANGE_DAYS and was cut. */
+  capped: boolean;
+  warnings: string[];
+  fetchedAt: string;
+}
+
 export interface NocheDivarItem {
   /** Divar post token. */
   id: string;
@@ -292,7 +316,15 @@ export type NocheUnderstandInput = z.infer<typeof nocheUnderstandSchema>;
 
 export type NocheUnderstanding =
   | { kind: 'shopping'; summary: string; shopping: NocheShoppingQuery }
-  | { kind: 'travel'; summary: string; travel: NocheTravelQuery }
+  | {
+      kind: 'travel';
+      summary: string;
+      travel: NocheTravelQuery;
+      /** Last day when the user asked for several days (PG-049); `travel.date` is the first. */
+      dateTo?: string;
+      /** Shown when the range was cut to MAX_NOCHE_TRAVEL_RANGE_DAYS. */
+      note?: string;
+    }
   | { kind: 'divar'; summary: string; divar: NocheDivarQuery }
   | { kind: 'prices'; summary: string; ids?: NochePriceId[] }
   | { kind: 'clarify'; question: string; domain?: NocheTab }

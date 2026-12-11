@@ -4,6 +4,7 @@ import { addDays, isoDateIn } from '@all-in-one/applets/planner/contracts';
 import {
   MAX_NOCHE_DIVAR_PRICE_TOMAN,
   MAX_NOCHE_PRICE_TOMAN,
+  MAX_NOCHE_TRAVEL_RANGE_DAYS,
   NOCHE_DIVAR_CATEGORIES,
   NOCHE_PRICE_IDS,
   NOCHE_TABS,
@@ -18,6 +19,7 @@ import {
   type NocheUnderstanding,
 } from '@all-in-one/shared/schemas';
 import { normalizeCityKey, resolveIranCity } from './iran-cities';
+import { checkTravelRange, parseTravelDates } from './noche-dates';
 import { divarCityMessage, NocheDivarClient } from './noche-divar.client';
 import { NocheLocationsService, placeMessage } from './noche-locations';
 
@@ -34,6 +36,7 @@ const ASK_PRODUCT = 'دنبال چه کالایی هستی؟ اسم، برند �
 const ASK_ROUTE = 'از کدوم شهر به کدوم شهر؟';
 const ASK_DATE = 'برای چه روزی؟';
 const ASK_MODE = 'با هواپیما، قطار یا اتوبوس؟';
+const RANGE_CAPPED = `بازه بیشتر از ${MAX_NOCHE_TRAVEL_RANGE_DAYS.toLocaleString('fa-IR')} روز بود؛ فقط ${MAX_NOCHE_TRAVEL_RANGE_DAYS.toLocaleString('fa-IR')} روز اول را می‌گردم.`;
 const UNSUPPORTED =
   'نوچه فعلاً در خرید کالا، بلیط سفر (هواپیما، قطار، اتوبوس)، آگهی‌های دیوار و قیمت طلا و ارز کمک می‌کند.';
 
@@ -71,7 +74,7 @@ Four domains exist: "shopping" (new products on Digikala/Torob), "travel" (domes
 
 Shapes:
 {"kind":"shopping","summary":"<short Persian line of what you will search>","query":"<clean search phrase>","maxPriceToman":<int|null>,"minPriceToman":<int|null>,"sort":"cheapest"|"relevance"}
-{"kind":"travel","summary":"<short Persian line>","mode":"flight"|"train"|"bus","origin":"<city in Persian>","destination":"<city in Persian>","date":"YYYY-MM-DD","passengers":<int 1-9>}
+{"kind":"travel","summary":"<short Persian line>","mode":"flight"|"train"|"bus","origin":"<city in Persian>","destination":"<city in Persian>","date":"YYYY-MM-DD","dateTo":"YYYY-MM-DD"|null,"passengers":<int 1-9>}
 {"kind":"divar","summary":"<short Persian line>","query":"<clean search phrase>","city":"<city in Persian>"|null,"category":${JSON.stringify(NOCHE_DIVAR_CATEGORIES.join('|'))}|null,"maxPriceToman":<int|null>,"minPriceToman":<int|null>}
 {"kind":"prices","summary":"<short Persian line>","ids":[<any of ${NOCHE_PRICE_IDS.map((id) => `"${id}"`).join(',')}>]}
 {"kind":"clarify","domain":"shopping"|"travel"|"divar"|"prices"|null,"question":"<ONE short friendly Persian question>"}
@@ -81,6 +84,7 @@ Rules:
 - "query" is what a shopper types into a store search box: product type + brand + model + key spec (capacity, size, colour) only. Drop filler, greetings, emotions, insults, budgets, "cheapest", "for me", and unrelated words. Keep the user's language for brand/model names (e.g. "گوشی سامسونگ Galaxy A55 256GB"). At most 8 words.
 - Prices are Toman. "۲۰ میلیون" = 20000000, "۵۰۰ تومن" / "۵۰۰ هزار" = 500000 when clearly thousands. "تا X" / "زیر X" = maxPriceToman. "ارزون‌ترین" / "cheapest" = sort "cheapest".
 - Travel: "پرواز/هواپیما/بلیط هواپیما" = flight, "قطار" = train, "اتوبوس" = bus. Convert dates ONLY with the calendar below ("فردا" = the second line, "پس‌فردا" = the third, weekday names = the next such day). Passengers default 1.
+- Several days ("از امروز تا ۴ روز دیگه", "۳ تا ۵ روز دیگه", "هفته آینده", "آخر هفته", "از شنبه تا دوشنبه"): "date" = first day, "dateTo" = last day, both from the calendar. One day: "dateTo" null.
 - "divar" when the user says دیوار, دست دوم, کارکرده, آگهی, or wants a car, home/apartment (buy, rent, رهن), job or local service. Divar always needs a city: if none is given, set "city" to null (the app asks). "category" only when clearly one of the listed values, else null. Divar prices can be billions of Toman (homes, cars).
 - "prices" for questions about the dollar/دلار, euro/یورو, coin/سکه, gold/طلا, مثقال or ounce/انس price today. "ids" lists what was asked; empty means all. Never give buy/sell advice.
 - Ask (kind "clarify") only when something essential is missing: no recognisable product at all, travel without origin or destination, travel without any date, or travel mode unclear. Budget, brand or colour are never essential. One question only, under 12 words.
@@ -165,7 +169,12 @@ export class NocheUnderstandService {
         domain: input.domain,
       };
     }
-    const understood = interpretUnderstanding(parsed, today, input.domain);
+    const understood = interpretUnderstanding(
+      parsed,
+      today,
+      input.domain,
+      input.text,
+    );
     if (understood.kind === 'travel') return this.resolveCities(understood);
     if (understood.kind === 'divar') return this.resolveDivarCity(understood);
     return understood;
@@ -228,6 +237,7 @@ export function interpretUnderstanding(
   raw: Record<string, unknown>,
   today: string,
   hint?: NocheTab,
+  text?: string,
 ): NocheUnderstanding {
   switch (raw['kind']) {
     case 'unsupported':
@@ -275,13 +285,20 @@ export function interpretUnderstanding(
         return { kind: 'clarify', question: ASK_ROUTE, domain: 'travel' };
       if (!mode)
         return { kind: 'clarify', question: ASK_MODE, domain: 'travel' };
-      const date = typeof raw['date'] === 'string' ? raw['date'] : '';
-      if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-        date < today ||
-        date > addDays(today, MAX_TRAVEL_DAYS)
-      )
+      // Phrases like "از امروز تا ۴ روز دیگه" are worked out in code; the model only covers the rest.
+      const fromText = text ? parseTravelDates(text, today) : null;
+      const modelDate = typeof raw['date'] === 'string' ? raw['date'] : '';
+      const modelDateTo =
+        typeof raw['dateTo'] === 'string' ? raw['dateTo'] : undefined;
+      const dates = checkTravelRange(
+        fromText?.date ?? modelDate,
+        fromText ? fromText.dateTo : modelDateTo,
+        today,
+        MAX_TRAVEL_DAYS,
+      );
+      if (!dates)
         return { kind: 'clarify', question: ASK_DATE, domain: 'travel' };
+      const { date } = dates;
       const passengers =
         typeof raw['passengers'] === 'number' &&
         Number.isInteger(raw['passengers']) &&
@@ -300,6 +317,8 @@ export function interpretUnderstanding(
           date,
           passengers,
         },
+        ...(dates.dateTo ? { dateTo: dates.dateTo } : {}),
+        ...(dates.capped ? { note: RANGE_CAPPED } : {}),
       };
     }
     case 'divar': {

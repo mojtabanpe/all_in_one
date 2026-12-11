@@ -24,6 +24,9 @@ import {
   type NocheShoppingResult,
   type NocheTravelQuery,
   nocheTravelQuerySchema,
+  type NocheTravelRangeQuery,
+  nocheTravelRangeQuerySchema,
+  type NocheTravelRangeResult,
   type NocheTravelResult,
   type NocheUnderstandInput,
   nocheUnderstandSchema,
@@ -79,6 +82,16 @@ export class NocheController {
     @Body({ schema: nocheTravelQuerySchema }) input: NocheTravelQuery,
   ): Promise<NocheTravelResult> {
     return this.travel.search(input);
+  }
+
+  /** Several departure days, one search per day (PG-049). */
+  @Post('search/travel/range')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  searchTravelRange(
+    @Body({ schema: nocheTravelRangeQuerySchema }) input: NocheTravelRangeQuery,
+  ): Promise<NocheTravelRangeResult> {
+    return this.travel.searchRange(input);
   }
 
   /** Divar classifieds, read-only (PG-047). */

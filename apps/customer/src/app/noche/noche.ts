@@ -31,6 +31,7 @@ import {
   type NocheShoppingSource,
   type NocheTab,
   type NocheTravelMode,
+  type NocheTravelRangeResult,
   type NocheTravelResult,
   type NocheUnderstanding,
   type NocheWatchDto,
@@ -78,9 +79,17 @@ function tomorrowIso(): string {
   }).format(new Date(Date.now() + 86_400_000));
 }
 
+/** Weekday, day and month in the Persian calendar, e.g. «سه‌شنبه ۲۰ آذر». */
+const DAY_LABEL = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+  timeZone: 'Asia/Tehran',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+
 const EXAMPLES = [
   'گوشی سامسونگ A55 تا ۲۰ میلیون',
-  'پرواز تهران به مشهد فردا',
+  'پرواز تهران به مشهد از امروز تا ۳ روز دیگه',
   'قطار تهران به اصفهان برای ۲ نفر',
   'پژو ۲۰۷ در سیرجان تا ۷۰۰ میلیون',
   'قیمت دلار و سکه امروز',
@@ -640,7 +649,7 @@ const SECONDARY_BTN =
                 </aio-native-select>
               </div>
 
-              <div class="min-w-0 space-y-1.5 sm:col-span-3">
+              <div class="min-w-0 space-y-1.5 sm:col-span-2">
                 <label aioLabel for="noche-travel-origin">{{
                   'مبدا' | aioTranslate
                 }}</label>
@@ -656,7 +665,7 @@ const SECONDARY_BTN =
                 />
               </div>
 
-              <div class="min-w-0 space-y-1.5 sm:col-span-3">
+              <div class="min-w-0 space-y-1.5 sm:col-span-2">
                 <label aioLabel for="noche-travel-dest">{{
                   'مقصد' | aioTranslate
                 }}</label>
@@ -680,6 +689,17 @@ const SECONDARY_BTN =
                   inputId="noche-travel-date"
                   [value]="travelDate()"
                   (valueChange)="travelDate.set($event || travelDate())"
+                />
+              </div>
+
+              <div class="min-w-0 space-y-1.5 sm:col-span-2">
+                <label aioLabel for="noche-travel-date-to">{{
+                  'تا تاریخ (اختیاری)' | aioTranslate
+                }}</label>
+                <aio-date-input
+                  inputId="noche-travel-date-to"
+                  [value]="travelDateTo()"
+                  (valueChange)="travelDateTo.set($event || '')"
                 />
               </div>
 
@@ -722,27 +742,78 @@ const SECONDARY_BTN =
             </form>
           }
 
-          @if (searching() && !travelResult()) {
+          @if (searching() && travelDays().length === 0) {
             <div class="flex justify-center py-8"><aio-spinner /></div>
           }
 
-          @if (travelResult(); as result) {
-            <div class="min-w-0 space-y-3">
+          @if (travelRange(); as range) {
+            <div
+              class="flex min-w-0 flex-wrap items-center gap-2 text-sm"
+              data-testid="noche-travel-range"
+            >
+              <span class="font-medium">
+                {{ range.originName }} ← {{ range.destinationName }}
+              </span>
+              <span class="text-muted-foreground">
+                {{ range.days.length.toLocaleString('fa-IR') }}
+                {{ 'روز' | aioTranslate }}
+              </span>
+              @if (range.lowestPriceToman && range.cheapestDate) {
+                <span aioBadge variant="secondary">
+                  {{ 'ارزان‌ترین:' | aioTranslate }}
+                  {{ formatToman(range.lowestPriceToman) }}
+                  {{ dayLabel(range.cheapestDate) }}
+                </span>
+              }
+              @if (searching()) {
+                <aio-spinner size="sm" />
+              }
+            </div>
+            @for (warning of range.warnings; track warning) {
+              <p
+                class="rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground"
+              >
+                {{ warning }}
+              </p>
+            }
+          }
+
+          @for (result of travelDays(); track result.query.date) {
+            <section
+              class="min-w-0 space-y-3"
+              data-testid="noche-travel-day"
+              [class]="
+                isCheapestDay(result)
+                  ? 'rounded-2xl p-2 ring-2 ring-primary/40'
+                  : ''
+              "
+            >
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-                  <span class="font-medium">
-                    {{ result.originName }} ← {{ result.destinationName }}
-                  </span>
-                  <span class="text-muted-foreground">{{
-                    result.jalaliDate
-                  }}</span>
+                  @if (travelRange()) {
+                    <h3 class="font-semibold">
+                      {{ dayLabel(result.query.date) }}
+                    </h3>
+                  } @else {
+                    <span class="font-medium">
+                      {{ result.originName }} ← {{ result.destinationName }}
+                    </span>
+                    <span class="text-muted-foreground">{{
+                      result.jalaliDate
+                    }}</span>
+                  }
                   @if (result.lowestPriceToman) {
                     <span aioBadge variant="secondary">
                       {{ 'شروع از:' | aioTranslate }}
                       {{ formatToman(result.lowestPriceToman) }}
                     </span>
                   }
-                  @if (searching()) {
+                  @if (isCheapestDay(result)) {
+                    <span aioBadge data-testid="noche-travel-cheapest">
+                      {{ 'ارزان‌ترین روز' | aioTranslate }}
+                    </span>
+                  }
+                  @if (searching() && !travelRange()) {
                     <aio-spinner size="sm" />
                   }
                 </div>
@@ -771,7 +842,7 @@ const SECONDARY_BTN =
               @if (result.items.length === 0) {
                 <p class="text-sm text-muted-foreground">
                   {{
-                    'در این تاریخ بلیطی پیدا نشد؛ می‌توانید این مسیر را پین کنید تا در داشبورد رصد بماند.'
+                    'در این روز بلیطی پیدا نشد؛ می‌توانید این مسیر را پین کنید تا در داشبورد رصد بماند.'
                       | aioTranslate
                   }}
                 </p>
@@ -840,7 +911,7 @@ const SECONDARY_BTN =
                   }
                 </div>
               }
-            </div>
+            </section>
           }
         } @else if (activeTab() === 'divar') {
           <customer-noche-divar
@@ -1159,6 +1230,16 @@ export class NochePage {
   protected readonly travelDate = signal(tomorrowIso());
   protected readonly travelPassengers = signal('1');
   protected readonly travelResult = signal<NocheTravelResult | null>(null);
+  /** Last day when several days are searched at once (PG-049); empty for one day. */
+  protected readonly travelDateTo = signal('');
+  protected readonly travelRange = signal<NocheTravelRangeResult | null>(null);
+  /** The one-day result, or every day of a range search, in date order. */
+  protected readonly travelDays = computed<NocheTravelResult[]>(() => {
+    const range = this.travelRange();
+    if (range) return range.days;
+    const single = this.travelResult();
+    return single ? [single] : [];
+  });
 
   // Divar and price panels (PG-047)
   private requestSeq = 0;
@@ -1169,7 +1250,7 @@ export class NochePage {
   protected readonly shownResult = computed(() =>
     this.activeTab() === 'shopping'
       ? this.shoppingResult()
-      : this.travelResult(),
+      : (this.travelRange() ?? this.travelResult()),
   );
 
   // In-app store preview (bottom sheet on phones, modal on larger screens)
@@ -1284,7 +1365,10 @@ export class NochePage {
         this.travelOrigin.set(travel.origin);
         this.travelDest.set(travel.destination);
         this.travelDate.set(travel.date);
+        this.travelDateTo.set(result.dateTo ?? '');
         this.travelPassengers.set(String(travel.passengers ?? 1));
+        if (result.note)
+          this.understood.set(`${result.summary} (${result.note})`);
         this.activeTab.set('travel');
         await this.searchTravel();
         return;
@@ -1369,21 +1453,51 @@ export class NochePage {
         Math.max(Number(this.travelPassengers()) || 1, 1),
         9,
       );
+      const body = {
+        mode: this.travelMode(),
+        origin,
+        destination,
+        date: this.travelDate(),
+        passengers: pax,
+      };
+      const dateTo = this.travelDateTo();
+      if (dateTo && dateTo !== body.date) {
+        const range = await firstValueFrom(
+          this.http.post<NocheTravelRangeResult>(
+            `${this.api}/noche/search/travel/range`,
+            { ...body, dateTo },
+          ),
+        );
+        this.travelRange.set(range);
+        this.travelResult.set(null);
+        return;
+      }
       const result = await firstValueFrom(
-        this.http.post<NocheTravelResult>(`${this.api}/noche/search/travel`, {
-          mode: this.travelMode(),
-          origin,
-          destination,
-          date: this.travelDate(),
-          passengers: pax,
-        }),
+        this.http.post<NocheTravelResult>(
+          `${this.api}/noche/search/travel`,
+          body,
+        ),
       );
+      this.travelRange.set(null);
       this.travelResult.set(result);
     } catch (error) {
       aioToast.error(apiErrorMessage(error, 'جست‌وجوی بلیط با خطا مواجه شد.'));
     } finally {
       this.searching.set(false);
     }
+  }
+
+  /** Highlights the cheapest day when several days were searched. */
+  protected isCheapestDay(day: NocheTravelResult): boolean {
+    const range = this.travelRange();
+    return (
+      !!range && range.days.length > 1 && range.cheapestDate === day.query.date
+    );
+  }
+
+  /** «سه‌شنبه ۲۰ آذر» for a YYYY-MM-DD day. */
+  protected dayLabel(iso: string): string {
+    return DAY_LABEL.format(new Date(`${iso}T12:00:00+03:30`));
   }
 
   protected markImageBroken(id: string): void {
