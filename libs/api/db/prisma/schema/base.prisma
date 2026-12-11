@@ -43,6 +43,8 @@ model User {
   signupSource String? @db.VarChar(40)
   /// Expenses is experimental and opt-in (directive 160), so it is not in the default.
   enabledApplets String[] @default(["planner", "english", "health"])
+  /// Null uses the default shortcuts. An empty array keeps only the fixed destinations.
+  mobileNavSections Json? @db.JsonB
   onboardingGoalChanges OnboardingGoalChange[]
 
   inAppNotifications InAppNotification[]

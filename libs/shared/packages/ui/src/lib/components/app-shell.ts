@@ -143,13 +143,16 @@ import { AioKeyboard } from './keyboard';
     </div>
 
     <aio-bottom-nav
-      [items]="navItems()"
+      [items]="mobileNavItems() ?? navItems()"
+      [compact]="mobileNavItems() !== undefined"
       [navigationQueryParams]="navigationQueryParams()"
       [label]="
         (activeLanguage() === 'en' ? 'Main navigation' : 'ناوبری اصلی')
           | aioTranslate
       "
-    />
+    >
+      <ng-content select="[aioShellBottomAction]" />
+    </aio-bottom-nav>
     <aio-confirm-host />
   `,
 })
@@ -170,6 +173,7 @@ export class AioAppShell {
   );
   readonly logoSrc = input('brand-logo.png');
   readonly navItems = input.required<readonly AioNavItem[]>();
+  readonly mobileNavItems = input<readonly AioNavItem[]>();
   /** Explicit caller-approved URL context; never preserve arbitrary current query params. */
   readonly navigationQueryParams = input<Readonly<Record<string, string>>>();
 }

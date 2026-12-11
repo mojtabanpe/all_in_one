@@ -45,26 +45,24 @@ import {
 } from '@all-in-one/web/shared';
 import {
   canAccessNocheRole,
-  resolveEnabledApplets,
+  availableMobileNavSections,
+  resolveMobileNavSections,
   type AssistantContext,
   type BillingAccessState,
   type InAppNotification,
   type TelegramStatus,
 } from '@all-in-one/shared/schemas';
+import { sectionIcons, sections } from './section-navigation';
 import { Pwa } from './pwa';
 import { AiPaywall } from './billing/ai-paywall';
 import {
-  lucideCalendarCheck,
-  lucideCompass,
   lucideCrown,
   lucideDownload,
-  lucideHeartPulse,
   lucideHouse,
-  lucideLanguages,
+  lucideLayoutGrid,
   lucideLogOut,
   lucideUserRound,
   lucideSparkles,
-  lucideWallet,
 } from '@ng-icons/lucide';
 
 /** A flashcard review session. */
@@ -94,28 +92,32 @@ const TRIAL_NOTICE_DAYS = 3;
   providers: [
     AioInAppNotifications,
     provideIcons({
-      lucideCalendarCheck,
-      lucideCompass,
+      ...sectionIcons,
       lucideCrown,
       lucideDownload,
-      lucideHeartPulse,
       lucideHouse,
-      lucideLanguages,
+      lucideLayoutGrid,
       lucideLogOut,
       lucideUserRound,
       lucideSparkles,
-      lucideWallet,
     }),
   ],
   template: `
     <aio-app-shell
       appName="Poshtetgarm"
       [navItems]="navigation()"
+      [mobileNavItems]="mobileNavigation()"
       [language]="english() ? 'en' : 'fa'"
     >
       <aio-in-app-notifications [suspended]="paywall.open()" />
       @if (!studySession()) {
-        <web-assistant floating [context]="assistantContext()" />
+        <web-assistant
+          aioShellBottomAction
+          docked
+          floating
+          class="flex shrink-0"
+          [context]="assistantContext()"
+        />
       }
       @if (pwa.installAvailable()) {
         <button
@@ -280,50 +282,32 @@ export class Layout {
       : 'home';
   });
 
-  protected readonly nav = computed<readonly AioNavItem[]>(() => {
+  private readonly homeItem: AioNavItem = {
+    label: 'خانه',
+    icon: 'lucideHouse',
+    link: '/',
+    exact: true,
+  };
+  private readonly availableSections = computed(() => {
     const user = this.auth.user();
-    const enabled = new Set(
-      resolveEnabledApplets(user?.enabledApplets, user?.role),
+    return availableMobileNavSections(user?.enabledApplets, user?.role);
+  });
+  protected readonly navigation = computed(() => [
+    this.homeItem,
+    ...sections.filter((section) =>
+      this.availableSections().includes(section.key),
+    ),
+  ]);
+  protected readonly mobileNavigation = computed(() => {
+    const shortcuts = resolveMobileNavSections(
+      this.auth.user()?.mobileNavSections,
+      this.availableSections(),
     );
-    const items: AioNavItem[] = [
-      { label: 'خانه', icon: 'lucideHouse', link: '/', exact: true },
+    return [
+      this.homeItem,
+      ...sections.filter((section) => shortcuts.includes(section.key)),
+      { label: 'بخش‌ها', icon: 'lucideLayoutGrid', link: '/sections' },
     ];
-    if (enabled.has('planner')) {
-      items.push({
-        label: 'برنامه‌ریز',
-        icon: 'lucideCalendarCheck',
-        link: '/planner',
-      });
-    }
-    if (enabled.has('english')) {
-      items.push({
-        label: 'انگلیسی',
-        icon: 'lucideLanguages',
-        link: '/english',
-      });
-    }
-    if (enabled.has('health')) {
-      items.push({
-        label: 'سلامت',
-        icon: 'lucideHeartPulse',
-        link: '/health',
-      });
-    }
-    if (enabled.has('expenses')) {
-      items.push({
-        label: 'مخارج',
-        icon: 'lucideWallet',
-        link: '/expenses',
-      });
-    }
-    if (canAccessNocheRole(user?.role)) {
-      items.push({
-        label: 'نوچه',
-        icon: 'lucideCompass',
-        link: '/noche',
-      });
-    }
-    return items;
   });
 
   protected readonly english = this.locale.english;
@@ -354,25 +338,6 @@ export class Layout {
   protected readonly upgradeValues = computed(() => [
     this.locale.number(this.trialDays() ?? 0),
   ]);
-  protected readonly navigation = computed(() => {
-    const list = this.nav();
-    return this.english()
-      ? list.map((item) => ({
-          ...item,
-          label:
-            item.link === '/planner'
-              ? 'Planner'
-              : item.link === '/english'
-                ? 'English'
-                : item.link === '/health'
-                  ? 'Health'
-                  : item.link === '/expenses'
-                    ? 'Expenses'
-                    : 'Home',
-        }))
-      : list;
-  });
-
   protected readonly paywall = inject(AiPaywall);
   private readonly inApp = inject(AioInAppNotifications);
   private readonly browserReady = signal(false);

@@ -135,7 +135,12 @@ export class AssistantStore {
       <button
         aioBtn
         size="icon"
-        class="aio-floating-assistant fixed end-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 size-14 rounded-full shadow-lg transition-[translate,opacity] duration-200 ease-out motion-reduce:transition-none md:end-6 md:bottom-6"
+        class="aio-floating-assistant z-40 shadow-lg transition-[translate,opacity] duration-200 ease-out motion-reduce:transition-none md:fixed md:end-6 md:bottom-6"
+        [class]="
+          docked()
+            ? 'h-auto min-h-14 w-14 self-stretch rounded-[1.375rem] md:size-14 md:rounded-full'
+            : 'fixed end-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] size-14 rounded-full'
+        "
         [class.translate-y-[calc(100%+6rem)]]="tucked()"
         [class.opacity-0]="tucked()"
         [class.pointer-events-none]="tucked()"
@@ -147,7 +152,7 @@ export class AssistantStore {
         [title]="copy('دستیار هوش مصنوعی', 'AI assistant') | aioTranslate"
         (click)="open.set(true)"
       >
-        <aio-icon name="lucideSparkles" size="base" />
+        <aio-icon name="lucideSparkles" [size]="docked() ? 'lg' : 'base'" />
       </button>
     } @else {
       <button
@@ -382,6 +387,8 @@ export class Assistant implements OnDestroy {
 
   /** Show the trigger as a floating round button instead of a header button. */
   readonly floating = input(false, { transform: booleanAttribute });
+  /** Place the icon-only trigger in the mobile dock while keeping it floating on desktop. */
+  readonly docked = input(false, { transform: booleanAttribute });
   /**
    * The floating button steps aside while the page scrolls down (it would cover whatever passes under it) and comes
    * back on scrolling up, near the top or bottom, and once scrolling stops. Pages also leave room under their
@@ -592,7 +599,11 @@ export class Assistant implements OnDestroy {
       if (!this.floating()) return;
       let last = window.scrollY;
       let idle: ReturnType<typeof setTimeout> | undefined;
+      const desktop = window.matchMedia('(min-width: 768px)');
+      const onViewportChange = () => this.tucked.set(false);
+      if (this.docked()) desktop.addEventListener('change', onViewportChange);
       const onScroll = () => {
+        if (this.docked() && !desktop.matches) return;
         const y = window.scrollY;
         const delta = y - last;
         const atEnd =
@@ -612,6 +623,7 @@ export class Assistant implements OnDestroy {
       this.stopScrollWatch = () => {
         clearTimeout(idle);
         window.removeEventListener('scroll', onScroll);
+        desktop.removeEventListener('change', onViewportChange);
       };
     });
   }

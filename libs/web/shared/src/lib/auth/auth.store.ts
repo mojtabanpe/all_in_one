@@ -6,6 +6,7 @@ import type {
   AppApplet,
   ChangePasswordInput,
   LoginInput,
+  MobileNavSection,
   RegisterInput,
   RegisterResult,
   SmsLoginResult,
@@ -200,6 +201,20 @@ export class AuthStore {
     );
     this.user.set(user);
     remember(user);
+  }
+
+  async updateMobileNav(mobileNavSections: MobileNavSection[]): Promise<void> {
+    const previous = this.user();
+    const saved = await firstValueFrom(
+      this.http.post<User>(`${this.api}/auth/mobile-navigation`, {
+        mobileNavSections,
+      }),
+    );
+    const current = this.user();
+    if (previous?.id !== saved.id || current?.id !== saved.id) return;
+    const updated = { ...current, mobileNavSections: saved.mobileNavSections };
+    this.user.set(updated);
+    remember(updated);
   }
 
   changePassword(input: ChangePasswordInput): Promise<void> {
