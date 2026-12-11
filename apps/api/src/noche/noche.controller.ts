@@ -11,7 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { type AuthUser, CurrentUser } from '@all-in-one/api/auth';
+import { type AuthUser, CurrentUser, Roles } from '@all-in-one/api/auth';
 import {
   type CreateNocheWatchInput,
   createNocheWatchSchema,
@@ -171,6 +171,7 @@ export class NocheController {
 
   /** Checks whether an allowlisted Noocheh store URL blocks iframe embedding (PG-053). */
   @Post('preview-check')
+  @Roles('ADMIN')
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   checkPreview(

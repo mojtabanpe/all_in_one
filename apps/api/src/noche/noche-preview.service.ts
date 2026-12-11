@@ -1,4 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { guardedAgent } from '@all-in-one/api/ai';
+import { fetch } from 'undici';
 import {
   type NochePreviewBlockReason,
   type NochePreviewCheckResult,
@@ -15,23 +17,30 @@ const MAX_REDIRECTS = 3;
 const TIMEOUT_MS = 5000;
 
 type HeaderVerdict =
-  | { frameable: true }
-  | { frameable: false; reason: NochePreviewBlockReason; detail: string };
+  | { status: 'no-block-observed' }
+  | { status: 'blocked'; reason: NochePreviewBlockReason };
+type ProbeVerdict =
+  | Omit<Extract<NochePreviewCheckResult, { status: 'unknown' }>, 'host'>
+  | HeaderVerdict;
 
 function originAllows(token: string, origin: URL): boolean {
   const lower = token.toLowerCase();
-  if (lower === '*' || lower === `${origin.protocol}`) return true;
-  if (lower === `'self'` || lower === `'none'`) return false;
-  if (lower === origin.origin.toLowerCase()) return true;
-  const host = origin.hostname.toLowerCase();
-  // Match host-source expressions like `poshtetgarm.ir`, `https://poshtetgarm.ir`, `https://*.poshtetgarm.ir`.
-  const stripped = lower.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-  if (stripped === host) return true;
-  if (stripped.startsWith('*.')) {
-    const suffix = stripped.slice(2);
-    return host.endsWith(`.${suffix}`);
-  }
-  return false;
+  if (lower === '*' || lower === origin.protocol) return true;
+  const source =
+    /^(?:(https?):\/\/)?(\*|(?:\*\.)?[a-z0-9.-]+)(?::(\*|\d+))?\/?$/.exec(
+      lower,
+    );
+  if (!source) return false;
+  const [, scheme, host, port] = source;
+  if (scheme === 'https' && origin.protocol !== 'https:') return false;
+  const defaultPort = origin.protocol === 'https:' ? '443' : '80';
+  if (port !== '*' && (port ?? defaultPort) !== (origin.port || defaultPort))
+    return false;
+  return (
+    host === '*' ||
+    host === origin.hostname ||
+    (host.startsWith('*.') && origin.hostname.endsWith(host.slice(1)))
+  );
 }
 
 /**
@@ -45,57 +54,33 @@ export function inspectFramingHeaders(
   const origin = new URL(allowedOrigin);
   const csp = headers.get('content-security-policy');
   if (csp) {
+    let hasAncestors = false;
     // Multiple policies may be comma-separated; every policy applies independently.
     for (const policy of csp.split(',')) {
-      for (const rawDirective of policy.split(';')) {
-        const directive = rawDirective.trim();
-        if (!/^frame-ancestors(?:\s|$)/i.test(directive)) continue;
-        const tokens = directive.split(/\s+/).slice(1);
-        const allowed =
-          tokens.length > 0 &&
-          !tokens.some((t) => t.toLowerCase() === `'none'`) &&
-          tokens.some((t) => originAllows(t, origin));
-        if (!allowed) {
-          return {
-            frameable: false,
-            reason: 'csp-frame-ancestors',
-            detail: directive.slice(0, 120),
-          };
-        }
+      const directive = policy
+        .split(';')
+        .map((part) => part.trim())
+        .find((part) => /^frame-ancestors(?:\s|$)/i.test(part));
+      if (!directive) continue;
+      hasAncestors = true;
+      if (
+        !directive
+          .split(/\s+/)
+          .slice(1)
+          .some((token) => originAllows(token, origin))
+      ) {
+        return { status: 'blocked', reason: 'csp-frame-ancestors' };
       }
     }
-    // Per CSP spec, if a frame-ancestors directive was present and allowed us, it supersedes X-Frame-Options.
-    if (/(?:^|[;,])\s*frame-ancestors(?:\s|$)/i.test(csp)) {
-      return { frameable: true };
-    }
+    if (hasAncestors) return { status: 'no-block-observed' };
   }
 
-  const xfo = headers.get('x-frame-options');
-  if (xfo) {
-    const upper = xfo.trim().toUpperCase();
-    const parts = upper.split(',').map((p) => p.trim());
-    for (const part of parts) {
-      if (part === 'DENY' || part === 'SAMEORIGIN') {
-        return {
-          frameable: false,
-          reason: 'x-frame-options',
-          detail: xfo.trim().slice(0, 120),
-        };
-      }
-      if (part.startsWith('ALLOW-FROM ')) {
-        const target = part.slice('ALLOW-FROM '.length).trim();
-        if (target !== origin.origin.toUpperCase()) {
-          return {
-            frameable: false,
-            reason: 'x-frame-options',
-            detail: xfo.trim().slice(0, 120),
-          };
-        }
-      }
-    }
+  const xfo = headers.get('x-frame-options')?.toUpperCase().split(',');
+  if (xfo?.some((part) => /^(DENY|SAMEORIGIN)$/.test(part.trim()))) {
+    return { status: 'blocked', reason: 'x-frame-options' };
   }
 
-  return { frameable: true };
+  return { status: 'no-block-observed' };
 }
 
 interface CacheEntry {
@@ -120,74 +105,70 @@ export class NochePreviewService {
     }
 
     const parsed = new URL(safeUrl);
-    const firstSegment = parsed.pathname.split('/').filter(Boolean)[0] ?? '';
-    const cacheKey = `${parsed.hostname.toLowerCase()}/${firstSegment}`;
+    parsed.hash = '';
+    const cacheKey = parsed.href;
     const now = Date.now();
     const cached = this.cache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
       return cached.result;
     }
 
-    const verdict = await this.probe(safeUrl);
-    const result: NochePreviewCheckResult = verdict.frameable
-      ? { host, frameable: true }
-      : {
-          host,
-          frameable: false,
-          reason: verdict.reason,
-          detail: verdict.detail,
-        };
-
-    this.cache.set(cacheKey, { result, expiresAt: now + CACHE_TTL_MS });
-    if (this.cache.size > CACHE_MAX) {
-      this.cache.delete(this.cache.keys().next().value!);
+    const result: NochePreviewCheckResult = {
+      host,
+      ...(await this.probe(cacheKey)),
+    };
+    if (result.status !== 'unknown') {
+      this.cache.set(cacheKey, { result, expiresAt: now + CACHE_TTL_MS });
+      if (this.cache.size > CACHE_MAX) {
+        const oldest = this.cache.keys().next();
+        if (!oldest.done) this.cache.delete(oldest.value);
+      }
     }
     return result;
   }
 
-  private async probe(startUrl: string): Promise<HeaderVerdict> {
+  private async probe(startUrl: string): Promise<ProbeVerdict> {
     let current = startUrl;
+    const signal = AbortSignal.timeout(TIMEOUT_MS);
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const response = await this.fetchHeaders(current);
-      if (!response) return { frameable: true };
+      const response = await this.fetchHeaders(current, signal);
+      if (!response) return { status: 'unknown', reason: 'unavailable' };
 
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
-        if (!location) return { frameable: true };
-        try {
-          const next = new URL(location, current).toString();
-          const safeNext = nochePreviewUrl(next);
-          if (!safeNext) return { frameable: true };
-          current = safeNext;
-          continue;
-        } catch {
-          return { frameable: true };
-        }
+        const next = location && URL.parse(location, current);
+        const safeNext = next && nochePreviewUrl(next.href);
+        if (!safeNext) return { status: 'unknown', reason: 'redirect' };
+        current = safeNext;
+        continue;
       }
+
+      if (!response.ok || response.status === 204 || response.status === 205)
+        return { status: 'unknown', reason: 'http-status' };
 
       return inspectFramingHeaders(response.headers);
     }
-    return { frameable: true };
+    return { status: 'unknown', reason: 'redirect' };
   }
 
-  private async fetchHeaders(url: string): Promise<Response | null> {
-    for (const method of ['HEAD', 'GET'] as const) {
-      try {
-        const res = await fetch(url, {
-          method,
-          redirect: 'manual',
-          headers: { 'user-agent': USER_AGENT },
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-        });
-        void res.body?.cancel().catch(() => undefined);
-        if (method === 'HEAD' && (res.status === 405 || res.status === 501)) {
-          continue;
-        }
-        return res;
-      } catch {
-        return null;
-      }
+  private async fetchHeaders(url: string, signal: AbortSignal) {
+    try {
+      // Use the iframe's navigation method. HEAD can return a different framing policy.
+      const res = await fetch(url, {
+        redirect: 'manual',
+        dispatcher: guardedAgent(false),
+        headers: {
+          accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+          'sec-fetch-dest': 'iframe',
+          'sec-fetch-site': 'cross-site',
+          'user-agent': USER_AGENT,
+        },
+        signal,
+      });
+      void res.body?.cancel().catch(() => undefined);
+      return res;
+    } catch {
+      return null;
     }
-    return null;
   }
 }

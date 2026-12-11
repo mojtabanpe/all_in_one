@@ -372,7 +372,13 @@ export function nochePreviewUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'https:') return null;
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.port ||
+      parsed.username ||
+      parsed.password
+    )
+      return null;
     const host = parsed.hostname.toLowerCase();
     return NOCHE_PREVIEW_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))
       ? parsed.toString()
@@ -382,13 +388,18 @@ export function nochePreviewUrl(url: string | null | undefined): string | null {
   }
 }
 
-/** Normalized host label for grouping GlitchTip iframe errors (strips leading `www.`). */
+/** Groups preview diagnostics by the source's domain. */
 export function nochePreviewHost(
   url: string | null | undefined,
 ): string | null {
   const safe = nochePreviewUrl(url);
   if (!safe) return null;
-  return new URL(safe).hostname.toLowerCase().replace(/^www\./, '');
+  const host = new URL(safe).hostname;
+  return (
+    NOCHE_PREVIEW_HOSTS.find(
+      (source) => host === source || host.endsWith(`.${source}`),
+    ) ?? null
+  );
 }
 
 export const nochePreviewCheckSchema = z.object({
@@ -398,9 +409,8 @@ export type NochePreviewCheckInput = z.infer<typeof nochePreviewCheckSchema>;
 
 export type NochePreviewBlockReason = 'x-frame-options' | 'csp-frame-ancestors';
 
-export interface NochePreviewCheckResult {
-  host: string;
-  frameable: boolean;
-  reason?: NochePreviewBlockReason;
-  detail?: string;
-}
+export type NochePreviewCheckResult = { host: string } & (
+  | { status: 'no-block-observed' }
+  | { status: 'blocked'; reason: NochePreviewBlockReason }
+  | { status: 'unknown'; reason: 'unavailable' | 'redirect' | 'http-status' }
+);

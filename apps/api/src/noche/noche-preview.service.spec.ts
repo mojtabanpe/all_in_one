@@ -1,27 +1,39 @@
-import { BadRequestException } from '@nestjs/common';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  BadRequestException,
+  type ExecutionContext,
+  ForbiddenException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { type JwtService } from '@nestjs/jwt';
+import { AuthGuard, IS_PUBLIC, ROLES } from '@all-in-one/api/auth';
+import { type PrismaService } from '@all-in-one/api/db';
+import { fetch } from 'undici';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NocheAccessGuard } from './noche-access';
 import {
   inspectFramingHeaders,
   NochePreviewService,
 } from './noche-preview.service';
 
+vi.mock('undici', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('undici')>()),
+  fetch: vi.fn(),
+}));
+
 describe('inspectFramingHeaders (PG-053)', () => {
   it('blocks X-Frame-Options DENY and SAMEORIGIN', () => {
     expect(
       inspectFramingHeaders(new Headers({ 'x-frame-options': 'DENY' })),
     ).toEqual({
-      frameable: false,
+      status: 'blocked',
       reason: 'x-frame-options',
-      detail: 'DENY',
     });
 
     expect(
       inspectFramingHeaders(new Headers({ 'x-frame-options': 'sameorigin' })),
     ).toEqual({
-      frameable: false,
+      status: 'blocked',
       reason: 'x-frame-options',
-      detail: 'sameorigin',
     });
   });
 
@@ -34,7 +46,7 @@ describe('inspectFramingHeaders (PG-053)', () => {
         }),
       ),
     ).toMatchObject({
-      frameable: false,
+      status: 'blocked',
       reason: 'csp-frame-ancestors',
     });
 
@@ -46,7 +58,7 @@ describe('inspectFramingHeaders (PG-053)', () => {
         }),
       ),
     ).toMatchObject({
-      frameable: false,
+      status: 'blocked',
       reason: 'csp-frame-ancestors',
     });
 
@@ -58,22 +70,25 @@ describe('inspectFramingHeaders (PG-053)', () => {
           'x-frame-options': 'DENY',
         }),
       ),
-    ).toEqual({ frameable: true });
+    ).toEqual({ status: 'no-block-observed' });
 
     expect(
       inspectFramingHeaders(
         new Headers({ 'content-security-policy': 'frame-ancestors *' }),
       ),
-    ).toEqual({ frameable: true });
+    ).toEqual({ status: 'no-block-observed' });
   });
 
   it('allows pages with no framing restrictions', () => {
-    expect(inspectFramingHeaders(new Headers())).toEqual({ frameable: true });
+    expect(inspectFramingHeaders(new Headers())).toEqual({
+      status: 'no-block-observed',
+    });
   });
 });
 
 describe('NochePreviewService (PG-053)', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  const fetchMock = vi.mocked(fetch);
+  beforeEach(() => fetchMock.mockReset());
 
   it('rejects non-allowlisted, http and script URLs', async () => {
     const service = new NochePreviewService();
@@ -82,73 +97,135 @@ describe('NochePreviewService (PG-053)', () => {
       'https://evil.example.com/',
       'https://digikala.com.evil.io/',
       'javascript:alert(1)',
+      'https://digikala.com:8443/',
+      'https://test:secret@divar.ir/',
     ]) {
       await expect(service.check(bad)).rejects.toThrow(BadRequestException);
     }
   });
 
-  it('detects framing blocks, caches per host/section, and falls back from HEAD to GET on 405', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response(null, { status: 405 }))
+  it('uses a public-only dispatcher and does not share results between different listings', async () => {
+    fetchMock
       .mockResolvedValueOnce(
         new Response(null, {
-          status: 200,
           headers: {
             'x-frame-options': 'DENY',
             'content-security-policy': "frame-ancestors 'none'",
           },
         }),
-      );
-    vi.stubGlobal('fetch', fetchMock);
+      )
+      .mockResolvedValueOnce(new Response());
 
     const service = new NochePreviewService();
     const first = await service.check('https://divar.ir/v/AAA1');
-    expect(first).toMatchObject({
+    expect(first).toEqual({
       host: 'divar.ir',
-      frameable: false,
+      status: 'blocked',
       reason: 'csp-frame-ancestors',
     });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][1].method).toBe('HEAD');
-    expect(fetchMock.mock.calls[1][1].method).toBe('GET');
-
-    // Second check on same host/first path segment uses cache.
-    const second = await service.check('https://divar.ir/v/BBB2');
-    expect(second).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://divar.ir/v/AAA1',
+      expect.objectContaining({
+        redirect: 'manual',
+        dispatcher: expect.anything(),
+      }),
+    );
+    expect(await service.check('https://divar.ir/v/AAA1#details')).toEqual(
+      first,
+    );
+    expect(await service.check('https://divar.ir/v/BBB2')).toEqual({
+      host: 'divar.ir',
+      status: 'no-block-observed',
+    });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('does not follow redirects outside the allowlist and stays frameable on network errors', async () => {
-    const fetchMock = vi
-      .fn()
+  it('checks allowed redirects and uses the same deadline across every hop', async () => {
+    fetchMock
       .mockResolvedValueOnce(
         new Response(null, {
           status: 302,
-          headers: { location: 'http://127.0.0.1/internal' },
+          headers: { location: 'https://www.divar.ir/v/item' },
         }),
       )
-      .mockRejectedValueOnce(new Error('timeout'));
-    vi.stubGlobal('fetch', fetchMock);
+      .mockResolvedValueOnce(
+        new Response(null, { headers: { 'x-frame-options': 'DENY' } }),
+      );
+    const result = await new NochePreviewService().check(
+      'https://divar.ir/v/item',
+    );
+    expect(result).toEqual({
+      host: 'divar.ir',
+      status: 'blocked',
+      reason: 'x-frame-options',
+    });
+    expect(fetchMock.mock.calls[1][0]).toBe('https://www.divar.ir/v/item');
+    expect(fetchMock.mock.calls[1][1]?.signal).toBe(
+      fetchMock.mock.calls[0][1]?.signal,
+    );
+  });
 
+  it('leaves unsafe redirects, network errors and HTTP rejections unverified', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: { location: 'https://www.alibaba.ir:8443/' },
+        }),
+      )
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce(new Response(null, { status: 490 }));
     const service = new NochePreviewService();
     expect(
       await service.check('https://www.alibaba.ir/flights/THR-MHD'),
-    ).toEqual({ host: 'alibaba.ir', frameable: true });
+    ).toEqual({
+      host: 'alibaba.ir',
+      status: 'unknown',
+      reason: 'redirect',
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    expect(
-      await service.check('https://www.digikala.com/product/dkp-1/'),
-    ).toEqual({ host: 'digikala.com', frameable: true });
+    const torob = 'https://torob.com/p/test/';
+    expect(await service.check(torob)).toEqual({
+      host: 'torob.com',
+      status: 'unknown',
+      reason: 'unavailable',
+    });
+    expect(await service.check(torob)).toEqual({
+      host: 'torob.com',
+      status: 'unknown',
+      reason: 'http-status',
+    });
   });
 
-  it('keeps the admin lock on POST /noche/preview-check', async () => {
+  it('requires an admin in the global guard independently of the Noche access setting', async () => {
     const { NocheController } = await import('./noche.controller');
+    const handler = NocheController.prototype.checkPreview;
     expect(Reflect.getMetadata('__guards__', NocheController)).toContain(
       NocheAccessGuard,
     );
-    expect(
-      Reflect.getMetadata('isPublic', NocheController.prototype.checkPreview),
-    ).toBeUndefined();
+    expect(Reflect.getMetadata(IS_PUBLIC, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ROLES, handler)).toEqual(['ADMIN']);
+
+    const request = { headers: { cookie: 'aio_session=test' } };
+    const context = {
+      getHandler: () => handler,
+      getClass: () => NocheController,
+      switchToHttp: () => ({ getRequest: () => request }),
+    } as unknown as ExecutionContext;
+    const jwt = {
+      verifyAsync: vi.fn().mockResolvedValue({ sub: 'account', sv: 0 }),
+    };
+    const findUnique = vi
+      .fn()
+      .mockResolvedValueOnce({ role: 'CUSTOMER', sessionVersion: 0 })
+      .mockResolvedValueOnce({ role: 'ADMIN', sessionVersion: 0 });
+    const guard = new AuthGuard(jwt as unknown as JwtService, new Reflector(), {
+      user: { findUnique },
+    } as unknown as PrismaService);
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(guard.canActivate(context)).resolves.toBe(true);
   });
 });

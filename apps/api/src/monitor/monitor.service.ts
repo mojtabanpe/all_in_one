@@ -78,7 +78,7 @@ export function clientErrorEvent(
     event_id: randomUUID().replaceAll('-', ''),
     timestamp: Date.now() / 1000,
     platform: input.app === 'native' ? 'dart' : 'javascript',
-    level: 'error',
+    level: type === 'NocheIframeProbeError' ? 'warning' : 'error',
     environment,
     release: input.version,
     exception: {
@@ -238,7 +238,11 @@ export class MonitorService {
   }
 
   capture(event: MonitorEvent): void {
-    void this.announce(event);
+    const type = event.exception.values[0].type;
+    // Third-party iframe diagnostics belong in GlitchTip, not app outage alerts.
+    if (type !== 'NocheIframeError' && type !== 'NocheIframeProbeError') {
+      void this.announce(event);
+    }
     if (!this.target) return;
     const { url, key } = this.target;
     fetch(url, {

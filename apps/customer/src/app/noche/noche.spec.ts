@@ -193,6 +193,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: API_BASE_URL, useValue: '/api' },
+        { provide: AuthStore, useValue: { user: () => ({ role: 'ADMIN' }) } },
         { provide: AssistantStore, useValue: { ask: vi.fn() } },
       ],
     });
@@ -650,7 +651,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     fixture.detectChanges();
     http
       .expectOne('/api/noche/preview-check')
-      .flush({ host: 'digikala.com', frameable: true });
+      .flush({ host: 'digikala.com', status: 'no-block-observed' });
     await settle();
 
     const frame = document.querySelector<HTMLIFrameElement>(
@@ -708,7 +709,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     fixture.detectChanges();
     http
       .expectOne('/api/noche/preview-check')
-      .flush({ host: 'digikala.com', frameable: true });
+      .flush({ host: 'digikala.com', status: 'no-block-observed' });
     await settle();
     expect(
       document.querySelector('[data-testid="noche-preview-frame"]'),
@@ -1057,6 +1058,7 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
         provideHttpClient(withInterceptors([suggestionsStub])),
         provideHttpClientTesting(),
         { provide: API_BASE_URL, useValue: '/api' },
+        { provide: AuthStore, useValue: { user: () => ({ role: 'ADMIN' }) } },
         { provide: AssistantStore, useValue: { ask: vi.fn() } },
         { provide: ErrorHandler, useValue: errorHandler },
       ],
@@ -1127,9 +1129,8 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
     expect(probe.request.body).toEqual({ url: 'https://divar.ir/v/AAA1' });
     probe.flush({
       host: 'divar.ir',
-      frameable: false,
+      status: 'blocked',
       reason: 'x-frame-options',
-      detail: 'DENY',
     });
     await settle();
 
@@ -1145,7 +1146,7 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
     expect(reported[0].message).toBe('divar.ir (x-frame-options)');
   });
 
-  it('opens Alibaba, Torob, and Prices source in the iframe and reports error, user report, and timeout', async () => {
+  it('opens Torob and the price source and reports frame errors, inconclusive probes and manual failures', async () => {
     const { fixture, http, el, reported, settle, pump, askText } = setup();
     // 1) Torob item -> iframe error event
     askText('گوشی');
@@ -1184,7 +1185,7 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
     fixture.detectChanges();
     http
       .expectOne('/api/noche/preview-check')
-      .flush({ host: 'torob.com', frameable: true });
+      .flush({ host: 'torob.com', status: 'no-block-observed' });
     await settle();
 
     const frame = document.querySelector<HTMLIFrameElement>(
@@ -1229,13 +1230,29 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
     fixture.detectChanges();
     http
       .expectOne('/api/noche/preview-check')
-      .flush({ host: 'tgju.org', frameable: true });
+      .flush({ host: 'tgju.org', status: 'unknown', reason: 'http-status' });
     await settle();
 
     const priceFrame = document.querySelector<HTMLIFrameElement>(
       '[data-testid="noche-preview-frame"]',
     )!;
     expect(priceFrame.getAttribute('src')).toBe('https://www.tgju.org/');
+    // An opaque document can dispatch load for a browser error page as well.
+    Object.defineProperty(priceFrame, 'contentDocument', { value: null });
+    priceFrame.dispatchEvent(new Event('load'));
+    await settle();
+    expect(
+      document.querySelector('[data-testid="noche-preview-unverified"]'),
+    ).not.toBeNull();
+    expect(reported.map((e) => `${e.name}: ${e.message}`)).toContain(
+      'NocheIframeProbeError: tgju.org (http-status)',
+    );
+    expect(
+      reported.filter(
+        (e) =>
+          e.message.startsWith('tgju.org') && e.name === 'NocheIframeError',
+      ),
+    ).toHaveLength(0);
     (
       document.querySelector(
         '[data-testid="noche-preview-report"]',
@@ -1302,7 +1319,7 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
     fixture.detectChanges();
     http
       .expectOne('/api/noche/preview-check')
-      .flush({ host: 'alibaba.ir', frameable: true });
+      .flush({ host: 'alibaba.ir', status: 'no-block-observed' });
 
     await vi.advanceTimersByTimeAsync(NOCHE_PREVIEW_TIMEOUT_MS + 50);
     fixture.detectChanges();

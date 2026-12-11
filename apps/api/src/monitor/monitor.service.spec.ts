@@ -158,6 +158,31 @@ describe('Telegram alerts', () => {
     return { m, findMany, fetchSpy };
   }
 
+  it('sends iframe failures and inconclusive checks to GlitchTip with separate severity', () => {
+    const { m, findMany, fetchSpy } = setup({
+      GLITCHTIP_DSN: 'http://abc@127.0.0.1:4340/1',
+    });
+    try {
+      m.capture(event('NocheIframeError: divar.ir (csp-frame-ancestors)'));
+      m.capture(event('NocheIframeProbeError: torob.com (http-status)'));
+      expect(findMany).not.toHaveBeenCalled();
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      for (const [url] of fetchSpy.mock.calls) {
+        expect(url).toBe('http://127.0.0.1:4340/api/1/store/');
+      }
+      const reports = fetchSpy.mock.calls.map(([, options]) =>
+        JSON.parse(options?.body as string),
+      );
+      expect(reports.map((report) => report.level)).toEqual([
+        'error',
+        'warning',
+      ]);
+      expect(reports[0].fingerprint).not.toEqual(reports[1].fingerprint);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('tells admins once per problem through the monitor bot and has no personal data', async () => {
     const { m, findMany, fetchSpy } = setup();
     m.capture(event('TypeError: a'));
