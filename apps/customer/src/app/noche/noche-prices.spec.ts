@@ -338,4 +338,172 @@ describe('NochePricesPanel customisation & multi-source (PG-057)', () => {
     put.flush(sampleResponse({ customized: true }));
     await settle();
   });
+
+  it('shows card-shaped skeletons on initial load and replaces them once quotes arrive', async () => {
+    TestBed.configureTestingModule({
+      imports: [NochePricesPanel],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: API_BASE_URL, useValue: '/api' },
+      ],
+    });
+    const fixture = TestBed.createComponent(NochePricesPanel);
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    TestBed.tick();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const grid = el.querySelector('[data-testid="noche-prices-skeleton"]');
+    expect(grid?.getAttribute('aria-busy')).toBe('true');
+    const skeletonCards = el.querySelectorAll(
+      '[data-testid="noche-price-skeleton"]',
+    );
+    expect(skeletonCards).toHaveLength(6);
+    expect(
+      skeletonCards[0].querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThanOrEqual(6);
+    expect(el.querySelector('[data-testid="noche-price"]')).toBeNull();
+
+    http.expectOne('/api/noche/prices').flush(sampleResponse());
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(
+      el.querySelector('[data-testid="noche-prices-skeleton"]'),
+    ).toBeNull();
+    expect(el.querySelectorAll('[data-testid="noche-price"]')).toHaveLength(2);
+  });
+
+  it('shows in-card skeletons across all cards on first and repeated refresh without clearing the grid', async () => {
+    const { fixture, http, el, settle } = await setup();
+    const tick = async () => {
+      fixture.detectChanges();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      TestBed.tick();
+      fixture.detectChanges();
+    };
+    const refreshBtn = el.querySelector<HTMLButtonElement>(
+      '[data-testid="noche-prices-refresh"]',
+    );
+    expect(refreshBtn).not.toBeNull();
+
+    // First refresh switches to ?force=1.
+    refreshBtn?.click();
+    await tick();
+    const firstRefresh = http.expectOne('/api/noche/prices?force=1');
+    expect(el.querySelectorAll('[data-testid="noche-price"]')).toHaveLength(2);
+    expect(
+      el.querySelectorAll('[data-testid="noche-price-card-skeleton"]'),
+    ).toHaveLength(2);
+    expect(
+      el.querySelectorAll('[data-testid="noche-price-time-skeleton"]'),
+    ).toHaveLength(2);
+    expect(el.querySelector('[data-testid="noche-price-value"]')).toBeNull();
+    expect(
+      el.querySelector('[data-testid="noche-prices-source-skeleton"]'),
+    ).not.toBeNull();
+
+    firstRefresh.flush(
+      sampleResponse({
+        items: [
+          { ...sampleResponse().items[0], value: 295_000 },
+          sampleResponse().items[1],
+        ],
+      }),
+    );
+    await settle();
+
+    expect(
+      el.querySelector('[data-testid="noche-price-card-skeleton"]'),
+    ).toBeNull();
+    expect(
+      el.querySelector(
+        '[data-price-id="usd"] [data-testid="noche-price-value"]',
+      )?.textContent,
+    ).toBe('۲۹۵٬۰۰۰');
+
+    // Second refresh calls prices.reload() and shows skeletons again.
+    refreshBtn?.click();
+    await tick();
+    const secondRefresh = http.expectOne('/api/noche/prices?force=1');
+    expect(
+      el.querySelectorAll('[data-testid="noche-price-card-skeleton"]'),
+    ).toHaveLength(2);
+
+    secondRefresh.flush(sampleResponse());
+    await settle();
+    expect(
+      el.querySelector('[data-testid="noche-price-card-skeleton"]'),
+    ).toBeNull();
+  });
+
+  it('shows a skeleton only on the card whose source is changing and clears it on error', async () => {
+    const multi = sampleResponse({
+      prefs: {
+        enabledSources: ['tgju', 'bonbast'],
+        customSources: [],
+        cards: [
+          { id: 'usd', sourceId: 'tgju' },
+          { id: 'coin_emami', sourceId: 'tgju' },
+        ],
+      },
+      sources: buildSources(['tgju', 'bonbast']),
+      customized: true,
+    });
+    const { http, el, settle } = await setup(multi);
+
+    const srcBtn = el.querySelector<HTMLButtonElement>(
+      '[data-price-id="usd"] [data-testid="noche-price-source-btn"]',
+    );
+    srcBtn?.click();
+    await settle();
+
+    const bonbastOption = document.querySelector<HTMLButtonElement>(
+      '[data-source-option="bonbast"]',
+    );
+    bonbastOption?.click();
+    await settle();
+
+    const put = http.expectOne('/api/noche/prices/prefs');
+    const usdCard = el.querySelector('[data-price-id="usd"]');
+    const coinCard = el.querySelector('[data-price-id="coin_emami"]');
+
+    expect(srcBtn?.getAttribute('aria-expanded')).toBe('false');
+    expect(usdCard?.getAttribute('aria-busy')).toBe('true');
+    expect(
+      usdCard?.querySelector('[data-testid="noche-price-card-skeleton"]'),
+    ).not.toBeNull();
+    expect(
+      usdCard?.querySelector('[data-testid="noche-price-time-skeleton"]'),
+    ).not.toBeNull();
+    expect(
+      usdCard?.querySelector('[data-testid="noche-price-value"]'),
+    ).toBeNull();
+    expect(usdCard?.textContent).toContain('بن‌بست');
+
+    // Sibling card remains visible and untouched.
+    expect(coinCard?.getAttribute('aria-busy')).toBeNull();
+    expect(
+      coinCard?.querySelector('[data-testid="noche-price-card-skeleton"]'),
+    ).toBeNull();
+    expect(
+      coinCard?.querySelector('[data-testid="noche-price-value"]')?.textContent,
+    ).toBe('۲۶۳٬۳۲۰٬۰۰۰');
+
+    // Error recovery: skeleton clears and previous value stays visible.
+    put.flush({ message: 'failed' }, { status: 500, statusText: 'Error' });
+    await settle();
+
+    expect(usdCard?.getAttribute('aria-busy')).toBeNull();
+    expect(
+      usdCard?.querySelector('[data-testid="noche-price-card-skeleton"]'),
+    ).toBeNull();
+    expect(
+      usdCard?.querySelector('[data-testid="noche-price-value"]')?.textContent,
+    ).toBe('۲۹۱٬۰۰۰');
+  });
 });

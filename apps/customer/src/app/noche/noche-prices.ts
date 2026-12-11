@@ -54,6 +54,7 @@ import {
   AioNativeSelect,
   AioNativeSelectOption,
   AioPopoverDirectives,
+  AioSkeleton,
   AioSpinner,
   aioToast,
   AioTranslate,
@@ -164,6 +165,8 @@ const ASSET_BY_ID = new Map(ASSET_CATALOG.map((asset) => [asset.id, asset]));
 const SECONDARY_BTN =
   'min-h-11 gap-1.5 border-primary/30 text-primary hover:bg-primary/10';
 
+const INITIAL_SKELETON_CARDS = [0, 1, 2, 3, 4, 5] as const;
+
 function defaultSourcesList(): NochePriceSourceInfo[] {
   return NOCHE_PRICE_SOURCE_CATALOG.map((meta) => ({
     ...meta,
@@ -189,6 +192,7 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
     AioNativeSelect,
     AioNativeSelectOption,
     AioPopoverDirectives,
+    AioSkeleton,
     AioSpinner,
     AioTranslate,
   ],
@@ -226,7 +230,7 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
               {{ 'آخرین قیمت دریافت‌شده' | aioTranslate }}
             </span>
           }
-          @if (prices.isLoading() || saving()) {
+          @if (saving() && !isRefreshingAll() && loadingCardIds().size === 0) {
             <aio-spinner size="sm" />
           }
         </div>
@@ -237,7 +241,9 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
             type="button"
             class="min-h-11 gap-1.5 px-3 text-xs"
             data-testid="noche-prices-add-card"
-            [disabled]="saving() || missingAssets().length === 0"
+            [disabled]="
+              saving() || showInitialSkeleton() || missingAssets().length === 0
+            "
             (click)="openAddCardDialog()"
           >
             <aio-icon name="lucidePlus" size="sm" />
@@ -250,7 +256,7 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
             variant="outline"
             class="min-h-11 gap-1.5 px-3 text-xs"
             data-testid="noche-prices-sources-btn"
-            [disabled]="saving()"
+            [disabled]="saving() || showInitialSkeleton()"
             (click)="sourcesDialogOpen.set(true)"
           >
             <aio-icon name="lucideGlobe" size="sm" />
@@ -265,7 +271,7 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
               class="min-h-11 gap-1.5 px-2.5 text-xs"
               data-testid="noche-prices-reset"
               [title]="'بازگشت به پیش‌فرض' | aioTranslate"
-              [disabled]="saving()"
+              [disabled]="saving() || prices.isLoading()"
               (click)="resetToDefault()"
             >
               <aio-icon name="lucideRotateCcw" size="sm" />
@@ -286,12 +292,16 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
             [disabled]="prices.isLoading() || saving()"
             (click)="forceRefresh()"
           >
-            <aio-icon name="lucideRefreshCw" size="sm" />
+            <aio-icon
+              name="lucideRefreshCw"
+              size="sm"
+              [class.motion-safe:animate-spin]="prices.isLoading()"
+            />
           </button>
         </div>
       </header>
 
-      @if (prices.error() && !data()) {
+      @if (prices.error() && !prices.isLoading()) {
         <p
           class="rounded-xl bg-muted/60 px-3.5 py-2.5 text-xs text-muted-foreground"
         >
@@ -302,13 +312,101 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
         </p>
       }
 
-      @if (data(); as d) {
-        @for (warning of d.warnings; track warning) {
-          <p
-            class="rounded-xl border border-amber-500/25 bg-amber-500/8 px-3.5 py-2 text-xs text-foreground/85"
-          >
-            {{ warning }}
-          </p>
+      @if (showFullCardSkeleton()) {
+        <div
+          class="grid min-w-0 grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3"
+          role="status"
+          aria-busy="true"
+          data-testid="noche-prices-skeleton"
+        >
+          <span class="sr-only">{{
+            'در حال دریافت قیمت‌ها...' | aioTranslate
+          }}</span>
+          @for (slot of initialSkeletonCards; track slot) {
+            <article
+              aioCard
+              class="quote-card min-w-0 gap-0 rounded-2xl border-border/75 bg-card/95 p-0 text-foreground shadow-none"
+              aria-hidden="true"
+              data-testid="noche-price-skeleton"
+            >
+              <div class="flex flex-1 flex-col gap-5 p-4 pb-3.5">
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <span
+                    aioSkeleton
+                    class="size-9 shrink-0 rounded-lg bg-foreground/10 dark:bg-foreground/15"
+                  ></span>
+                  <span
+                    aioSkeleton
+                    class="h-4 w-28 max-w-[60%] rounded-md bg-foreground/10 dark:bg-foreground/15"
+                  ></span>
+                  <span
+                    class="-me-2 ms-auto grid size-11 shrink-0 place-items-center"
+                  >
+                    <span
+                      aioSkeleton
+                      class="size-4 rounded-md bg-foreground/8 dark:bg-foreground/12"
+                    ></span>
+                  </span>
+                </div>
+
+                <div class="mt-auto space-y-2">
+                  <div class="flex items-baseline gap-2">
+                    <span
+                      aioSkeleton
+                      class="h-8 w-36 max-w-[68%] rounded-lg bg-foreground/12 dark:bg-foreground/18"
+                    ></span>
+                    <span
+                      aioSkeleton
+                      class="h-4 w-11 rounded-md bg-foreground/10 dark:bg-foreground/14"
+                    ></span>
+                  </div>
+                  <span
+                    aioSkeleton
+                    class="h-4 w-16 rounded-md bg-foreground/8 dark:bg-foreground/12"
+                  ></span>
+                </div>
+              </div>
+
+              <footer
+                class="quote-footer border-t border-border/70 bg-muted/25 px-3 py-1"
+              >
+                <div
+                  class="flex min-h-11 min-w-0 items-center justify-between gap-1.5 px-2"
+                >
+                  <span
+                    aioSkeleton
+                    class="h-4 w-20 rounded-md bg-foreground/10 dark:bg-foreground/15"
+                  ></span>
+                  <span
+                    aioSkeleton
+                    class="size-4 rounded-md bg-foreground/8 dark:bg-foreground/12"
+                  ></span>
+                </div>
+                <div class="flex items-center gap-1.5 px-2 pb-2">
+                  <span
+                    aioSkeleton
+                    class="h-4 w-36 max-w-[75%] rounded-md bg-foreground/8 dark:bg-foreground/12"
+                  ></span>
+                </div>
+              </footer>
+            </article>
+          }
+        </div>
+        <span
+          aioSkeleton
+          class="h-4 w-56 max-w-full rounded-md bg-foreground/10 dark:bg-foreground/14"
+          aria-hidden="true"
+          data-testid="noche-prices-source-skeleton"
+        ></span>
+      } @else if (data(); as d) {
+        @if (!isRefreshingAll()) {
+          @for (warning of d.warnings; track warning) {
+            <p
+              class="rounded-xl border border-amber-500/25 bg-amber-500/8 px-3.5 py-2 text-xs text-foreground/85"
+            >
+              {{ warning }}
+            </p>
+          }
         }
 
         @if (items().length === 0) {
@@ -358,9 +456,14 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
           >
             @for (item of items(); track item.id) {
               @let meta = assetMeta(item.id);
-              @let activeSourceId = item.sourceId || cardSourceId(item.id);
+              @let cardLoading = isCardLoading(item.id);
+              @let pendingSourceId = pendingSourceByCard()[item.id];
+              @let activeSourceId =
+                pendingSourceId || item.sourceId || cardSourceId(item.id);
               @let activeSourceLabel =
-                item.sourceLabel || sourceShortLabel(activeSourceId);
+                pendingSourceId
+                  ? sourceShortLabel(pendingSourceId)
+                  : item.sourceLabel || sourceShortLabel(activeSourceId);
               <article
                 aioCard
                 class="quote-card min-w-0 gap-0 rounded-2xl border-border/75 bg-card/95 p-0 text-foreground shadow-none"
@@ -368,6 +471,8 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
                 data-testid="noche-price"
                 [attr.data-price-id]="item.id"
                 [attr.data-source-id]="activeSourceId"
+                [attr.aria-busy]="cardLoading ? 'true' : null"
+                [attr.data-loading]="cardLoading ? 'true' : null"
               >
                 <div class="flex flex-1 flex-col gap-5 p-4 pb-3.5">
                   <div class="flex min-w-0 items-center gap-2.5">
@@ -391,14 +496,39 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
                       data-testid="noche-price-remove"
                       [attr.aria-label]="'حذف کارت ' + item.label"
                       [title]="'حذف کارت' | aioTranslate"
-                      [disabled]="saving()"
+                      [disabled]="saving() || cardLoading"
                       (click)="removeCard(item.id)"
                     >
                       <aio-icon name="lucideX" size="sm" />
                     </button>
                   </div>
 
-                  @if (item.unavailable) {
+                  @if (cardLoading) {
+                    <div
+                      class="mt-auto space-y-2"
+                      role="status"
+                      data-testid="noche-price-card-skeleton"
+                    >
+                      <span class="sr-only">{{
+                        'در حال دریافت نرخ...' | aioTranslate
+                      }}</span>
+                      <div class="flex items-baseline gap-2" aria-hidden="true">
+                        <span
+                          aioSkeleton
+                          class="h-8 w-36 max-w-[68%] rounded-lg bg-foreground/12 dark:bg-foreground/18"
+                        ></span>
+                        <span
+                          aioSkeleton
+                          class="h-4 w-11 rounded-md bg-foreground/10 dark:bg-foreground/14"
+                        ></span>
+                      </div>
+                      <span
+                        aioSkeleton
+                        class="h-4 w-16 rounded-md bg-foreground/8 dark:bg-foreground/12"
+                        aria-hidden="true"
+                      ></span>
+                    </div>
+                  } @else if (item.unavailable) {
                     <p
                       class="min-h-12 content-center text-sm text-muted-foreground"
                       data-testid="noche-price-unavailable"
@@ -537,7 +667,17 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
                       </ng-template>
                     </aio-popover>
 
-                    @if (item.sourceUrl) {
+                    @if (cardLoading) {
+                      <span
+                        class="grid size-11 shrink-0 place-items-center"
+                        aria-hidden="true"
+                      >
+                        <span
+                          aioSkeleton
+                          class="size-4 rounded-md bg-foreground/8 dark:bg-foreground/12"
+                        ></span>
+                      </span>
+                    } @else if (item.sourceUrl) {
                       @if (canPreview(item.sourceUrl)) {
                         <button
                           aioBtn
@@ -572,7 +712,18 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
                     }
                   </div>
 
-                  @if (item.updatedAt || item.fetchedAt; as timestamp) {
+                  @if (cardLoading) {
+                    <div
+                      class="flex items-center gap-1.5 px-2 pb-2"
+                      aria-hidden="true"
+                      data-testid="noche-price-time-skeleton"
+                    >
+                      <span
+                        aioSkeleton
+                        class="h-4 w-36 max-w-[75%] rounded-md bg-foreground/8 dark:bg-foreground/12"
+                      ></span>
+                    </div>
+                  } @else if (item.updatedAt || item.fetchedAt; as timestamp) {
                     <p
                       class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2 pb-2 text-xs text-muted-foreground"
                     >
@@ -605,42 +756,51 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
           </div>
         }
 
-        <p
-          class="text-xs text-muted-foreground"
-          data-testid="noche-prices-source"
-        >
-          {{ 'منبع:' | aioTranslate }}
-          @if (canPreview(d.sourceUrl)) {
-            <button
-              type="button"
-              class="text-primary underline-offset-4 hover:underline"
-              (click)="preview.emit({ title: d.source, url: d.sourceUrl })"
-            >
-              {{ d.source }}
-            </button>
-          } @else {
-            <a
-              class="text-primary underline-offset-4 hover:underline"
-              [href]="d.sourceUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              >{{ d.source }}</a
-            >
-          }
-          @if (hasAvailableQuotes()) {
-            @if (d.fetchedAt; as receivedAt) {
-              ، {{ 'زمان دریافت:' | aioTranslate }}
-              <time [attr.datetime]="receivedAt">{{
-                formatTime(receivedAt)
-              }}</time>
+        @if (isRefreshingAll()) {
+          <span
+            aioSkeleton
+            class="h-4 w-56 max-w-full rounded-md bg-foreground/10 dark:bg-foreground/14"
+            aria-hidden="true"
+            data-testid="noche-prices-source-skeleton"
+          ></span>
+        } @else {
+          <p
+            class="text-xs text-muted-foreground"
+            data-testid="noche-prices-source"
+          >
+            {{ 'منبع:' | aioTranslate }}
+            @if (canPreview(d.sourceUrl)) {
+              <button
+                type="button"
+                class="text-primary underline-offset-4 hover:underline"
+                (click)="preview.emit({ title: d.source, url: d.sourceUrl })"
+              >
+                {{ d.source }}
+              </button>
+            } @else {
+              <a
+                class="text-primary underline-offset-4 hover:underline"
+                [href]="d.sourceUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                >{{ d.source }}</a
+              >
             }
-            .
-            {{
-              'قیمت‌ها نرخ بازار آزادند و فقط برای اطلاع نمایش داده می‌شوند.'
-                | aioTranslate
-            }}
-          }
-        </p>
+            @if (hasAvailableQuotes()) {
+              @if (d.fetchedAt; as receivedAt) {
+                ، {{ 'زمان دریافت:' | aioTranslate }}
+                <time [attr.datetime]="receivedAt">{{
+                  formatTime(receivedAt)
+                }}</time>
+              }
+              .
+              {{
+                'قیمت‌ها نرخ بازار آزادند و فقط برای اطلاع نمایش داده می‌شوند.'
+                  | aioTranslate
+              }}
+            }
+          </p>
+        }
       }
 
       <!-- Add Card Dialog (bottom sheet on phones, modal on larger screens) -->
@@ -963,10 +1123,18 @@ export class NochePricesPanel {
 
   protected readonly secondaryBtn = SECONDARY_BTN;
   protected readonly maxCustomSources = MAX_NOCHE_CUSTOM_PRICE_SOURCES;
+  protected readonly initialSkeletonCards = INITIAL_SKELETON_CARDS;
 
   private readonly forceTick = signal(0);
   protected readonly saving = signal(false);
   protected readonly openSourceCard = signal<NochePriceId | null>(null);
+  protected readonly pendingAllCards = signal(false);
+  protected readonly loadingCardIds = signal<ReadonlySet<NochePriceId>>(
+    new Set(),
+  );
+  protected readonly pendingSourceByCard = signal<
+    Readonly<Partial<Record<NochePriceId, string>>>
+  >({});
 
   protected readonly addCardDialogOpen = signal(false);
   protected readonly addCardSourceId = signal<string>('tgju');
@@ -982,11 +1150,31 @@ export class NochePricesPanel {
       : `${this.api}/noche/prices`;
   });
 
-  protected readonly data = linkedSignal<NochePricesResult | null>(() => {
-    this.reloadKey();
-    this.forceTick();
-    return this.prices.hasValue() ? this.prices.value() : null;
+  protected readonly data = linkedSignal<
+    { hasValue: boolean; value: NochePricesResult | undefined },
+    NochePricesResult | null
+  >({
+    source: () => ({
+      hasValue: this.prices.hasValue(),
+      value: this.prices.hasValue() ? this.prices.value() : undefined,
+    }),
+    computation: (src, previous) =>
+      src.hasValue ? (src.value ?? null) : (previous?.value ?? null),
   });
+
+  protected readonly showInitialSkeleton = computed(
+    () => !this.data() && this.prices.isLoading(),
+  );
+
+  protected readonly isRefreshingAll = computed(
+    () => this.prices.isLoading() || this.pendingAllCards(),
+  );
+
+  protected readonly showFullCardSkeleton = computed(
+    () =>
+      this.showInitialSkeleton() ||
+      (this.items().length === 0 && this.isRefreshingAll()),
+  );
 
   protected readonly prefs = computed<NochePricePrefsDto>(() => {
     const d = this.data();
@@ -1068,7 +1256,12 @@ export class NochePricesPanel {
     return this.highlight()?.includes(id) ?? false;
   }
 
+  protected isCardLoading(id: NochePriceId): boolean {
+    return this.isRefreshingAll() || this.loadingCardIds().has(id);
+  }
+
   protected forceRefresh(): void {
+    this.openSourceCard.set(null);
     if (this.forceTick() === 0) {
       this.forceTick.set(1);
     } else {
@@ -1115,6 +1308,10 @@ export class NochePricesPanel {
     state: 'open' | 'closed',
   ): void {
     if (state === 'open') {
+      if (this.saving() || this.isCardLoading(id)) {
+        this.openSourceCard.set(null);
+        return;
+      }
       this.openSourceCard.set(id);
     } else if (this.openSourceCard() === id) {
       this.openSourceCard.set(null);
@@ -1139,15 +1336,20 @@ export class NochePricesPanel {
     await this.savePrefs(
       { ...current, cards: nextCards },
       `منبع کارت به «${this.sourceShortLabel(sourceId)}» تغییر کرد.`,
+      { cardIds: [id], pendingSources: { [id]: sourceId } },
     );
   }
 
   protected async applySourceToAllCards(sourceId: string): Promise<void> {
     const current = this.prefs();
     const nextCards = current.cards.map((card) => ({ ...card, sourceId }));
+    const pendingSources = Object.fromEntries(
+      current.cards.map((card) => [card.id, sourceId]),
+    ) as Partial<Record<NochePriceId, string>>;
     await this.savePrefs(
       { ...current, cards: nextCards },
       `منبع همهٔ کارت‌ها به «${this.sourceShortLabel(sourceId)}» تغییر کرد.`,
+      { allCards: true, pendingSources },
     );
   }
 
@@ -1166,6 +1368,11 @@ export class NochePricesPanel {
     }
     const fallback =
       enabledSources[0] ?? current.customSources[0]?.id ?? 'tgju';
+    const affectedIds = enabled
+      ? []
+      : current.cards
+          .filter((card) => card.sourceId === id)
+          .map((card) => card.id);
     const cards = enabled
       ? current.cards
       : current.cards.map((card) =>
@@ -1176,6 +1383,14 @@ export class NochePricesPanel {
       enabled
         ? `منبع «${this.sourceShortLabel(id)}» اضافه شد.`
         : `منبع «${this.sourceShortLabel(id)}» حذف شد.`,
+      affectedIds.length
+        ? {
+            cardIds: affectedIds,
+            pendingSources: Object.fromEntries(
+              affectedIds.map((cardId) => [cardId, fallback]),
+            ) as Partial<Record<NochePriceId, string>>,
+          }
+        : undefined,
     );
   }
 
@@ -1216,17 +1431,29 @@ export class NochePricesPanel {
     }
     const fallback =
       current.enabledSources[0] ?? customSources[0]?.id ?? 'tgju';
+    const affectedIds = current.cards
+      .filter((card) => card.sourceId === sourceId)
+      .map((card) => card.id);
     const cards = current.cards.map((card) =>
       card.sourceId === sourceId ? { ...card, sourceId: fallback } : card,
     );
     await this.savePrefs(
       { ...current, customSources, cards },
       'منبع سفارشی حذف شد.',
+      affectedIds.length
+        ? {
+            cardIds: affectedIds,
+            pendingSources: Object.fromEntries(
+              affectedIds.map((cardId) => [cardId, fallback]),
+            ) as Partial<Record<NochePriceId, string>>,
+          }
+        : undefined,
     );
   }
 
   protected async resetToDefault(): Promise<void> {
     this.saving.set(true);
+    this.pendingAllCards.set(true);
     try {
       const updated = await firstValueFrom(
         this.http.delete<NochePricesResult>(`${this.api}/noche/prices/prefs`),
@@ -1236,6 +1463,7 @@ export class NochePricesPanel {
     } catch (error) {
       aioToast.error(apiErrorMessage(error, 'بازگشت به پیش‌فرض انجام نشد.'));
     } finally {
+      this.pendingAllCards.set(false);
       this.saving.set(false);
     }
   }
@@ -1243,8 +1471,22 @@ export class NochePricesPanel {
   private async savePrefs(
     next: NochePricePrefsDto,
     successMessage: string,
+    loading?: {
+      allCards?: boolean;
+      cardIds?: readonly NochePriceId[];
+      pendingSources?: Partial<Record<NochePriceId, string>>;
+    },
   ): Promise<boolean> {
     this.saving.set(true);
+    if (loading?.allCards) {
+      this.pendingAllCards.set(true);
+    }
+    if (loading?.cardIds?.length) {
+      this.loadingCardIds.set(new Set(loading.cardIds));
+    }
+    if (loading?.pendingSources) {
+      this.pendingSourceByCard.set(loading.pendingSources);
+    }
     try {
       const updated = await firstValueFrom(
         this.http.put<NochePricesResult>(
@@ -1259,6 +1501,9 @@ export class NochePricesPanel {
       aioToast.error(apiErrorMessage(error, 'ذخیرهٔ تنظیمات انجام نشد.'));
       return false;
     } finally {
+      this.pendingAllCards.set(false);
+      this.loadingCardIds.set(new Set());
+      this.pendingSourceByCard.set({});
       this.saving.set(false);
     }
   }
