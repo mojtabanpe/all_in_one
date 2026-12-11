@@ -261,22 +261,21 @@ export const NOCHE_PRICE_IDS = [
 ] as const;
 export type NochePriceId = (typeof NOCHE_PRICE_IDS)[number];
 
-/** Built-in market data sources and references supported by Noocheh. */
+/** Built-in market data sources supported by Noocheh. */
 export const NOCHE_BUILTIN_PRICE_SOURCES = [
   'tgju',
   'bonbast',
   'alanchand',
-  'chand',
   'pricetoday',
 ] as const;
 export type NocheBuiltinPriceSourceId =
   (typeof NOCHE_BUILTIN_PRICE_SOURCES)[number];
 
-export type NochePriceAdapterId = Exclude<NocheBuiltinPriceSourceId, 'chand'>;
+export type NochePriceAdapterId = NocheBuiltinPriceSourceId;
 
 export interface NochePriceSourceMeta {
   id: NocheBuiltinPriceSourceId;
-  adapter: NochePriceAdapterId | 'link';
+  adapter: NochePriceAdapterId;
   label: string;
   shortLabel: string;
   host: string;
@@ -324,15 +323,6 @@ export const NOCHE_PRICE_SOURCE_CATALOG: readonly NochePriceSourceMeta[] = [
     host: 'alanchand.com',
     url: 'https://alanchand.com/currencies-price',
     supportedIds: BONBAST_ALANCHAND_IDS,
-  },
-  {
-    id: 'chand',
-    adapter: 'link',
-    label: 'چند (Chand)',
-    shortLabel: 'چند',
-    host: 'chand.app',
-    url: 'https://chand.app/',
-    supportedIds: [],
   },
   {
     id: 'pricetoday',

@@ -245,35 +245,75 @@ describe('NochePricesPanel customisation & multi-source (PG-057)', () => {
     ).toBe(initial.fetchedAt);
   });
 
-  it('hides the fetch time when Chand provides a link without a quote', async () => {
+  it('hides the fetch time when a custom link-only source provides a link without a quote', async () => {
     const initial = sampleResponse();
+    const customSource: NochePriceSourceInfo = {
+      id: 'custom-site',
+      label: 'سایت دلخواه',
+      shortLabel: 'سایت دلخواه',
+      host: 'rates.example.com',
+      url: 'https://rates.example.com/',
+      builtin: false,
+      adapter: 'link',
+      supportedIds: ['usd'],
+      enabled: true,
+    };
     const { el } = await setup({
       ...initial,
-      source: 'چند',
-      sourceUrl: 'https://chand.app/',
+      source: 'سایت دلخواه',
+      sourceUrl: 'https://rates.example.com/',
       items: [
         {
           ...initial.items[0],
           value: 0,
           updatedAt: undefined,
-          sourceId: 'chand',
-          sourceLabel: 'چند',
-          sourceUrl: 'https://chand.app/',
+          sourceId: 'custom-site',
+          sourceLabel: 'سایت دلخواه',
+          sourceUrl: 'https://rates.example.com/',
           unavailable: true,
           note: 'برای مشاهدهٔ نرخ به منبع مراجعه کنید.',
         },
       ],
       prefs: {
-        enabledSources: ['chand'],
-        customSources: [],
-        cards: [{ id: 'usd', sourceId: 'chand' }],
+        enabledSources: [],
+        customSources: [
+          {
+            id: 'custom-site',
+            label: 'سایت دلخواه',
+            url: 'https://rates.example.com/',
+          },
+        ],
+        cards: [{ id: 'usd', sourceId: 'custom-site' }],
       },
-      sources: buildSources(['chand']),
+      sources: [...buildSources([]), customSource],
     });
     const footer = el.querySelector('[data-testid="noche-prices-source"]');
-    expect(footer?.querySelector('a')?.href).toBe('https://chand.app/');
+    expect(footer?.querySelector('a')?.href).toBe('https://rates.example.com/');
     expect(footer?.querySelector('time')).toBeNull();
     expect(footer?.textContent).not.toContain('زمان دریافت');
+  });
+
+  it('lists AlanChand in Manage Sources and omits removed Chand (PG-061)', async () => {
+    const { el, settle } = await setup();
+    const sourcesBtn = el.querySelector<HTMLButtonElement>(
+      '[data-testid="noche-prices-sources-btn"]',
+    );
+    sourcesBtn?.click();
+    await settle();
+
+    const rows = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-testid="noche-source-row"]',
+      ),
+    );
+    const ids = rows.map((row) => row.getAttribute('data-source-id'));
+    expect(ids).toEqual(['tgju', 'bonbast', 'alanchand', 'pricetoday']);
+    expect(ids).not.toContain('chand');
+    const alanchandRow = rows.find(
+      (row) => row.getAttribute('data-source-id') === 'alanchand',
+    );
+    expect(alanchandRow?.textContent).toContain('الان چند');
+    expect(document.body.textContent).not.toContain('chand.app');
   });
 
   it('adds a missing card via the Add Card dialog and saves it', async () => {

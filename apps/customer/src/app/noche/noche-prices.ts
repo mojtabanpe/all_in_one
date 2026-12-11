@@ -730,7 +730,7 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
         </ng-template>
       </aio-dialog>
 
-      <!-- Manage Sources Dialog (TGJU, Bonbast, AlanChand/Chand, PriceToDay + custom HTTPS URL) -->
+      <!-- Manage Sources Dialog (TGJU, Bonbast, AlanChand, PriceToDay + custom HTTPS URL) -->
       <aio-dialog
         [(open)]="sourcesDialogOpen"
         [title]="'مدیریت منابع قیمت' | aioTranslate"
@@ -764,12 +764,8 @@ function defaultSourcesList(): NochePriceSourceInfo[] {
                       </span>
                     </div>
                     <p class="mt-0.5 text-[11px] text-muted-foreground">
-                      @if (src.adapter === 'link') {
-                        {{ 'مشاهدهٔ نرخ در برنامهٔ چند' | aioTranslate }}
-                      } @else {
-                        {{ src.supportedIds.length.toLocaleString('fa-IR') }}
-                        {{ 'دارایی پشتیبانی‌شده' | aioTranslate }}
-                      }
+                      {{ src.supportedIds.length.toLocaleString('fa-IR') }}
+                      {{ 'دارایی پشتیبانی‌شده' | aioTranslate }}
                     </p>
                   </div>
                   <div class="flex items-center gap-1.5">
