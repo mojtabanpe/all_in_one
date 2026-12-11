@@ -212,8 +212,21 @@ html[lang='en'] *,
   --default-transition-duration: 150ms;
   --default-transition-timing-function: var(--ease-out);
 
+  /* Distance of the floating bottom nav from the viewport bottom edge */
+  --bottom-nav-offset: calc(1rem + env(safe-area-inset-bottom, 0px));
+
   /* Height reserved for the floating bottom nav on phones */
-  --bottom-nav-space: calc(5.5rem + env(safe-area-inset-bottom));
+  --bottom-nav-space: calc(4.75rem + var(--bottom-nav-offset));
+}
+
+/* Installed PWAs (especially iOS standalone) sit over the OS home indicator;
+   keep clearance even when WebKit reports 0px for safe-area-inset-bottom. */
+@media (display-mode: standalone) {
+  :root {
+    --bottom-nav-offset: calc(
+      1rem + max(env(safe-area-inset-bottom, 0px), 1.5rem)
+    );
+  }
 }
 
 /*
@@ -456,6 +469,7 @@ html[lang='en'] *,
 @layer components {
   .aio-app-header {
     min-height: 80px;
+    padding-top: env(safe-area-inset-top, 0px);
     border-bottom: 1px solid var(--border);
   }
   .aio-brand-mark {

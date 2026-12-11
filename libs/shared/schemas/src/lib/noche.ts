@@ -34,6 +34,18 @@ export const MAX_NOCHE_PRICE_TOMAN = 2_000_000_000;
 /** Divar prices (cars, homes) go far beyond shop prices; still a safe integer. */
 export const MAX_NOCHE_DIVAR_PRICE_TOMAN = 1_000_000_000_000;
 export const MAX_NOCHE_WATCHES_PER_USER = 20;
+/** Minimum and maximum background refresh cadence for watch cards in minutes (PG-054). */
+export const MIN_NOCHE_REFRESH_MINUTES = 5;
+export const MAX_NOCHE_REFRESH_MINUTES = 1440;
+export const DEFAULT_NOCHE_REFRESH_MINUTES = 240;
+
+const refreshIntervalMinutesField = z
+  .number()
+  .check(
+    z.int(),
+    z.minimum(MIN_NOCHE_REFRESH_MINUTES),
+    z.maximum(MAX_NOCHE_REFRESH_MINUTES),
+  );
 
 const priceTomanField = z
   .number()
@@ -122,8 +134,9 @@ export const createNocheWatchSchema = z.object({
   notifyOnChange: z.optional(z.boolean()),
   targetPriceToman: z.optional(z.nullable(priceTomanField)),
   refreshIntervalHours: z.optional(
-    z.number().check(z.int(), z.minimum(2), z.maximum(6)),
+    z.number().check(z.int(), z.minimum(1), z.maximum(24)),
   ),
+  refreshIntervalMinutes: z.optional(refreshIntervalMinutesField),
 });
 export type CreateNocheWatchInput = z.infer<typeof createNocheWatchSchema>;
 
@@ -134,8 +147,9 @@ export const updateNocheWatchSchema = z.object({
   notifyOnChange: z.optional(z.boolean()),
   targetPriceToman: z.optional(z.nullable(priceTomanField)),
   refreshIntervalHours: z.optional(
-    z.number().check(z.int(), z.minimum(2), z.maximum(6)),
+    z.number().check(z.int(), z.minimum(1), z.maximum(24)),
   ),
+  refreshIntervalMinutes: z.optional(refreshIntervalMinutesField),
   paused: z.optional(z.boolean()),
 });
 export type UpdateNocheWatchInput = z.infer<typeof updateNocheWatchSchema>;
@@ -290,6 +304,7 @@ export interface NocheWatchDto {
   notifyOnChange: boolean;
   targetPriceToman: number | null;
   refreshIntervalHours: number;
+  refreshIntervalMinutes: number;
   paused: boolean;
   lowestPriceToman: number | null;
   previousLowestPriceToman: number | null;

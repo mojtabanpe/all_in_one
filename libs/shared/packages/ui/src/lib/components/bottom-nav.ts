@@ -27,7 +27,7 @@ export interface AioNavItem {
          iOS Safari's translucent toolbar) is hidden instead of showing through. -->
     <div class="aio-bottom-scrim md:hidden" aria-hidden="true"></div>
     <div
-      class="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-stretch gap-2 md:contents"
+      class="fixed bottom-[var(--bottom-nav-offset)] z-40 mx-auto flex max-w-md items-stretch gap-2 md:contents"
       [class]="compact() ? 'inset-x-2 sm:inset-x-3' : 'inset-x-3'"
       [class.aio-compact-dock]="compact()"
     >
