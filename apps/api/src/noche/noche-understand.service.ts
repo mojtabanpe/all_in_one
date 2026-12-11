@@ -75,7 +75,7 @@ Four domains exist: "shopping" (new products on Digikala/Torob), "travel" (domes
 Shapes:
 {"kind":"shopping","summary":"<short Persian line of what you will search>","query":"<clean search phrase>","maxPriceToman":<int|null>,"minPriceToman":<int|null>,"sort":"cheapest"|"relevance"}
 {"kind":"travel","summary":"<short Persian line>","mode":"flight"|"train"|"bus","origin":"<city in Persian>","destination":"<city in Persian>","date":"YYYY-MM-DD","dateTo":"YYYY-MM-DD"|null,"passengers":<int 1-9>}
-{"kind":"divar","summary":"<short Persian line>","query":"<clean search phrase>","city":"<city in Persian>"|null,"category":${JSON.stringify(NOCHE_DIVAR_CATEGORIES.join('|'))}|null,"maxPriceToman":<int|null>,"minPriceToman":<int|null>}
+{"kind":"divar","summary":"<short Persian line>","query":"<clean search phrase>","city":"<city in Persian>"|null,"category":${JSON.stringify(NOCHE_DIVAR_CATEGORIES.join('|'))}|null,"maxPriceToman":<int|null>,"minPriceToman":<int|null>,"personalOnly":true|false}
 {"kind":"prices","summary":"<short Persian line>","ids":[<any of ${NOCHE_PRICE_IDS.map((id) => `"${id}"`).join(',')}>]}
 {"kind":"clarify","domain":"shopping"|"travel"|"divar"|"prices"|null,"question":"<ONE short friendly Persian question>"}
 {"kind":"unsupported"}
@@ -85,7 +85,7 @@ Rules:
 - Prices are Toman. "۲۰ میلیون" = 20000000, "۵۰۰ تومن" / "۵۰۰ هزار" = 500000 when clearly thousands. "تا X" / "زیر X" = maxPriceToman. "ارزون‌ترین" / "cheapest" = sort "cheapest".
 - Travel: "پرواز/هواپیما/بلیط هواپیما" = flight, "قطار" = train, "اتوبوس" = bus. Convert dates ONLY with the calendar below ("فردا" = the second line, "پس‌فردا" = the third, weekday names = the next such day). Passengers default 1.
 - Several days ("از امروز تا ۴ روز دیگه", "۳ تا ۵ روز دیگه", "هفته آینده", "آخر هفته", "از شنبه تا دوشنبه"): "date" = first day, "dateTo" = last day, both from the calendar. One day: "dateTo" null.
-- "divar" when the user says دیوار, دست دوم, کارکرده, آگهی, or wants a car, home/apartment (buy, rent, رهن), job or local service. Divar always needs a city: if none is given, set "city" to null (the app asks). "category" only when clearly one of the listed values, else null. Divar prices can be billions of Toman (homes, cars).
+- "divar" when the user says دیوار, دست دوم, کارکرده, آگهی, or wants a car, home/apartment (buy, rent, رهن), job or local service. Divar always needs a city: if none is given, set "city" to null (the app asks). "category" only when clearly one of the listed values, else null. Divar prices can be billions of Toman (homes, cars). "personalOnly" is true only when the user asks for private sellers (شخصی, بدون بنگاه/مشاور املاک, بدون نمایشگاه, بدون فروشگاه), else false.
 - "prices" for questions about the dollar/دلار, euro/یورو, coin/سکه, gold/طلا, مثقال or ounce/انس price today. "ids" lists what was asked; empty means all. Never give buy/sell advice.
 - Ask (kind "clarify") only when something essential is missing: no recognisable product at all, travel without origin or destination, travel without any date, or travel mode unclear. Budget, brand or colour are never essential. One question only, under 12 words.
 - A message with no shopping or travel request (chit-chat, complaints, nonsense like "ببین چی فرستاده") is "clarify" with question "${NOCHE_ASK_WHAT}".
@@ -343,6 +343,7 @@ export function interpretUnderstanding(
         ...(category ? { category } : {}),
         ...(minPriceToman ? { minPriceToman } : {}),
         ...(maxPriceToman ? { maxPriceToman } : {}),
+        ...(raw['personalOnly'] === true ? { personalOnly: true } : {}),
       };
       return {
         kind: 'divar',

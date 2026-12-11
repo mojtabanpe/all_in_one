@@ -537,6 +537,68 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     http.verify();
   });
 
+  it('sends «فقط آگهی‌های شخصی» to Divar, shows how it was applied and turns it off in place (PG-062)', async () => {
+    const { http, el, settle, typePrompt, ask } = setup(['divar']);
+    const divarAnswer = (
+      body: NocheDivarResult['query'],
+      personalFilter?: NocheDivarResult['personalFilter'],
+    ): NocheDivarResult => ({
+      query: body,
+      cityName: 'تهران',
+      ...(personalFilter ? { personalFilter } : {}),
+      items: [
+        {
+          id: 'car-1',
+          title: 'پژو ۲۰۶ شخصی',
+          priceToman: 400_000_000,
+          url: 'https://divar.ir/v/car-1',
+        },
+      ],
+      lowestPriceToman: 400_000_000,
+      warnings: [],
+      cached: false,
+      fetchedAt: new Date().toISOString(),
+    });
+
+    typePrompt('پژو ۲۰۶ فقط شخصی در تهران');
+    ask();
+    http.expectOne('/api/noche/understand').flush({
+      kind: 'divar',
+      summary: 'پژو ۲۰۶ در تهران',
+      divar: { query: 'پژو ۲۰۶', city: 'تهران', personalOnly: true },
+    });
+    await settle();
+    const first = http.expectOne('/api/noche/search/divar');
+    expect(first.request.body.personalOnly).toBe(true);
+    first.flush(
+      divarAnswer(first.request.body, { status: 'applied', category: 'light' }),
+    );
+    await settle();
+    expect(
+      el.querySelector('[data-testid="noche-divar-personal-applied"]')
+        ?.textContent,
+    ).toContain('فیلتر خود دیوار');
+
+    await settle();
+    await settle();
+    const toggle = el.querySelector<HTMLButtonElement>(
+      '[data-testid="noche-divar-personal-toggle"] [role="switch"]',
+    )!;
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    toggle.click();
+    await settle();
+    const second = http.expectOne('/api/noche/search/divar');
+    expect(second.request.body.query).toBe('پژو ۲۰۶');
+    expect(second.request.body.personalOnly).toBeUndefined();
+    second.flush(divarAnswer(second.request.body));
+    await settle();
+    expect(
+      el.querySelector('[data-testid="noche-divar-personal-applied"]'),
+    ).toBeNull();
+    http.verify();
+  });
+
   it('fills the travel fields from the AI step and searches Alibaba with them', async () => {
     const { http, el, settle, typePrompt, ask } = setup();
     typePrompt('فردا با هواپیما برم مشهد از تهران دو نفریم');

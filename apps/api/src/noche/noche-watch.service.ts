@@ -531,7 +531,7 @@ function defaultWatchTitle(
 ): string {
   if (domain === 'divar') {
     const d = query as NocheDivarQuery;
-    return `دیوار: ${d.query} در ${d.city}`;
+    return `دیوار: ${d.query} در ${d.city}${d.personalOnly ? ' (فقط شخصی)' : ''}`;
   }
   if (domain === 'shopping') {
     const q = query as NocheShoppingQuery;

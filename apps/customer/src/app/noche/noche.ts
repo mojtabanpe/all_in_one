@@ -597,6 +597,29 @@ const SECONDARY_BTN =
                     (input)="shopMinBudget.set($any($event.target).value)"
                   />
                 </div>
+                <div
+                  class="flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-xl border px-3 py-2 sm:col-span-12"
+                >
+                  <label
+                    for="noche-divar-personal"
+                    class="min-w-0 text-sm leading-6"
+                  >
+                    <span class="font-medium">{{
+                      'فقط آگهی‌های شخصی' | aioTranslate
+                    }}</span>
+                    <span class="block text-xs text-muted-foreground">{{
+                      'بدون مشاور املاک، نمایشگاه و فروشگاه؛ با فیلتر خود دیوار'
+                        | aioTranslate
+                    }}</span>
+                  </label>
+                  <aio-switch
+                    inputId="noche-divar-personal"
+                    data-testid="noche-divar-personal"
+                    [checked]="divarPersonalOnly()"
+                    [aria-label]="'فقط آگهی‌های شخصی' | aioTranslate"
+                    (checkedChange)="divarPersonalOnly.set($event)"
+                  />
+                </div>
               }
               @if (shopSources().includes('alibaba')) {
                 <p class="text-sm font-medium sm:col-span-12">
@@ -677,6 +700,46 @@ const SECONDARY_BTN =
                   }
                 </div>
               </div>
+
+              @if (result.divar; as divar) {
+                <div
+                  class="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
+                  data-testid="noche-divar-personal-bar"
+                >
+                  <div
+                    class="flex min-w-0 flex-wrap items-center gap-2 text-sm"
+                  >
+                    <span class="font-medium">{{
+                      'فقط آگهی‌های شخصی' | aioTranslate
+                    }}</span>
+                    @switch (divar.personalFilter?.status) {
+                      @case ('applied') {
+                        <span
+                          class="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary"
+                          data-testid="noche-divar-personal-applied"
+                          >{{ 'فیلتر خود دیوار اعمال شد' | aioTranslate }}</span
+                        >
+                      }
+                      @case ('unsupported') {
+                        <span
+                          class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+                          data-testid="noche-divar-personal-unsupported"
+                          >{{
+                            'این دسته در دیوار فیلتر شخصی ندارد' | aioTranslate
+                          }}</span
+                        >
+                      }
+                    }
+                  </div>
+                  <aio-switch
+                    data-testid="noche-divar-personal-toggle"
+                    [checked]="divarPersonalOnly()"
+                    [disabled]="searching() || thinking()"
+                    [aria-label]="'فقط آگهی‌های شخصی' | aioTranslate"
+                    (checkedChange)="toggleDivarPersonal($event)"
+                  />
+                </div>
+              }
 
               @for (warning of catalogWarnings(); track warning) {
                 <p
@@ -1499,6 +1562,7 @@ export class NochePage {
   protected readonly catalogResult = this.session.catalogResult;
   protected readonly divarCity = this.session.divarCity;
   protected readonly divarCategory = this.session.divarCategory;
+  protected readonly divarPersonalOnly = this.session.divarPersonalOnly;
   protected readonly divarCategoryLabels = DIVAR_CATEGORY_LABELS;
   protected readonly divarCategories = Object.keys(
     DIVAR_CATEGORY_LABELS,
@@ -1742,6 +1806,7 @@ export class NochePage {
         this.fillShopping(result.divar);
         this.divarCity.set(result.divar.city);
         this.divarCategory.set(result.divar.category ?? '');
+        if (result.divar.personalOnly) this.divarPersonalOnly.set(true);
         if (
           this.shopSources().length > 0 &&
           !this.shopSources().includes('divar')
@@ -1804,6 +1869,14 @@ export class NochePage {
     this.understood.set(null);
     this.priceHighlight.set(null);
     await this.searchCatalog();
+  }
+
+  /** PG-062: the switch above Divar results re-runs the same search. */
+  protected async toggleDivarPersonal(checked: boolean): Promise<void> {
+    this.divarPersonalOnly.set(checked);
+    const result = this.catalogResult();
+    if (!result?.divar || this.searching() || this.thinking()) return;
+    await this.searchCatalog(result.query);
   }
 
   private priceFilter(raw: string, maximum: number): number | undefined {
@@ -1890,6 +1963,7 @@ export class NochePage {
         category: this.divarCategory() || undefined,
         minPriceToman: min,
         maxPriceToman: max,
+        ...(this.divarPersonalOnly() ? { personalOnly: true } : {}),
       };
       pending.push(
         this.loadCatalogSource(

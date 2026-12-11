@@ -26,6 +26,8 @@ import { ALIBABA_TRAIN_STATIONS } from './alibaba-train-stations';
 import { NocheLocationsService, pickPlace } from './noche-locations';
 import { NocheTravelClient } from './noche-travel.client';
 import {
+  DIVAR_PERSONAL_UNSUPPORTED_WARNING,
+  findPersonalFilterKey,
   matchDivarCity,
   NocheDivarClient,
   parseTomanText,
@@ -1365,6 +1367,221 @@ describe('NocheDivarClient (PG-047)', () => {
     );
     const down = await noCities.search({ query: 'مبل', city: 'تهران' });
     expect(down.warnings[0]).toContain('شهرهای دیوار');
+  });
+});
+
+/** Divar's filter form for one category, as api.divar.ir returns it (PG-062). */
+function divarFilterForm(key?: string) {
+  return {
+    widget_list: [
+      {
+        widget_type: 'I_TOGGLE_ROW',
+        data: { field: { key: 'has-photo', type: 'boolean' } },
+      },
+      ...(key
+        ? [
+            {
+              widget_type: 'I_MULTI_SELECT_V2_ROW',
+              data: {
+                field: { key, type: 'repeated_string' },
+                options: [
+                  { key: 'car-business', title: 'نمایشگاه' },
+                  { key: 'personal', title: 'شخصی' },
+                ],
+                filter_page_title: 'آگهی‌دهنده',
+              },
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+function divarSearchAnswer(
+  rows: unknown[],
+  category?: string,
+  extra: Record<string, unknown> = {},
+  crumbs: string[] = [],
+) {
+  return {
+    list_widgets: rows,
+    search_data: {
+      form_data: {
+        data: {
+          ...(category ? { category: { str: { value: category } } } : {}),
+          ...extra,
+        },
+      },
+    },
+    seo_details: {
+      bread_crumb: crumbs.map((c) => ({
+        search_data: {
+          form_data: { data: { category: { str: { value: c } } } },
+        },
+      })),
+    },
+  };
+}
+
+type FormData = Record<string, { str?: { value?: string } }>;
+
+/** Fake Divar that narrows «پژو» to `light`, which has the advertiser filter. */
+function personalDivar(filters: Record<string, string | undefined>) {
+  const searches: FormData[] = [];
+  const fetchMock = vi.fn(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (url.includes('/v8/places/cities')) return jsonResponse(DIVAR_CITIES);
+      if (url.includes('/v8/postlist/w/filters')) {
+        const c = body.data.form_data.data.category.str.value as string;
+        return jsonResponse(divarFilterForm(filters[c]));
+      }
+      if (url.includes('/v8/postlist/w/search')) {
+        const data = body.search_data.form_data.data as FormData;
+        searches.push(data);
+        const sent = data['category']?.str?.value;
+        const effective = sent === 'jobs' || sent === 'cars' ? sent : 'light';
+        const personal = data['business-type'];
+        return jsonResponse(
+          divarSearchAnswer(
+            personal
+              ? [divarRow('P1', 'پژو شخصی', '۴۰۰,۰۰۰,۰۰۰ تومان')]
+              : [
+                  divarRow('S1', 'پژو نمایشگاه', '۳۹۰,۰۰۰,۰۰۰ تومان'),
+                  divarRow('P1', 'پژو شخصی', '۴۰۰,۰۰۰,۰۰۰ تومان'),
+                ],
+            effective,
+            personal ? { 'business-type': personal } : {},
+            effective === 'jobs' ? ['jobs'] : ['vehicles', 'cars', effective],
+          ),
+        );
+      }
+      return new Response('not found', { status: 404 });
+    },
+  );
+  return { fetchMock, searches };
+}
+
+describe('Divar personal-only filter (PG-062)', () => {
+  it("uses Divar's own «آگهی‌دهنده: شخصی» filter in the category Divar searched", async () => {
+    const { fetchMock, searches } = personalDivar({ light: 'business-type' });
+    const client = new NocheDivarClient(
+      new NocheCache(),
+      fetchMock as unknown as NocheFetchFn,
+    );
+    const res = await client.search({
+      query: 'پژو ۲۰۶',
+      city: 'تهران',
+      personalOnly: true,
+    });
+    expect(res.personalFilter).toEqual({
+      status: 'applied',
+      category: 'light',
+    });
+    expect(res.warnings).toEqual([]);
+    expect(res.items.map((i) => i.id)).toEqual(['P1']);
+    expect(searches.at(-1)).toEqual({
+      category: { str: { value: 'light' } },
+      'business-type': { repeated_string: { value: ['personal'] } },
+    });
+
+    // Switch off: the same search, unchanged and cached on its own.
+    const off = await client.search({ query: 'پژو ۲۰۶', city: 'تهران' });
+    expect(off.personalFilter).toBeUndefined();
+    expect(off.items.map((i) => i.id)).toEqual(['S1', 'P1']);
+    expect(off.cached).toBe(false);
+    expect(
+      (
+        await client.search({
+          query: 'پژو ۲۰۶',
+          city: 'تهران',
+          personalOnly: true,
+        })
+      ).cached,
+    ).toBe(true);
+  });
+
+  it('moves down to the narrower category Divar picks, only under the chosen one', async () => {
+    const { fetchMock, searches } = personalDivar({ light: 'business-type' });
+    const client = new NocheDivarClient(
+      new NocheCache(),
+      fetchMock as unknown as NocheFetchFn,
+    );
+    // Divar keeps `cars` (no advertiser filter) but files «پژو ۲۰۶» under `light`.
+    const res = await client.search({
+      query: 'پژو ۲۰۶',
+      city: 'تهران',
+      category: 'cars',
+      personalOnly: true,
+    });
+    expect(res.personalFilter).toEqual({
+      status: 'applied',
+      category: 'light',
+    });
+    expect(searches.at(-1)?.['category']).toEqual({ str: { value: 'light' } });
+  });
+
+  it('says so and keeps the results unfiltered when Divar has no advertiser filter', async () => {
+    const { fetchMock } = personalDivar({});
+    const client = new NocheDivarClient(
+      new NocheCache(),
+      fetchMock as unknown as NocheFetchFn,
+    );
+    const res = await client.search({
+      query: 'برنامه نویس',
+      city: 'تهران',
+      category: 'jobs',
+      personalOnly: true,
+    });
+    expect(res.personalFilter).toEqual({
+      status: 'unsupported',
+      category: 'jobs',
+    });
+    expect(res.items).toHaveLength(2);
+    expect(res.warnings).toEqual([DIVAR_PERSONAL_UNSUPPORTED_WARNING]);
+    // A stable «not supported» answer is cached like a normal one.
+    expect(
+      (
+        await client.search({
+          query: 'برنامه نویس',
+          city: 'تهران',
+          category: 'jobs',
+          personalOnly: true,
+        })
+      ).cached,
+    ).toBe(true);
+  });
+
+  it('marks the filter unavailable when Divar fails', async () => {
+    const client = new NocheDivarClient(
+      new NocheCache(),
+      divarFetch(
+        () => new Response('busy', { status: 429 }),
+      ) as unknown as NocheFetchFn,
+    );
+    const res = await client.search({
+      query: 'مبل',
+      city: 'تهران',
+      personalOnly: true,
+    });
+    expect(res.personalFilter).toEqual({ status: 'unavailable' });
+    expect(res.items).toEqual([]);
+  });
+
+  it('finds the advertiser field only when it offers «شخصی»', () => {
+    expect(findPersonalFilterKey(divarFilterForm('goods-business-type'))).toBe(
+      'goods-business-type',
+    );
+    expect(findPersonalFilterKey(divarFilterForm())).toBeNull();
+    expect(
+      findPersonalFilterKey({
+        data: {
+          field: { key: 'business-type', type: 'repeated_string' },
+          options: [{ key: 'real-estate-business', title: 'مشاور املاک' }],
+        },
+      }),
+    ).toBeNull();
   });
 });
 

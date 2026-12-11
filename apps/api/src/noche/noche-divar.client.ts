@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type {
   NocheDivarItem,
+  NocheDivarPersonalFilter,
   NocheDivarQuery,
   NocheDivarResult,
 } from '@all-in-one/shared/schemas';
@@ -20,13 +21,21 @@ import {
  */
 const DIVAR_SEARCH_URL = 'https://api.divar.ir/v8/postlist/w/search';
 const DIVAR_CITIES_URL = 'https://api.divar.ir/v8/places/cities';
+/** Per-category filter form, the same one divar.ir renders (PG-062). */
+const DIVAR_FILTERS_URL = 'https://api.divar.ir/v8/postlist/w/filters';
 const DIVAR_POST_URL = 'https://divar.ir/v/';
 
 const SEARCH_CACHE_TTL_MS = 15 * 60_000;
 const CITIES_CACHE_TTL_MS = 24 * 3_600_000;
+const FILTERS_CACHE_TTL_MS = 24 * 3_600_000;
 const REQUEST_TIMEOUT_MS = 8_000;
 const DEFAULT_LIMIT = 10;
 const LABEL = 'دیوار';
+/** Option key of «آگهی‌دهنده: شخصی» in Divar's advertiser filters. */
+const PERSONAL_OPTION = 'personal';
+
+export const DIVAR_PERSONAL_UNSUPPORTED_WARNING =
+  'دیوار برای این جست‌وجو فیلتر «آگهی‌دهنده» ندارد؛ این نتایج آگهی‌های شخصی و غیرشخصی را با هم نشان می‌دهند. یک دستهٔ مشخص مثل خودرو سواری، آپارتمان یا موبایل را انتخاب کن.';
 
 const HEADERS = {
   Accept: 'application/json, text/plain, */*',
@@ -62,6 +71,32 @@ export function divarCityMessage(match: DivarCityMatch, typed: string): string {
     default:
       return '';
   }
+}
+
+/** One Divar search page plus the category Divar actually searched in. */
+interface DivarSearchPage {
+  items: NocheDivarItem[];
+  /** Effective category (Divar may narrow a plain search, e.g. «پژو ۲۰۶» → `light`). */
+  category?: string;
+  /** The category and its parents from Divar's breadcrumb, e.g. light, cars, vehicles. */
+  lineage: string[];
+  /** Divar echoed the advertiser filter back in the search it ran. */
+  personalEchoed: boolean;
+}
+
+interface DivarFormData {
+  data?: Record<
+    string,
+    { str?: { value?: string }; repeated_string?: { value?: string[] } }
+  >;
+}
+
+interface DivarSearchBody {
+  list_widgets?: DivarPostRow[];
+  search_data?: { form_data?: DivarFormData };
+  seo_details?: {
+    bread_crumb?: { search_data?: { form_data?: DivarFormData } }[];
+  };
 }
 
 interface DivarPostRow {
@@ -117,7 +152,9 @@ export class NocheDivarClient {
         ? { maxPriceToman: input.maxPriceToman }
         : {}),
       limit,
+      ...(input.personalOnly ? { personalOnly: true } : {}),
     };
+    const personalOnly = query.personalOnly === true;
     const fetchedAt = new Date().toISOString();
 
     const match = await this.resolveCity(query.city);
@@ -125,6 +162,9 @@ export class NocheDivarClient {
       return {
         query,
         cityName: query.city,
+        ...(personalOnly
+          ? { personalFilter: { status: 'unavailable' as const } }
+          : {}),
         items: [],
         lowestPriceToman: null,
         cached: false,
@@ -141,6 +181,7 @@ export class NocheDivarClient {
       min: query.minPriceToman ?? null,
       max: query.maxPriceToman ?? null,
       limit,
+      p: personalOnly,
     })}`;
 
     const { value, cached } = await this.cache.getOrFetch(
@@ -148,7 +189,27 @@ export class NocheDivarClient {
       SEARCH_CACHE_TTL_MS,
       async (): Promise<Omit<NocheDivarResult, 'cached'>> => {
         try {
-          const items = (await this.fetchPosts(query, city.id)).slice(0, limit);
+          if (personalOnly) {
+            const { page, personalFilter } = await this.fetchPersonal(
+              query,
+              city.id,
+            );
+            const items = page.items.slice(0, limit);
+            return {
+              query,
+              cityName: city.name,
+              personalFilter,
+              items,
+              lowestPriceToman: lowestPrice(items),
+              warnings:
+                personalFilter.status === 'applied'
+                  ? []
+                  : [DIVAR_PERSONAL_UNSUPPORTED_WARNING],
+              fetchedAt: new Date().toISOString(),
+            };
+          }
+          const page = await this.fetchPage(query, city.id);
+          const items = page.items.slice(0, limit);
           return {
             query,
             cityName: city.name,
@@ -164,6 +225,9 @@ export class NocheDivarClient {
           return {
             query,
             cityName: city.name,
+            ...(personalOnly
+              ? { personalFilter: { status: 'unavailable' as const } }
+              : {}),
             items: [],
             lowestPriceToman: null,
             warnings: [failureWarning(LABEL, error)],
@@ -174,7 +238,10 @@ export class NocheDivarClient {
       {
         force: options?.force,
         maxAgeMs: options?.maxAgeMs,
-        cacheIf: (res) => res.warnings.length === 0,
+        // An unsupported advertiser filter is a stable answer; real failures are not cached.
+        cacheIf: (res) =>
+          res.personalFilter?.status !== 'unavailable' &&
+          res.warnings.every((w) => w === DIVAR_PERSONAL_UNSUPPORTED_WARNING),
       },
     );
     return { ...value, cached };
@@ -208,13 +275,102 @@ export class NocheDivarClient {
     return value;
   }
 
-  private async fetchPosts(
+  /**
+   * PG-062: Divar's own advertiser filter («آگهی‌دهنده: شخصی»). Its key differs
+   * per category (`business-type` for cars and property, `goods-business-type`
+   * for goods) and some categories have none, so it is read from Divar's filter
+   * form instead of guessed. When the chosen category has no such filter, the
+   * narrower category Divar itself picks for the text is used, but only if it
+   * lies under the chosen one. Otherwise the items come back unfiltered and
+   * marked `unsupported`.
+   */
+  private async fetchPersonal(
     query: NocheDivarQuery,
     cityId: number,
-  ): Promise<NocheDivarItem[]> {
+  ): Promise<{
+    page: DivarSearchPage;
+    personalFilter: NocheDivarPersonalFilter;
+  }> {
+    const first = await this.fetchPage(query, cityId);
+    let category = first.category;
+    let key = category ? await this.personalFilterKey(category, cityId) : null;
+
+    if (!key && query.category) {
+      const guess = await this.fetchPage(query, cityId, { category: null });
+      if (guess.category && guess.lineage.includes(query.category)) {
+        const guessKey = await this.personalFilterKey(guess.category, cityId);
+        if (guessKey) {
+          category = guess.category;
+          key = guessKey;
+        }
+      }
+    }
+
+    if (!key || !category) {
+      return {
+        page: first,
+        personalFilter: {
+          status: 'unsupported',
+          ...(category ? { category } : {}),
+        },
+      };
+    }
+
+    const filtered = await this.fetchPage(query, cityId, {
+      category,
+      personalKey: key,
+    });
+    if (!filtered.personalEchoed || filtered.category !== category) {
+      return {
+        page: first,
+        personalFilter: { status: 'unsupported', category },
+      };
+    }
+    return { page: filtered, personalFilter: { status: 'applied', category } };
+  }
+
+  /** The advertiser filter key of a category, or null when Divar has none (cached a day). */
+  private async personalFilterKey(
+    category: string,
+    cityId: number,
+  ): Promise<string | null> {
+    const { value } = await this.cache.getOrFetch(
+      `divar:personal-filter:${category}`,
+      FILTERS_CACHE_TTL_MS,
+      async () => {
+        const res = await this.fetchFn(DIVAR_FILTERS_URL, {
+          method: 'POST',
+          headers: { ...HEADERS, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            city_ids: [String(cityId)],
+            data: {
+              form_data: { data: { category: { str: { value: category } } } },
+            },
+          }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        if (!res.ok) throw new UpstreamHttpError('Divar filters', res.status);
+        return { key: findPersonalFilterKey(await res.json()) };
+      },
+    );
+    return value.key;
+  }
+
+  private async fetchPage(
+    query: NocheDivarQuery,
+    cityId: number,
+    options: { category?: string | null; personalKey?: string } = {},
+  ): Promise<DivarSearchPage> {
     const formData: Record<string, unknown> = {};
-    if (query.category) {
-      formData['category'] = { str: { value: query.category } };
+    const category =
+      options.category === undefined ? query.category : options.category;
+    if (category) {
+      formData['category'] = { str: { value: category } };
+    }
+    if (options.personalKey) {
+      formData[options.personalKey] = {
+        repeated_string: { value: [PERSONAL_OPTION] },
+      };
     }
     if (
       query.minPriceToman !== undefined ||
@@ -244,9 +400,77 @@ export class NocheDivarClient {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!res.ok) throw new UpstreamHttpError('Divar', res.status);
-    const body = (await res.json()) as { list_widgets?: DivarPostRow[] };
-    return parseDivarPosts(body.list_widgets ?? []);
+    const body = (await res.json()) as DivarSearchBody;
+    return parseDivarSearchPage(body, options.personalKey);
   }
+}
+
+function categoryOf(form: DivarFormData | undefined): string | undefined {
+  const value = form?.data?.['category']?.str?.value;
+  return value && value !== 'ROOT' ? value : undefined;
+}
+
+export function parseDivarSearchPage(
+  body: DivarSearchBody,
+  personalKey?: string,
+): DivarSearchPage {
+  const category = categoryOf(body.search_data?.form_data);
+  const lineage = (body.seo_details?.bread_crumb ?? [])
+    .map((crumb) => categoryOf(crumb.search_data?.form_data))
+    .filter((c): c is string => !!c);
+  const echoed = personalKey
+    ? body.search_data?.form_data?.data?.[personalKey]?.repeated_string?.value
+    : undefined;
+  return {
+    items: parseDivarPosts(body.list_widgets ?? []),
+    ...(category ? { category } : {}),
+    lineage:
+      category && !lineage.includes(category)
+        ? [category, ...lineage]
+        : lineage,
+    personalEchoed:
+      !!echoed && echoed.length === 1 && echoed[0] === PERSONAL_OPTION,
+  };
+}
+
+/**
+ * Finds the multi-select advertiser field («آگهی‌دهنده» / «نوع آگهی‌دهنده») that
+ * offers `personal` in Divar's filter form; null when the category has none.
+ */
+export function findPersonalFilterKey(form: unknown): string | null {
+  let found: string | null = null;
+  const walk = (node: unknown): void => {
+    if (found || !node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const obj = node as Record<string, unknown>;
+    const field = obj['field'] as { key?: unknown; type?: unknown } | undefined;
+    if (
+      field &&
+      typeof field.key === 'string' &&
+      /(^|-)business-type$/.test(field.key) &&
+      field.type === 'repeated_string' &&
+      hasOption(obj, PERSONAL_OPTION)
+    ) {
+      found = field.key;
+      return;
+    }
+    Object.values(obj).forEach(walk);
+  };
+  walk(form);
+  return found;
+}
+
+function hasOption(node: unknown, key: string): boolean {
+  if (!node || typeof node !== 'object') return false;
+  if (Array.isArray(node)) return node.some((n) => hasOption(n, key));
+  const obj = node as Record<string, unknown>;
+  if (obj['key'] === key && typeof obj['title'] === 'string') return true;
+  return Object.entries(obj).some(
+    ([k, v]) => k !== 'field' && hasOption(v, key),
+  );
 }
 
 /** Exact name or slug first, then a single partial match; several matches ask. */
