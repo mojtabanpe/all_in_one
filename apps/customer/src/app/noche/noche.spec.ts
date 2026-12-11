@@ -34,6 +34,8 @@ import {
 import { nocheGuard } from './noche.guard';
 import { NochePage } from './noche';
 import { NOCHE_PREVIEW_TIMEOUT_MS, previewableUrl } from './noche-preview';
+import type { NocheSearchSource } from './noche-search';
+import { NocheSession } from './noche-session';
 
 /**
  * Personal suggestions (PG-050) are answered here, so every page test sees the server's reply without
@@ -186,7 +188,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     suggestionsReply = NO_SUGGESTIONS;
   });
 
-  function setup() {
+  function setup(sources: NocheSearchSource[] = ['digikala', 'torob']) {
     TestBed.configureTestingModule({
       imports: [NochePage],
       providers: [
@@ -198,6 +200,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
         { provide: AssistantStore, useValue: { ask: vi.fn() } },
       ],
     });
+    TestBed.inject(NocheSession).for(null).shopSources.set(sources);
     const fixture = TestBed.createComponent(NochePage);
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
@@ -289,6 +292,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
       query: 'گوشی سامسونگ Galaxy A55',
       maxPriceToman: 20_000_000,
       sort: 'relevance',
+      sources: ['digikala', 'torob'],
     });
     search.flush(shoppingResult([]));
     await settle();
@@ -296,6 +300,241 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     expect(
       el.querySelector('[data-testid="noche-understood"]')!.textContent,
     ).toContain('گوشی سامسونگ A55');
+  });
+
+  it('selects and deselects sources in a single dropdown, including selecting all (PG-056)', async () => {
+    const { el, fixture, settle } = setup([]);
+    const sourceButton = el.querySelector<HTMLButtonElement>(
+      '[data-testid="noche-sources"]',
+    )!;
+    sourceButton.click();
+    await settle();
+
+    const check = (name: string) => {
+      const row = Array.from(
+        document.querySelectorAll('aio-popover-content label'),
+      ).find((label) => label.textContent?.trim() === name);
+      return row?.querySelector<HTMLElement>('[role="checkbox"]') ?? null;
+    };
+    expect(el.querySelector('[data-testid="noche-tab-divar"]')).toBeNull();
+    expect(check('دیوار')).not.toBeNull();
+    expect(check('علی‌بابا')).not.toBeNull();
+    expect(check('طلا و ارز')).not.toBeNull();
+    check('دیوار')!.click();
+    check('ترب')!.click();
+    fixture.detectChanges();
+    expect(sourceButton.textContent).toContain('ترب، دیوار');
+    check('همهٔ منابع')!.click();
+    fixture.detectChanges();
+    expect(sourceButton.textContent).toContain('همهٔ منابع');
+    expect(check('دیجی‌کالا')?.getAttribute('aria-checked')).toBe('true');
+    check('دیوار')!.click();
+    fixture.detectChanges();
+    expect(check('دیوار')?.getAttribute('aria-checked')).toBe('false');
+    expect(check('ترب')?.getAttribute('aria-checked')).toBe('true');
+    expect(check('همهٔ منابع')?.getAttribute('aria-checked')).toBe('false');
+
+    (
+      el.querySelector('[data-testid="noche-tab-travel"]') as HTMLButtonElement
+    ).click();
+    await settle();
+    (
+      el.querySelector(
+        '[data-testid="noche-tab-shopping"]',
+      ) as HTMLButtonElement
+    ).click();
+    await settle();
+    const current = el.querySelector(
+      '[data-testid="noche-sources"]',
+    )!.textContent;
+    expect(current).toContain('ترب');
+    expect(current).not.toContain('دیوار');
+  });
+
+  it.each([false, true])(
+    'merges source-labelled cards and isolates Divar failure (%s, PG-056)',
+    async (fails) => {
+      const { http, el, fixture, settle, typePrompt, ask } = setup([
+        'digikala',
+        'divar',
+      ]);
+      typePrompt('گوشی سامسونگ');
+      ask();
+      http.expectOne('/api/noche/understand').flush({
+        kind: 'shopping',
+        summary: 'گوشی سامسونگ',
+        shopping: { query: 'گوشی سامسونگ' },
+      });
+      await settle();
+      const shops = http.expectOne('/api/noche/search/shopping');
+      const divar = http.expectOne('/api/noche/search/divar');
+      expect(shops.request.body.sources).toEqual(['digikala']);
+      expect(divar.request.body.query).toBe('گوشی سامسونگ');
+      shops.flush(
+        shoppingResult([
+          {
+            id: '1',
+            source: 'digikala',
+            title: 'گوشی فروشگاه',
+            priceToman: 30_000_000,
+            url: 'https://digikala.com/product/dkp-1/',
+            inStock: true,
+          },
+        ]),
+      );
+      await Promise.resolve();
+      fixture.detectChanges();
+      const grid = el.querySelector('[data-testid="noche-catalog-items"]')!;
+      expect(
+        grid.querySelector('[data-source="digikala"]')?.textContent,
+      ).toContain('دیجی‌کالا');
+      if (fails) {
+        divar.flush(null, { status: 502, statusText: 'Bad Gateway' });
+      } else {
+        divar.flush({
+          query: divar.request.body,
+          cityName: 'تهران',
+          items: [
+            {
+              id: '1',
+              title: 'گوشی آگهی',
+              priceText: 'توافقی',
+              url: 'https://divar.ir/v/1',
+            },
+          ],
+          lowestPriceToman: null,
+          warnings: [],
+          cached: false,
+          fetchedAt: new Date().toISOString(),
+        } satisfies NocheDivarResult);
+      }
+      await settle();
+      expect(grid.textContent).toContain('گوشی فروشگاه');
+      if (fails) {
+        expect(el.textContent).toContain('دریافت نتیجه از «دیوار» ممکن نشد.');
+      } else {
+        expect(
+          grid.querySelector('[data-source="divar"]')?.textContent,
+        ).toContain('دیوار');
+        expect(grid.textContent).toContain('توافقی');
+      }
+      http.verify();
+    },
+  );
+
+  it('includes Alibaba and rates in the same results without sending a product keyword to either (PG-056)', async () => {
+    const { http, el, fixture, settle } = setup([
+      'digikala',
+      'alibaba',
+      'prices',
+    ]);
+    const show = el.querySelector<HTMLButtonElement>(
+      '[aria-controls="noche-details"]',
+    )!;
+    show.click();
+    fixture.detectChanges();
+    const fill = (id: string, value: string) => {
+      const input = el.querySelector<HTMLInputElement>(id)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+    fill('#noche-shop-query', 'گوشی');
+    fill('#noche-travel-origin', 'تهران');
+    fill('#noche-travel-dest', 'مشهد');
+    const form = el.querySelector('#noche-details')!;
+    form.dispatchEvent(new Event('submit'));
+    http.expectOne('/api/noche/search/shopping').flush(shoppingResult([]));
+    const trip = http.expectOne('/api/noche/search/travel');
+    expect(trip.request.body).toMatchObject({
+      origin: 'تهران',
+      destination: 'مشهد',
+    });
+    expect(trip.request.body).not.toHaveProperty('query');
+    trip.flush({
+      query: trip.request.body,
+      originName: 'تهران',
+      destinationName: 'مشهد',
+      jalaliDate: '۲۰ آذر',
+      items: [
+        {
+          id: 'trip',
+          carrier: 'ماهان',
+          provider: 'alibaba',
+          title: 'تهران به مشهد',
+          priceToman: 3_000_000,
+          url: 'https://www.alibaba.ir/flights/THR-MHD',
+        },
+      ],
+      lowestPriceToman: 3_000_000,
+      warnings: [],
+      cached: false,
+      fetchedAt: new Date().toISOString(),
+    });
+    for (let turn = 0; turn < 3; turn++) {
+      fixture.detectChanges();
+      await Promise.resolve();
+    }
+    http.expectOne('/api/noche/prices').flush({
+      items: [],
+      source: 'tgju.org',
+      sourceUrl: 'https://www.tgju.org/',
+      fetchedAt: new Date().toISOString(),
+      cached: false,
+      stale: false,
+      warnings: [],
+    } satisfies NochePricesResult);
+    await settle();
+    expect(
+      el.querySelector('[data-testid="noche-travel-day"]')?.textContent,
+    ).toContain('علی‌بابا');
+    expect(
+      el.querySelector('[data-testid="noche-prices-source"]')?.textContent,
+    ).toContain('tgju.org');
+    expect(
+      el
+        .querySelector('[data-testid="noche-tab-shopping"]')
+        ?.getAttribute('aria-selected'),
+    ).toBe('true');
+    http.verify();
+  });
+
+  it('keeps Divar results visible when shopping search fails (PG-056)', async () => {
+    const { http, el, settle, typePrompt, ask } = setup(['digikala', 'divar']);
+    typePrompt('دوچرخه');
+    ask();
+    http.expectOne('/api/noche/understand').flush({
+      kind: 'shopping',
+      summary: 'دوچرخه',
+      shopping: { query: 'دوچرخه' },
+    });
+    await settle();
+    const shops = http.expectOne('/api/noche/search/shopping');
+    const divar = http.expectOne('/api/noche/search/divar');
+    shops.flush(null, { status: 502, statusText: 'Bad Gateway' });
+    divar.flush({
+      query: divar.request.body,
+      cityName: 'تهران',
+      items: [
+        {
+          id: 'bike-1',
+          title: 'دوچرخه تمیز',
+          priceToman: 9_000_000,
+          url: 'https://divar.ir/v/bike-1',
+        },
+      ],
+      lowestPriceToman: 9_000_000,
+      warnings: [],
+      cached: false,
+      fetchedAt: new Date().toISOString(),
+    } satisfies NocheDivarResult);
+    await settle();
+    const grid = el.querySelector('[data-testid="noche-catalog-items"]');
+    expect(grid?.textContent).toContain('دوچرخه تمیز');
+    expect(grid?.querySelector('[data-source="divar"]')?.textContent).toContain(
+      'دیوار',
+    );
+    expect(el.textContent).toContain('دریافت نتیجه از «دیجی‌کالا» ممکن نشد.');
+    http.verify();
   });
 
   it('fills the travel fields from the AI step and searches Alibaba with them', async () => {
@@ -510,6 +749,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     });
     await settle();
     http.expectOne('/api/noche/search/shopping').flush(shoppingResult([]));
+    await settle();
     await settle();
     await settle();
     expect(suggestionCalls.length).toBeGreaterThan(asked);
@@ -791,6 +1031,7 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
         { provide: AssistantStore, useValue: { ask: vi.fn() } },
       ],
     });
+    TestBed.inject(NocheSession).for(null).shopSources.set(['divar']);
     const fixture = TestBed.createComponent(NochePage);
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
@@ -907,7 +1148,7 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
 
     expect(
       el
-        .querySelector('[data-testid="noche-tab-divar"]')
+        .querySelector('[data-testid="noche-tab-shopping"]')
         ?.getAttribute('aria-selected'),
     ).toBe('true');
     const cards = el.querySelectorAll('[data-testid="noche-divar-item"]');
@@ -935,7 +1176,7 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
     await settle();
 
     const pinBtn = [...el.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('پین در رصدهای من'),
+      b.textContent?.includes('پین دیوار در رصدهای من'),
     ) as HTMLButtonElement;
     pinBtn.click();
     const pin = http.expectOne(
@@ -1177,7 +1418,10 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
     TestBed.resetTestingModule();
   });
 
-  function setup(role: 'ADMIN' | 'CUSTOMER' = 'ADMIN') {
+  function setup(
+    role: 'ADMIN' | 'CUSTOMER' = 'ADMIN',
+    sources: NocheSearchSource[] = ['torob'],
+  ) {
     const reported: Error[] = [];
     const errorHandler: ErrorHandler = {
       handleError(err: unknown) {
@@ -1196,6 +1440,7 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
         { provide: ErrorHandler, useValue: errorHandler },
       ],
     });
+    TestBed.inject(NocheSession).for(null).shopSources.set(sources);
     const fixture = TestBed.createComponent(NochePage);
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
@@ -1230,7 +1475,9 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
   ] as const)(
     'shows a direct Divar link for %s with probe status %s',
     async (role, probeStatus, failure) => {
-      const { fixture, http, el, reported, settle, askText } = setup(role);
+      const { fixture, http, el, reported, settle, askText } = setup(role, [
+        'divar',
+      ]);
       askText('پژو ۲۰۷ سیرجان');
       http.expectOne('/api/noche/understand').flush({
         kind: 'divar',
