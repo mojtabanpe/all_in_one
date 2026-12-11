@@ -33,6 +33,60 @@ const BUILTIN_MAP = new Map(
   NOCHE_PRICE_SOURCE_CATALOG.map((meta) => [meta.id, meta]),
 );
 
+const LEGACY_CHAND_SOURCE_ID = 'chand';
+const ALANCHAND_SUPPORTED_IDS = new Set<string>(
+  BUILTIN_MAP.get('alanchand')?.supportedIds ?? [],
+);
+
+/**
+ * Migrates stored prefs that referenced the removed `chand` source (PG-061):
+ * maps `chand` to `alanchand` (or default `tgju` for assets AlanChand does not quote)
+ * without discarding other saved cards, sources or custom websites.
+ */
+export function migrateLegacyPricePrefs(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const record = raw as Record<string, unknown>;
+  if (
+    !Array.isArray(record['enabledSources']) ||
+    !Array.isArray(record['cards'])
+  ) {
+    return raw;
+  }
+
+  let changed = false;
+  const enabledSources: unknown[] = [];
+  const seenEnabled = new Set<unknown>();
+  const addEnabled = (id: unknown) => {
+    if (seenEnabled.has(id)) return;
+    seenEnabled.add(id);
+    enabledSources.push(id);
+  };
+
+  for (const src of record['enabledSources']) {
+    if (src === LEGACY_CHAND_SOURCE_ID) {
+      changed = true;
+      addEnabled('alanchand');
+    } else {
+      addEnabled(src);
+    }
+  }
+
+  const cards = record['cards'].map((card) => {
+    if (!card || typeof card !== 'object' || Array.isArray(card)) return card;
+    const item = card as Record<string, unknown>;
+    if (item['sourceId'] !== LEGACY_CHAND_SOURCE_ID) return card;
+    changed = true;
+    const target =
+      typeof item['id'] === 'string' && ALANCHAND_SUPPORTED_IDS.has(item['id'])
+        ? 'alanchand'
+        : 'tgju';
+    addEnabled(target);
+    return { ...item, sourceId: target };
+  });
+
+  return changed ? { ...record, enabledSources, cards } : raw;
+}
+
 const RESERVED_LOCAL_HOSTS = new Set([
   'localhost',
   'localhost.localdomain',
@@ -219,7 +273,9 @@ export class NochePricePrefsService {
       select: { configJson: true },
     });
     if (!row) return defaultNochePricePrefs();
-    const parsed = updateNochePricePrefsSchema.safeParse(row.configJson);
+    const parsed = updateNochePricePrefsSchema.safeParse(
+      migrateLegacyPricePrefs(row.configJson),
+    );
     if (!parsed.success) return defaultNochePricePrefs();
     return this.normalizeSync(parsed.data);
   }
