@@ -227,4 +227,23 @@ describe('AioBottomNav', () => {
     expect(links[0].getAttribute('aria-current')).toBe('page');
     expect(links[1].getAttribute('aria-current')).toBeNull();
   });
+
+  it('positions the floating dock using the shared bottom-nav offset variable', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: '', component: Page },
+          { path: 'planner', component: Page },
+        ]),
+      ],
+    });
+    const fixture = TestBed.createComponent(NavHost);
+    await TestBed.inject(Router).navigateByUrl('/');
+    await fixture.whenStable();
+    const dock = fixture.nativeElement.querySelector(
+      'aio-bottom-nav > div.fixed',
+    );
+    expect(dock).not.toBeNull();
+    expect(dock.className).toContain('bottom-[var(--bottom-nav-offset)]');
+  });
 });

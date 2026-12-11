@@ -233,7 +233,7 @@ export class Pwa {
   template: `
     @if (pwa.offline() || pwa.updateReady() || pwa.broken() || showInstall()) {
       <div
-        class="pointer-events-none fixed inset-x-0 bottom-[calc(6.5rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-center gap-2 px-4 md:bottom-6"
+        class="pointer-events-none fixed inset-x-0 bottom-[calc(var(--bottom-nav-space)+1rem)] z-40 flex flex-col items-center gap-2 px-4 md:bottom-6"
       >
         @if (
           showInstall() && !pwa.offline() && !pwa.updateReady() && !pwa.broken()
