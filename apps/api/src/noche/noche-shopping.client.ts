@@ -76,7 +76,7 @@ export class NocheShoppingClient {
 
   async search(
     input: NocheShoppingQuery,
-    options?: { force?: boolean },
+    options?: { force?: boolean; maxAgeMs?: number },
   ): Promise<NocheShoppingResult> {
     const sources: NocheShoppingSource[] =
       input.sources && input.sources.length
@@ -112,6 +112,7 @@ export class NocheShoppingClient {
       async () => this.fetchAll(normalizedQuery, sources, sort, limit),
       {
         force: options?.force,
+        maxAgeMs: options?.maxAgeMs,
         // Avoid caching complete outages where both sources failed with zero items.
         cacheIf: (res) => res.items.length > 0 || res.warnings.length === 0,
       },

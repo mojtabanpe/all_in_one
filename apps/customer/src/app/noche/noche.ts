@@ -5,6 +5,7 @@ import {
   lucideBell,
   lucideBellOff,
   lucideChevronDown,
+  lucideClock,
   lucideCoins,
   lucideCompass,
   lucideExternalLink,
@@ -24,6 +25,8 @@ import {
   lucideX,
 } from '@ng-icons/lucide';
 import {
+  MAX_NOCHE_REFRESH_MINUTES,
+  MIN_NOCHE_REFRESH_MINUTES,
   type NocheDomain,
   type NochePriceId,
   type NocheShoppingQuery,
@@ -94,6 +97,12 @@ const WATCH_LABELS: Record<NocheDomain, string> = {
   divar: 'دیوار',
 };
 
+const WATCH_NOTIFY_LABELS: Record<NocheDomain, string> = {
+  shopping: 'خبرم کن (هشدار افت قیمت یا موجود شدن)',
+  travel: 'خبرم کن (هشدار افت قیمت یا باز شدن بلیط)',
+  divar: 'خبرم کن (هشدار افت قیمت یا آگهی تازه)',
+};
+
 /** Secondary action: always bordered so it reads as a button on every surface. */
 const SECONDARY_BTN =
   'min-h-11 gap-2 border-primary/30 text-primary hover:bg-primary/10';
@@ -123,6 +132,7 @@ const SECONDARY_BTN =
       lucideBell,
       lucideBellOff,
       lucideChevronDown,
+      lucideClock,
       lucideCoins,
       lucideCompass,
       lucideExternalLink,
@@ -1147,7 +1157,7 @@ const SECONDARY_BTN =
                   }
                 </div>
 
-                <!-- Explicit opt-in "خبرم کن" control -->
+                <!-- Explicit opt-in "خبرم کن" & refresh interval controls -->
                 <div class="space-y-2.5 border-t border-border/60 pt-3">
                   <div class="flex items-center justify-between gap-3">
                     <div class="flex min-w-0 items-center gap-2 text-xs">
@@ -1163,8 +1173,7 @@ const SECONDARY_BTN =
                         "
                       />
                       <span class="font-medium">{{
-                        'خبرم کن (هشدار افت قیمت یا باز شدن بلیط)'
-                          | aioTranslate
+                        watchNotifyLabels[watch.domain] | aioTranslate
                       }}</span>
                     </div>
                     <aio-switch
@@ -1173,6 +1182,60 @@ const SECONDARY_BTN =
                       [aria-label]="'خبرم کن' | aioTranslate"
                       (checkedChange)="toggleNotify(watch, $event)"
                     />
+                  </div>
+
+                  <div
+                    class="flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div class="flex min-w-0 items-center gap-2">
+                      <aio-icon
+                        name="lucideClock"
+                        size="sm"
+                        class="shrink-0 text-muted-foreground"
+                      />
+                      <label
+                        [attr.for]="'watch-interval-' + watch.id"
+                        class="font-medium"
+                      >
+                        {{ 'بازهٔ به‌روزرسانی' | aioTranslate }}
+                      </label>
+                      <span class="text-muted-foreground">
+                        ({{
+                          formatRefreshInterval(watch.refreshIntervalMinutes)
+                        }})
+                      </span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <input
+                        aioInput
+                        [id]="'watch-interval-' + watch.id"
+                        type="number"
+                        inputmode="numeric"
+                        [min]="minRefreshMinutes"
+                        [max]="maxRefreshMinutes"
+                        class="min-h-11 w-20 text-center text-xs"
+                        [attr.aria-label]="
+                          'بازهٔ به‌روزرسانی به دقیقه' | aioTranslate
+                        "
+                        [value]="intervalDraftValue(watch)"
+                        (input)="
+                          setIntervalDraft(watch.id, $any($event.target).value)
+                        "
+                      />
+                      <span class="text-muted-foreground">{{
+                        'دقیقه' | aioTranslate
+                      }}</span>
+                      <button
+                        aioBtn
+                        type="button"
+                        variant="outline"
+                        [class]="secondaryBtn + ' text-xs'"
+                        [disabled]="busyWatchId() === watch.id"
+                        (click)="saveRefreshInterval(watch)"
+                      >
+                        {{ 'ذخیره' | aioTranslate }}
+                      </button>
+                    </div>
                   </div>
 
                   @if (watch.notifyOnChange) {
@@ -1226,9 +1289,12 @@ export class NochePage {
   );
 
   protected readonly maxPrompt = MAX_PROMPT;
+  protected readonly minRefreshMinutes = MIN_NOCHE_REFRESH_MINUTES;
+  protected readonly maxRefreshMinutes = MAX_NOCHE_REFRESH_MINUTES;
   protected readonly secondaryBtn = SECONDARY_BTN;
   protected readonly tabs = TABS;
   protected readonly watchLabels = WATCH_LABELS;
+  protected readonly watchNotifyLabels = WATCH_NOTIFY_LABELS;
 
   protected readonly activeTab = this.session.activeTab;
   protected readonly searching = signal(false);
@@ -1287,8 +1353,9 @@ export class NochePage {
   protected readonly previewOpen = signal(false);
   protected readonly previewTarget = signal<NochePreviewTarget | null>(null);
 
-  // Per-watch target price draft values
+  // Per-watch target price and refresh interval draft values
   protected readonly targetDrafts = signal<Record<string, string>>({});
+  protected readonly intervalDrafts = signal<Record<string, string>>({});
 
   protected readonly watches = httpResource<NocheWatchDto[]>(
     () => `${this.api}/noche/watches`,
@@ -1727,6 +1794,71 @@ export class NochePage {
     } finally {
       this.busyWatchId.set(null);
     }
+  }
+
+  protected intervalDraftValue(watch: NocheWatchDto): string {
+    const draft = this.intervalDrafts()[watch.id];
+    if (draft !== undefined) return draft;
+    return String(watch.refreshIntervalMinutes);
+  }
+
+  protected setIntervalDraft(watchId: string, value: string): void {
+    this.intervalDrafts.update((curr) => ({ ...curr, [watchId]: value }));
+  }
+
+  protected async saveRefreshInterval(watch: NocheWatchDto): Promise<void> {
+    const raw = this.intervalDraftValue(watch)
+      .trim()
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+    const parsed = Number(raw);
+    if (
+      !raw ||
+      !Number.isFinite(parsed) ||
+      !Number.isInteger(parsed) ||
+      parsed < MIN_NOCHE_REFRESH_MINUTES
+    ) {
+      aioToast.error('حداقل بازهٔ به‌روزرسانی ۵ دقیقه است.');
+      return;
+    }
+    if (parsed > MAX_NOCHE_REFRESH_MINUTES) {
+      aioToast.error('حداکثر بازهٔ به‌روزرسانی ۱۴۴۰ دقیقه (۲۴ ساعت) است.');
+      return;
+    }
+
+    this.busyWatchId.set(watch.id);
+    try {
+      await firstValueFrom(
+        this.http.patch<NocheWatchDto>(
+          `${this.api}/noche/watches/${watch.id}`,
+          { refreshIntervalMinutes: parsed },
+        ),
+      );
+      this.intervalDrafts.update((curr) => {
+        const next = { ...curr };
+        delete next[watch.id];
+        return next;
+      });
+      aioToast.success(
+        `بازهٔ به‌روزرسانی به ${this.formatRefreshInterval(parsed)} تغییر کرد.`,
+      );
+      this.watches.reload();
+    } catch (error) {
+      aioToast.error(
+        apiErrorMessage(error, 'ذخیرهٔ بازهٔ به‌روزرسانی ناموفق بود.'),
+      );
+    } finally {
+      this.busyWatchId.set(null);
+    }
+  }
+
+  protected formatRefreshInterval(minutes: number): string {
+    const safe = Math.max(MIN_NOCHE_REFRESH_MINUTES, Math.round(minutes));
+    if (safe < 60) return `هر ${safe.toLocaleString('fa-IR')} دقیقه`;
+    const hours = Math.floor(safe / 60);
+    const rem = safe % 60;
+    if (rem === 0) return `هر ${hours.toLocaleString('fa-IR')} ساعت`;
+    return `هر ${hours.toLocaleString('fa-IR')} ساعت و ${rem.toLocaleString('fa-IR')} دقیقه`;
   }
 
   protected formatToman(amount: number): string {

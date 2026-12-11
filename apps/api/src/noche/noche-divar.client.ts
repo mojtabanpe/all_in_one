@@ -103,7 +103,7 @@ export class NocheDivarClient {
 
   async search(
     input: NocheDivarQuery,
-    options?: { force?: boolean },
+    options?: { force?: boolean; maxAgeMs?: number },
   ): Promise<NocheDivarResult> {
     const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), 20);
     const query: NocheDivarQuery = {
@@ -173,6 +173,7 @@ export class NocheDivarClient {
       },
       {
         force: options?.force,
+        maxAgeMs: options?.maxAgeMs,
         cacheIf: (res) => res.warnings.length === 0,
       },
     );

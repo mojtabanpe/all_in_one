@@ -7,6 +7,10 @@ import {
 import type { ConfigService } from '@nestjs/config';
 import type { AiGateway } from '@all-in-one/api/ai';
 import type { PrismaService } from '@all-in-one/api/db';
+import {
+  createNocheWatchSchema,
+  updateNocheWatchSchema,
+} from '@all-in-one/shared/schemas';
 import type { PushService } from '../push/push.service';
 import { ToolCollector } from '../tools/tool-collector';
 import { nocheTools } from '../tools/noche-tools';
@@ -671,6 +675,7 @@ describe('NocheWatchService opt-in alert rule', () => {
             notifyOnChange: data['notifyOnChange'],
             targetPriceToman: data['targetPriceToman'] ?? null,
             refreshIntervalHours: data['refreshIntervalHours'] ?? 4,
+            refreshIntervalMinutes: data['refreshIntervalMinutes'] ?? 240,
             paused: false,
             lowestPriceToman: null,
             previousLowestPriceToman: null,
@@ -1605,6 +1610,7 @@ describe('NocheWatchService Divar cards (PG-047)', () => {
             lastNotifiedPriceToman: null,
             targetPriceToman: null,
             refreshIntervalHours: 4,
+            refreshIntervalMinutes: 240,
             paused: false,
             createdAt: new Date(),
             updatedAt: new Date(),
@@ -2017,5 +2023,157 @@ describe('Noocheh travel date ranges (PG-049)', () => {
     expect(
       Reflect.getMetadata('path', proto['searchTravelRange'] as object),
     ).toBe('search/travel/range');
+  });
+});
+
+describe('Noche watch refresh interval in minutes (PG-054)', () => {
+  it('validates refreshIntervalMinutes in schemas with minimum 5 and maximum 1440', () => {
+    expect(
+      createNocheWatchSchema.safeParse({
+        domain: 'shopping',
+        shopping: { query: 'گوشی' },
+        refreshIntervalMinutes: 5,
+      }).success,
+    ).toBe(true);
+    expect(
+      createNocheWatchSchema.safeParse({
+        domain: 'shopping',
+        shopping: { query: 'گوشی' },
+        refreshIntervalMinutes: 1440,
+      }).success,
+    ).toBe(true);
+    expect(
+      createNocheWatchSchema.safeParse({
+        domain: 'shopping',
+        shopping: { query: 'گوشی' },
+        refreshIntervalMinutes: 4,
+      }).success,
+    ).toBe(false);
+    expect(
+      updateNocheWatchSchema.safeParse({ refreshIntervalMinutes: 4 }).success,
+    ).toBe(false);
+    expect(
+      updateNocheWatchSchema.safeParse({ refreshIntervalMinutes: 1441 })
+        .success,
+    ).toBe(false);
+    expect(
+      updateNocheWatchSchema.safeParse({ refreshIntervalMinutes: 5.5 }).success,
+    ).toBe(false);
+    expect(
+      updateNocheWatchSchema.safeParse({ refreshIntervalMinutes: 15 }).success,
+    ).toBe(true);
+  });
+
+  it('NocheCache.getOrFetch honors maxAgeMs so short watch intervals bypass stale cache', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-11T10:00:00Z'));
+      const cache = new NocheCache();
+      let calls = 0;
+      const fetcher = async () => ++calls;
+
+      const first = await cache.getOrFetch('k', 30 * 60_000, fetcher);
+      expect(first).toEqual({ value: 1, cached: false });
+
+      // 3 minutes later: younger than 4.5-minute maxAge -> cached
+      vi.advanceTimersByTime(3 * 60_000);
+      const second = await cache.getOrFetch('k', 30 * 60_000, fetcher, {
+        maxAgeMs: 4.5 * 60_000,
+      });
+      expect(second).toEqual({ value: 1, cached: true });
+
+      // 2 more minutes later (5 minutes total): older than 4.5-minute maxAge -> refetches
+      vi.advanceTimersByTime(2 * 60_000);
+      const third = await cache.getOrFetch('k', 30 * 60_000, fetcher, {
+        maxAgeMs: 4.5 * 60_000,
+      });
+      expect(third).toEqual({ value: 2, cached: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sweeps due watches on per-card refreshIntervalMinutes (5 min) and passes maxAgeMs', async () => {
+    const t0 = new Date('2026-12-11T10:00:00Z');
+    let stored: Record<string, unknown> = {
+      id: 'w-5m',
+      userId: 'admin-1',
+      domain: 'shopping',
+      title: 'گوشی تست',
+      queryJson: { query: 'گوشی تست' },
+      notifyOnChange: false,
+      targetPriceToman: null,
+      refreshIntervalHours: 1,
+      refreshIntervalMinutes: 5,
+      paused: false,
+      lowestPriceToman: 20_000_000,
+      previousLowestPriceToman: null,
+      resultCount: 1,
+      previousResultCount: null,
+      topItemsJson: [],
+      lastStatus: 'ok',
+      lastError: null,
+      lastCheckedAt: t0,
+      lastNotifiedAt: null,
+      lastNotifiedPriceToman: null,
+      createdAt: t0,
+      updatedAt: t0,
+    };
+
+    const prisma = {
+      nocheWatch: {
+        findMany: vi.fn(async () => [stored]),
+        findFirst: vi.fn(async () => stored),
+        update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          stored = { ...stored, ...data, updatedAt: new Date() };
+          return stored;
+        }),
+      },
+    } as unknown as PrismaService;
+
+    const shoppingSearch = vi.fn(async (q: unknown) => ({
+      query: q,
+      items: [
+        {
+          id: 'dk-1',
+          source: 'digikala',
+          title: 'گوشی تست',
+          priceToman: 19_500_000,
+          url: 'https://www.digikala.com/product/dkp-1/',
+          inStock: true,
+        },
+      ],
+      lowestPriceToman: 19_500_000,
+      cached: false,
+      warnings: [],
+      fetchedAt: new Date().toISOString(),
+    }));
+
+    const service = new NocheWatchService(
+      prisma,
+      { search: shoppingSearch } as unknown as NocheShoppingClient,
+      {} as unknown as NocheTravelClient,
+      {} as unknown as PushService,
+      {} as unknown as NocheDivarClient,
+      mockConfig(),
+    );
+
+    // 4 minutes after last check -> not due yet
+    expect(await service.sweepDue(new Date(t0.getTime() + 4 * 60_000))).toBe(0);
+    expect(shoppingSearch).not.toHaveBeenCalled();
+
+    // 5 minutes after last check -> due, and passes maxAgeMs below 5 minutes
+    expect(await service.sweepDue(new Date(t0.getTime() + 5 * 60_000))).toBe(1);
+    expect(shoppingSearch).toHaveBeenCalledTimes(1);
+    expect(shoppingSearch.mock.calls[0]?.[1]).toEqual({
+      force: false,
+      maxAgeMs: 4.5 * 60_000,
+    });
+
+    // Updating to 12 minutes persists refreshIntervalMinutes and returns it in DTO
+    const updated = await service.update('admin-1', 'w-5m', {
+      refreshIntervalMinutes: 12,
+    });
+    expect(updated.refreshIntervalMinutes).toBe(12);
   });
 });

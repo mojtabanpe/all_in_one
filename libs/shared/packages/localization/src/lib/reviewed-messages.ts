@@ -290,7 +290,18 @@ export const REVIEWED_MESSAGES: readonly (readonly [string, string])[] = [
     'خبرم کن (هشدار افت قیمت یا باز شدن بلیط)',
     'Notify me (price drop or ticket opening alert)',
   ],
+  [
+    'خبرم کن (هشدار افت قیمت یا موجود شدن)',
+    'Notify me (price drop or back-in-stock alert)',
+  ],
+  [
+    'خبرم کن (هشدار افت قیمت یا آگهی تازه)',
+    'Notify me (price drop or new listing alert)',
+  ],
   ['خبرم کن', 'Notify me'],
+  ['بازهٔ به‌روزرسانی', 'Refresh interval'],
+  ['بازهٔ به‌روزرسانی به دقیقه', 'Refresh interval in minutes'],
+  ['دقیقه', 'min'],
   [
     'بگو چی می‌خوای؛ نوچه می‌فهمه، می‌گرده و ارزون‌ترین‌ها رو نشون می‌ده.',
     'Say what you need; Noocheh understands, searches and shows the cheapest options.',
