@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 interface CacheEntry<T> {
   value: T;
+  storedAt: number;
   expiresAt: number;
 }
 
@@ -21,15 +22,25 @@ export class NocheCache {
     key: string,
     ttlMs: number,
     fetcher: () => Promise<T>,
-    options?: { force?: boolean; cacheIf?: (value: T) => boolean },
+    options?: {
+      force?: boolean;
+      maxAgeMs?: number;
+      cacheIf?: (value: T) => boolean;
+    },
   ): Promise<{ value: T; cached: boolean }> {
     const now = Date.now();
     if (!options?.force) {
       const existing = this.store.get(key);
       if (existing && existing.expiresAt > now) {
-        return { value: existing.value as T, cached: true };
+        const freshEnough =
+          options?.maxAgeMs === undefined ||
+          now - existing.storedAt < options.maxAgeMs;
+        if (freshEnough) {
+          return { value: existing.value as T, cached: true };
+        }
+      } else if (existing) {
+        this.store.delete(key);
       }
-      if (existing) this.store.delete(key);
 
       const pending = this.inFlight.get(key);
       if (pending) {
@@ -61,7 +72,8 @@ export class NocheCache {
       const oldestKey = this.store.keys().next().value;
       if (oldestKey !== undefined) this.store.delete(oldestKey);
     }
-    this.store.set(key, { value, expiresAt: Date.now() + ttlMs });
+    const now = Date.now();
+    this.store.set(key, { value, storedAt: now, expiresAt: now + ttlMs });
   }
 
   clear(): void {

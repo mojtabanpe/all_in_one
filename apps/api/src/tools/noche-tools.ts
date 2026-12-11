@@ -3,6 +3,8 @@ import {
   createNocheWatchSchema,
   MAX_NOCHE_DIVAR_PRICE_TOMAN,
   MAX_NOCHE_PRICE_TOMAN,
+  MAX_NOCHE_REFRESH_MINUTES,
+  MIN_NOCHE_REFRESH_MINUTES,
   NOCHE_DIVAR_CATEGORIES,
   NOCHE_DOMAINS,
   NOCHE_SHOPPING_SOURCES,
@@ -222,7 +224,13 @@ export function nocheTools(sink: ToolSink, deps: NocheToolDeps): void {
           .max(MAX_NOCHE_PRICE_TOMAN)
           .nullable()
           .optional(),
-        refreshIntervalHours: z.number().int().min(2).max(6).optional(),
+        refreshIntervalHours: z.number().int().min(1).max(24).optional(),
+        refreshIntervalMinutes: z
+          .number()
+          .int()
+          .min(MIN_NOCHE_REFRESH_MINUTES)
+          .max(MAX_NOCHE_REFRESH_MINUTES)
+          .optional(),
       },
     },
     async (args) => {
@@ -238,7 +246,7 @@ export function nocheTools(sink: ToolSink, deps: NocheToolDeps): void {
     'noche_update_watch',
     {
       description:
-        'Update a pinned Noocheh watch card (title, targetPriceToman, paused, refreshIntervalHours, or notifyOnChange). Enable notifyOnChange ONLY when the user explicitly requests notifications («خبرم کن»).',
+        'Update a pinned Noocheh watch card (title, targetPriceToman, paused, refreshIntervalMinutes [5..1440], refreshIntervalHours, or notifyOnChange). Enable notifyOnChange ONLY when the user explicitly requests notifications («خبرم کن»).',
       scope: 'noche:write',
       kind: 'update',
       input: {
@@ -252,7 +260,13 @@ export function nocheTools(sink: ToolSink, deps: NocheToolDeps): void {
           .max(MAX_NOCHE_PRICE_TOMAN)
           .nullable()
           .optional(),
-        refreshIntervalHours: z.number().int().min(2).max(6).optional(),
+        refreshIntervalHours: z.number().int().min(1).max(24).optional(),
+        refreshIntervalMinutes: z
+          .number()
+          .int()
+          .min(MIN_NOCHE_REFRESH_MINUTES)
+          .max(MAX_NOCHE_REFRESH_MINUTES)
+          .optional(),
         paused: z.boolean().optional(),
       },
     },

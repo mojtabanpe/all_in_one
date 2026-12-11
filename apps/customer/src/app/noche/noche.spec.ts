@@ -132,6 +132,7 @@ describe('NochePage', () => {
       notifyOnChange: false,
       targetPriceToman: null,
       refreshIntervalHours: 4,
+      refreshIntervalMinutes: 240,
       paused: false,
       lowestPriceToman: 25_000_000,
       previousLowestPriceToman: null,
@@ -930,6 +931,7 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
       notifyOnChange: false,
       targetPriceToman: null,
       refreshIntervalHours: 4,
+      refreshIntervalMinutes: 240,
       paused: false,
       lowestPriceToman: null,
       previousLowestPriceToman: null,
@@ -1012,5 +1014,136 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
       el.querySelector('[data-testid="noche-prices-stale"]')?.textContent,
     ).toContain('آخرین قیمت دریافت‌شده');
     expect(el.textContent).toContain('منبع قیمت‌ها فعلاً جواب نمی‌دهد');
+  });
+
+  it('hides ticket wording next to the notify switch for non-travel watches and saves minute intervals >= 5 (PG-054)', async () => {
+    const now = new Date().toISOString();
+    const watches: NocheWatchDto[] = [
+      {
+        id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        domain: 'shopping',
+        title: 'گوشی سامسونگ',
+        query: { query: 'گوشی سامسونگ', sort: 'cheapest' },
+        notifyOnChange: false,
+        targetPriceToman: null,
+        refreshIntervalHours: 4,
+        refreshIntervalMinutes: 240,
+        paused: false,
+        lowestPriceToman: 20_000_000,
+        previousLowestPriceToman: null,
+        resultCount: 2,
+        topItems: [],
+        lastStatus: 'ok',
+        lastError: null,
+        lastCheckedAt: now,
+        lastNotifiedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        domain: 'divar',
+        title: 'دیوار: دوچرخه در تهران',
+        query: { query: 'دوچرخه', city: 'تهران' },
+        notifyOnChange: false,
+        targetPriceToman: null,
+        refreshIntervalHours: 1,
+        refreshIntervalMinutes: 15,
+        paused: false,
+        lowestPriceToman: 5_000_000,
+        previousLowestPriceToman: null,
+        resultCount: 1,
+        topItems: [],
+        lastStatus: 'ok',
+        lastError: null,
+        lastCheckedAt: now,
+        lastNotifiedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+        domain: 'travel',
+        title: 'پرواز تهران به مشهد',
+        query: {
+          mode: 'flight',
+          origin: 'تهران',
+          destination: 'مشهد',
+          date: '2026-12-15',
+        },
+        notifyOnChange: false,
+        targetPriceToman: null,
+        refreshIntervalHours: 1,
+        refreshIntervalMinutes: 5,
+        paused: false,
+        lowestPriceToman: 3_500_000,
+        previousLowestPriceToman: null,
+        resultCount: 3,
+        topItems: [],
+        lastStatus: 'ok',
+        lastError: null,
+        lastCheckedAt: now,
+        lastNotifiedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+    const { http, el, fixture, settle, pump } = setup(watches);
+    await settle();
+
+    const comp = fixture.componentInstance as unknown as {
+      setIntervalDraft: (id: string, val: string) => void;
+      saveRefreshInterval: (w: NocheWatchDto) => Promise<void>;
+    };
+
+    const cards = [...el.querySelectorAll('article[aioCard]')];
+    expect(cards).toHaveLength(3);
+
+    // Shopping card: no mention of بلیط next to switch
+    expect(cards[0].textContent).toContain(
+      'خبرم کن (هشدار افت قیمت یا موجود شدن)',
+    );
+    expect(cards[0].textContent).not.toContain('باز شدن بلیط');
+    expect(cards[0].textContent).toContain('هر ۴ ساعت');
+
+    // Divar card: no mention of بلیط next to switch
+    expect(cards[1].textContent).toContain(
+      'خبرم کن (هشدار افت قیمت یا آگهی تازه)',
+    );
+    expect(cards[1].textContent).not.toContain('باز شدن بلیط');
+    expect(cards[1].textContent).toContain('هر ۱۵ دقیقه');
+
+    // Travel card: keeps ticket opening copy
+    expect(cards[2].textContent).toContain(
+      'خبرم کن (هشدار افت قیمت یا باز شدن بلیط)',
+    );
+    expect(cards[2].textContent).toContain('هر ۵ دقیقه');
+
+    // Rejects interval < 5 without sending a PATCH request
+    comp.setIntervalDraft(watches[0].id, '3');
+    await comp.saveRefreshInterval(watches[0]);
+    http.expectNone(`/api/noche/watches/${watches[0].id}`);
+
+    // Saves valid 5-minute interval via PATCH
+    comp.setIntervalDraft(watches[0].id, '5');
+    const savePromise = comp.saveRefreshInterval(watches[0]);
+    const patch = http.expectOne(`/api/noche/watches/${watches[0].id}`);
+    expect(patch.request.method).toBe('PATCH');
+    expect(patch.request.body).toEqual({ refreshIntervalMinutes: 5 });
+    patch.flush({ ...watches[0], refreshIntervalMinutes: 5 });
+    await savePromise;
+    fixture.detectChanges();
+    await pump();
+    http
+      .expectOne('/api/noche/watches')
+      .flush([
+        { ...watches[0], refreshIntervalMinutes: 5 },
+        watches[1],
+        watches[2],
+      ]);
+    await settle();
+    expect(el.querySelectorAll('article[aioCard]')[0].textContent).toContain(
+      'هر ۵ دقیقه',
+    );
   });
 });
