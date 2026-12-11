@@ -1,4 +1,11 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  fetch as undiciFetch,
+  type RequestInfo as UndiciRequestInfo,
+  type RequestInit as UndiciRequestInit,
+} from 'undici';
+import { proxyAgent } from '@all-in-one/api/ai';
 import {
   NOCHE_PRICE_SOURCE_CATALOG,
   type NocheBuiltinPriceSourceId,
@@ -18,6 +25,40 @@ import {
   UpstreamHttpError,
 } from './noche-shopping.client';
 
+/** Optional test/override token for the proxied fetch used by Bonbast & AlanChand. */
+export const NOCHE_PROXY_FETCH = Symbol('NOCHE_PROXY_FETCH');
+
+/** Sources whose outbound requests must route through the server's local HTTP proxy (PG-058). */
+export const NOCHE_PROXIED_PRICE_SOURCES: ReadonlySet<NocheBuiltinPriceSourceId> =
+  new Set<NocheBuiltinPriceSourceId>(['bonbast', 'alanchand']);
+
+export function normalizeHttpProxyUrl(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+export function createNocheProxyFetch(proxyUrl: string): NocheFetchFn {
+  const dispatcher = proxyAgent(proxyUrl);
+  return (input, init) =>
+    undiciFetch(input as UndiciRequestInfo, {
+      ...(init as UndiciRequestInit),
+      dispatcher,
+    }) as unknown as Promise<Response>;
+}
+
+function sanitizeLogText(text: string): string {
+  return text.replace(/(https?:\/\/)[^/\s@]+@/gi, '$1<redacted>@');
+}
+
 /**
  * Gold, coin and currency rates (PG-047 & PG-057).
  * Supports live fetching from TGJU, Bonbast, AlanChand (چند) and PriceToDay,
@@ -34,6 +75,7 @@ const PRICETODAY_PAGE = 'https://priceto.day/';
 
 const CACHE_TTL_MS = 2 * 60_000;
 const REQUEST_TIMEOUT_MS = 8_000;
+const PROXY_REQUEST_TIMEOUT_MS = 12_000;
 
 const HEADERS = {
   Accept: 'application/json, text/plain, */*',
@@ -175,6 +217,9 @@ interface SourceFetchOutcome {
 export class NochePricesClient {
   private readonly logger = new Logger(NochePricesClient.name);
   private readonly fetchFn: NocheFetchFn;
+  /** Routed through NOCHE_PROXY_URL (or SMTP_PROXY_URL fallback) for Bonbast & AlanChand. */
+  private readonly proxiedFetchFn: NocheFetchFn;
+  private readonly usingProxy: boolean;
   /** Last complete answer for legacy latest(), shown stale when every source fails. */
   private lastGood: Fresh | null = null;
   /** Per-source last good snapshot, so one failing source degrades gracefully on its own. */
@@ -186,8 +231,23 @@ export class NochePricesClient {
   constructor(
     private readonly cache: NocheCache,
     @Optional() @Inject(NOCHE_FETCH) fetchFn?: NocheFetchFn,
+    @Optional() config?: ConfigService,
+    @Optional() @Inject(NOCHE_PROXY_FETCH) proxyFetchFn?: NocheFetchFn,
   ) {
     this.fetchFn = fetchFn ?? globalThis.fetch.bind(globalThis);
+    const proxyUrl =
+      normalizeHttpProxyUrl(config?.get<string>('NOCHE_PROXY_URL')) ??
+      normalizeHttpProxyUrl(config?.get<string>('SMTP_PROXY_URL'));
+    if (proxyFetchFn) {
+      this.proxiedFetchFn = proxyFetchFn;
+      this.usingProxy = true;
+    } else if (proxyUrl) {
+      this.proxiedFetchFn = createNocheProxyFetch(proxyUrl);
+      this.usingProxy = true;
+    } else {
+      this.proxiedFetchFn = this.fetchFn;
+      this.usingProxy = false;
+    }
   }
 
   /** Legacy single-feed latest() kept for MCP tools and backward compatibility. */
@@ -363,8 +423,12 @@ export class NochePricesClient {
           return snapshot;
         } catch (error) {
           lastError = error;
+          const route =
+            this.usingProxy && NOCHE_PROXIED_PRICE_SOURCES.has(sourceId)
+              ? 'proxy'
+              : 'direct';
           this.logger.warn(
-            `Noche prices ${sourceId} failed: ${describeError(error)}`,
+            `Noche prices ${sourceId} failed (${route}): ${sanitizeLogText(describeError(error))}`,
           );
           return null;
         }
@@ -479,9 +543,9 @@ export class NochePricesClient {
   }
 
   private async fetchBonbast(): Promise<NochePriceItem[]> {
-    const pageRes = await this.fetchFn(BONBAST_PAGE, {
+    const pageRes = await this.proxiedFetchFn(BONBAST_PAGE, {
       headers: HTML_HEADERS,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(PROXY_REQUEST_TIMEOUT_MS),
     });
     if (!pageRes.ok) throw new UpstreamHttpError('Bonbast', pageRes.status);
     const html = await pageRes.text();
@@ -490,7 +554,7 @@ export class NochePricesClient {
       throw new Error('Bonbast: missing param token');
     }
     const cookieHeader = extractCookieHeader(pageRes.headers);
-    const jsonRes = await this.fetchFn(BONBAST_JSON_URL, {
+    const jsonRes = await this.proxiedFetchFn(BONBAST_JSON_URL, {
       method: 'POST',
       headers: {
         ...HEADERS,
@@ -501,7 +565,7 @@ export class NochePricesClient {
         ...(cookieHeader ? { Cookie: cookieHeader } : {}),
       },
       body: new URLSearchParams({ param: paramMatch[1] }).toString(),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(PROXY_REQUEST_TIMEOUT_MS),
     });
     if (!jsonRes.ok) throw new UpstreamHttpError('Bonbast', jsonRes.status);
     const data = (await jsonRes.json()) as Record<string, unknown>;
@@ -510,8 +574,18 @@ export class NochePricesClient {
 
   private async fetchAlanchand(): Promise<NochePriceItem[]> {
     const [currencies, gold] = await Promise.allSettled([
-      this.fetchHtml(ALANCHAND_CURRENCIES_URL, 'AlanChand'),
-      this.fetchHtml(ALANCHAND_GOLD_URL, 'AlanChand'),
+      this.fetchHtml(
+        ALANCHAND_CURRENCIES_URL,
+        'AlanChand',
+        this.proxiedFetchFn,
+        PROXY_REQUEST_TIMEOUT_MS,
+      ),
+      this.fetchHtml(
+        ALANCHAND_GOLD_URL,
+        'AlanChand',
+        this.proxiedFetchFn,
+        PROXY_REQUEST_TIMEOUT_MS,
+      ),
     ]);
     const currenciesHtml =
       currencies.status === 'fulfilled' ? currencies.value : '';
@@ -528,10 +602,15 @@ export class NochePricesClient {
     return parseAlanchand(currenciesHtml, goldHtml);
   }
 
-  private async fetchHtml(url: string, provider: string): Promise<string> {
-    const res = await this.fetchFn(url, {
+  private async fetchHtml(
+    url: string,
+    provider: string,
+    fetchImpl: NocheFetchFn = this.fetchFn,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<string> {
+    const res = await fetchImpl(url, {
       headers: HTML_HEADERS,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new UpstreamHttpError(provider, res.status);
     return res.text();

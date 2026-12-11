@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import type { PrismaService } from '@all-in-one/api/db';
 import {
   defaultNochePricePrefs,
@@ -13,7 +14,9 @@ import {
   validateSafeCustomSourceUrl,
 } from './noche-price-prefs.service';
 import {
+  NOCHE_PROXIED_PRICE_SOURCES,
   NochePricesClient,
+  normalizeHttpProxyUrl,
   parseAlanchand,
   parseBonbast,
 } from './noche-prices.client';
@@ -207,6 +210,116 @@ describe('PG-057 NochePricesClient.latestForPrefs', () => {
     expect(res.items).toHaveLength(1);
     expect(res.items[0].value).toBe(290_800);
     expect(res.items[0].sourceLabel).toBe('بن‌بست');
+  });
+
+  it('routes only Bonbast and AlanChand through the proxy fetch while keeping TGJU and PriceToDay direct (PG-058)', async () => {
+    const directCalls: string[] = [];
+    const proxyCalls: string[] = [];
+
+    const directFetch = vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      directCalls.push(url);
+      if (url.includes('tgju.org')) {
+        return jsonRes({
+          current: {
+            sekee: { p: '2633200000', d: '0', dp: 0, dt: 'flat' },
+          },
+        });
+      }
+      if (url.includes('priceto.day')) {
+        return jsonRes({ success: true, price: 2910000 });
+      }
+      return new Response('should have used proxy', { status: 500 });
+    });
+
+    const proxyFetch = vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      proxyCalls.push(url);
+      if (url === 'https://www.bonbast.com/') {
+        return new Response(
+          `<script>$.post('/json', {param: "tok123"}, fn)</script>`,
+          { status: 200 },
+        );
+      }
+      if (url === 'https://www.bonbast.com/json') {
+        return jsonRes({ usd1: '290800' });
+      }
+      if (url.includes('alanchand.com/currencies-price')) {
+        return new Response('<b data-live="c.eur" data-f="s">۳۱۴,۴۰۰</b>');
+      }
+      if (url.includes('alanchand.com/gold-price')) {
+        return new Response('');
+      }
+      return new Response('should have been direct', { status: 500 });
+    });
+
+    const config = {
+      get: (key: string) =>
+        key === 'NOCHE_PROXY_URL' ? 'http://127.0.0.1:7890' : undefined,
+    } as unknown as ConfigService;
+
+    const prefs: NochePricePrefsDto = {
+      enabledSources: ['tgju', 'bonbast', 'alanchand', 'pricetoday'],
+      customSources: [],
+      cards: [
+        { id: 'usd', sourceId: 'bonbast' },
+        { id: 'eur', sourceId: 'alanchand' },
+        { id: 'coin_emami', sourceId: 'tgju' },
+      ],
+    };
+
+    const client = new NochePricesClient(
+      new NocheCache(),
+      directFetch as unknown as NocheFetchFn,
+      config,
+      proxyFetch as unknown as NocheFetchFn,
+    );
+
+    const res = await client.latestForPrefs(
+      prefs,
+      buildPriceSourceCatalog(prefs),
+    );
+    expect(res.items.map((i) => [i.id, i.sourceId, i.value])).toEqual([
+      ['usd', 'bonbast', 290_800],
+      ['eur', 'alanchand', 314_400],
+      ['coin_emami', 'tgju', 263_320_000],
+    ]);
+
+    expect(proxyCalls.every((u) => /bonbast\.com|alanchand\.com/.test(u))).toBe(
+      true,
+    );
+    expect(proxyCalls.some((u) => u.includes('bonbast.com'))).toBe(true);
+    expect(proxyCalls.some((u) => u.includes('alanchand.com'))).toBe(true);
+    expect(directCalls.every((u) => u.includes('tgju.org'))).toBe(true);
+    expect(directCalls).toHaveLength(1);
+
+    // PriceToDay also stays direct
+    const ptPrefs: NochePricePrefsDto = {
+      enabledSources: ['pricetoday'],
+      customSources: [],
+      cards: [{ id: 'usd', sourceId: 'pricetoday' }],
+    };
+    const ptRes = await client.latestForPrefs(
+      ptPrefs,
+      buildPriceSourceCatalog(ptPrefs),
+    );
+    expect(ptRes.items[0].value).toBe(291_000);
+    expect(directCalls.some((u) => u.includes('priceto.day'))).toBe(true);
+    expect(proxyCalls.some((u) => u.includes('priceto.day'))).toBe(false);
+    expect([...NOCHE_PROXIED_PRICE_SOURCES]).toEqual(['bonbast', 'alanchand']);
+  });
+
+  it('normalizes valid http/https proxy URLs and rejects invalid ones', () => {
+    expect(normalizeHttpProxyUrl('http://127.0.0.1:7890')).toBe(
+      'http://127.0.0.1:7890',
+    );
+    expect(normalizeHttpProxyUrl(' https://proxy.example.com:8443 ')).toBe(
+      'https://proxy.example.com:8443',
+    );
+    expect(normalizeHttpProxyUrl('')).toBeNull();
+    expect(normalizeHttpProxyUrl(undefined)).toBeNull();
+    expect(normalizeHttpProxyUrl('socks5://127.0.0.1:7891')).toBeNull();
+    expect(normalizeHttpProxyUrl('not-a-url')).toBeNull();
   });
 });
 

@@ -1178,3 +1178,10 @@ contain`). Works on the web, the PWA and the current Android shell without a new
      slot is free for the four rewritten informational notices (`ACCOUNT_READY`, `FIRST_STEP`, `DAILY_SUMMARY`,
      `TRIAL_ENDING`) without «لغو۱۱». Password change and password reset themselves (and email security notices)
      stay intact; only the post-change SMS notice is removed.
+
+212. **Route Noche AlanChand (چند) and Bonbast (بن‌بست) price traffic through the local proxy (2026-12-11).**
+     Per owner instruction (Poshtetgarm channel, message `6b7b3e0e-8ff5-4b8f-9f2b-932c17602efb`, task PG-058:
+     «فقط باید بدونی ک چند و بن بست باید از پشت پراکسی رد شه ترافیکشون»), outbound requests for `bonbast` and
+     `alanchand` in `NochePricesClient` route through the server's local HTTP proxy (`NOCHE_PROXY_URL`, defaulting
+     to `http://127.0.0.1:7890` in `deploy/compose.yml`, falling back to `SMTP_PROXY_URL` if unset) via `undici`
+     `ProxyAgent`, while domestic feeds (`tgju`, `pricetoday`) stay direct.
