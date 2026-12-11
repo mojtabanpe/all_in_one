@@ -46,6 +46,7 @@ export interface NochePreviewTarget {
 
 export type NocheIframeFailureReason =
   | NochePreviewBlockReason
+  | 'known-frame-block'
   | 'frame-error'
   | 'blank'
   | 'timeout'
@@ -58,6 +59,7 @@ type NocheProbeUnknownReason = Extract<
 
 /** How long to wait for the frame's `load` event before flagging it as stuck. */
 export const NOCHE_PREVIEW_TIMEOUT_MS = 10_000;
+const PREVIEW_CHECK_TIMEOUT_MS = 6_500;
 
 /**
  * In-app store preview for all Noocheh sources (PG-053): a bottom sheet on phones and a modal on
@@ -119,7 +121,7 @@ export const NOCHE_PREVIEW_TIMEOUT_MS = 10_000;
           <div
             class="relative h-[65dvh] w-full overflow-hidden rounded-xl border border-border bg-muted/40 sm:h-[70vh]"
           >
-            @if (!frameResponded() && !failureReason()) {
+            @if (!frameResponded()) {
               <div
                 class="absolute inset-0 flex items-center justify-center"
                 aria-hidden="true"
@@ -129,14 +131,19 @@ export const NOCHE_PREVIEW_TIMEOUT_MS = 10_000;
             }
             <iframe
               class="relative size-full bg-background"
+              [class.invisible]="!frameResponded()"
               data-testid="noche-preview-frame"
               [src]="src"
               [title]="target()?.title ?? ''"
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
               referrerpolicy="no-referrer"
               (load)="markLoaded($event)"
-              (error)="markError()"
+              (error)="markError($event)"
             ></iframe>
+          </div>
+        } @else if (checkingHeaders()) {
+          <div class="flex justify-center py-4" aria-hidden="true">
+            <aio-spinner />
           </div>
         }
       </ng-template>
@@ -150,7 +157,7 @@ export const NOCHE_PREVIEW_TIMEOUT_MS = 10_000;
         >
           {{ 'بستن' | aioTranslate }}
         </button>
-        @if (url() && !failureReason()) {
+        @if (frameUrl()) {
           <button
             aioBtn
             type="button"
@@ -194,6 +201,8 @@ export class NochePreview {
   readonly target = input<NochePreviewTarget | null>(null);
   protected readonly url = computed(() => nochePreviewUrl(this.target()?.url));
   private readonly host = computed(() => nochePreviewHost(this.target()?.url));
+  private readonly admin = computed(() => this.auth.user()?.role === 'ADMIN');
+  private readonly frameAttemptUrl = signal<string | null>(null);
   protected readonly frameResponded = signal(false);
   private readonly blankFrame = signal(false);
   private readonly probeUnknown = signal<NocheProbeUnknownReason | null>(null);
@@ -212,6 +221,7 @@ export class NochePreview {
     switch (this.failureReason()) {
       case 'x-frame-options':
       case 'csp-frame-ancestors':
+      case 'known-frame-block':
         return 'این سایت اجازهٔ نمایش درون برنامه را نمی‌دهد. از دکمهٔ «باز کردن در تب جدید» استفاده کن.';
       case 'frame-error':
       case 'blank':
@@ -226,62 +236,79 @@ export class NochePreview {
 
   protected readonly frameUrl = computed<SafeResourceUrl | null>(() => {
     const url = this.url();
+    if (
+      !this.open() ||
+      !url ||
+      this.frameAttemptUrl() !== url ||
+      this.failureReason()
+    )
+      return null;
     // Safe: only https pages on the allow-listed Noocheh hosts reach the frame.
-    return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
+    return this.sanitizer.bypassSecurityTrustResourceUrl(url);
   });
+  protected readonly checkingHeaders = computed(
+    () =>
+      this.open() &&
+      this.url() &&
+      this.admin() &&
+      !this.frameUrl() &&
+      !this.failureReason(),
+  );
 
   constructor() {
     const destroyRef = inject(DestroyRef);
 
-    // Check framing headers + start a load-timeout watchdog whenever the preview opens on a URL.
+    // Check framing headers before mounting the frame so a confirmed block never shows browser error UI.
     effect((onCleanup) => {
       const open = this.open();
       const url = this.url();
       const host = this.host();
-      const isAdmin = this.auth.user()?.role === 'ADMIN';
+      const isAdmin = this.admin();
       untracked(() => {
         this.clearLoadTimer();
         this.failureReason.set(null);
+        this.frameAttemptUrl.set(null);
         this.frameResponded.set(false);
         this.blankFrame.set(false);
         this.probeUnknown.set(null);
       });
       if (!open || !url || !host) return;
 
-      const timer = setTimeout(() => {
-        this.loadTimer = null;
+      const finishCheck = (result?: NochePreviewCheckResult) => {
         if (!this.open() || this.url() !== url) return;
-        if (this.frameResponded() || this.failureReason()) return;
-        this.fail(host, this.blankFrame() ? 'blank' : 'timeout');
-      }, NOCHE_PREVIEW_TIMEOUT_MS);
-      this.loadTimer = timer;
-
-      const sub = isAdmin
-        ? this.http
-            .post<NochePreviewCheckResult>(`${this.api}/noche/preview-check`, {
-              url,
-            })
-            .subscribe({
-              next: (result) => {
-                if (!this.open() || this.url() !== url) return;
-                if (result.status === 'blocked') this.fail(host, result.reason);
-                if (result.status === 'unknown')
-                  this.probeUnknown.set(result.reason);
-              },
-              error: () => {
-                // The preview and manual report remain usable if the probe fails.
-                if (this.open() && this.url() === url)
-                  this.probeUnknown.set('unavailable');
-              },
-            })
-        : null;
-
-      onCleanup(() => {
-        sub?.unsubscribe();
-        if (this.loadTimer === timer) {
-          clearTimeout(timer);
-          this.loadTimer = null;
+        if (result?.status === 'blocked') {
+          this.fail(host, result.reason);
+          return;
         }
+        // Divar serves a restrictive framing policy. Show the link even if this session cannot probe it.
+        if (host === 'divar.ir') {
+          this.fail(host, 'known-frame-block');
+          return;
+        }
+        if (result?.status === 'unknown') this.probeUnknown.set(result.reason);
+        else if (isAdmin && !result) this.probeUnknown.set('unavailable');
+        this.startFrame(url, host);
+      };
+
+      if (!isAdmin) {
+        untracked(() => finishCheck());
+        onCleanup(() => this.clearLoadTimer());
+        return;
+      }
+
+      const sub = this.http
+        .post<NochePreviewCheckResult>(
+          `${this.api}/noche/preview-check`,
+          { url },
+          { timeout: PREVIEW_CHECK_TIMEOUT_MS },
+        )
+        .subscribe({
+          next: (result) => untracked(() => finishCheck(result)),
+          error: () => untracked(() => finishCheck()),
+        });
+      onCleanup(() => {
+        sub.unsubscribe();
+        this.clearLoadTimer();
       });
     });
 
@@ -337,6 +364,16 @@ export class NochePreview {
     }
   }
 
+  private startFrame(url: string, host: string): void {
+    this.frameAttemptUrl.set(url);
+    this.loadTimer = setTimeout(() => {
+      this.loadTimer = null;
+      if (!this.open() || this.url() !== url) return;
+      if (this.frameResponded() || this.failureReason()) return;
+      this.fail(host, this.blankFrame() ? 'blank' : 'timeout');
+    }, NOCHE_PREVIEW_TIMEOUT_MS);
+  }
+
   protected markLoaded(event: Event): void {
     const url = this.url();
     const frame = event.target as HTMLIFrameElement | null;
@@ -363,9 +400,15 @@ export class NochePreview {
     this.clearLoadTimer();
   }
 
-  protected markError(): void {
+  protected markError(event: Event): void {
     const host = this.host();
-    if (this.open() && host && !this.failureReason())
+    const frame = event.target as HTMLIFrameElement | null;
+    if (
+      this.open() &&
+      host &&
+      frame?.src === this.url() &&
+      !this.failureReason()
+    )
       this.fail(host, 'frame-error');
   }
 

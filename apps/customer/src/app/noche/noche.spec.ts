@@ -1177,7 +1177,7 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
     TestBed.resetTestingModule();
   });
 
-  function setup() {
+  function setup(role: 'ADMIN' | 'CUSTOMER' = 'ADMIN') {
     const reported: Error[] = [];
     const errorHandler: ErrorHandler = {
       handleError(err: unknown) {
@@ -1191,7 +1191,7 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
         provideHttpClient(withInterceptors([suggestionsStub])),
         provideHttpClientTesting(),
         { provide: API_BASE_URL, useValue: '/api' },
-        { provide: AuthStore, useValue: { user: () => ({ role: 'ADMIN' }) } },
+        { provide: AuthStore, useValue: { user: () => ({ role }) } },
         { provide: AssistantStore, useValue: { ask: vi.fn() } },
         { provide: ErrorHandler, useValue: errorHandler },
       ],
@@ -1223,61 +1223,75 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
     return { fixture, http, el, reported, settle, pump, askText };
   }
 
-  it('opens Divar ads in the iframe and reports header-blocked hosts to GlitchTip', async () => {
-    const { fixture, http, el, reported, settle, askText } = setup();
-    askText('پژو ۲۰۷ سیرجان');
-    http.expectOne('/api/noche/understand').flush({
-      kind: 'divar',
-      summary: 'پژو ۲۰۷',
-      divar: { query: 'پژو ۲۰۷', city: 'سیرجان' },
-    });
-    await settle();
-    http.expectOne('/api/noche/search/divar').flush({
-      query: { query: 'پژو ۲۰۷', city: 'سیرجان' },
-      cityName: 'سیرجان',
-      lowestPriceToman: 650_000_000,
-      items: [
-        {
-          id: 'AAA1',
-          title: 'پژو ۲۰۷ سالم',
-          priceToman: 650_000_000,
-          url: 'https://divar.ir/v/AAA1',
-        },
-      ],
-      cached: false,
-      warnings: [],
-      fetchedAt: '2026-12-11T10:00:00Z',
-    } satisfies NocheDivarResult);
-    await settle();
+  it.each([
+    ['ADMIN', 'blocked', 'x-frame-options'],
+    ['ADMIN', 'unknown', 'known-frame-block'],
+    ['CUSTOMER', null, 'known-frame-block'],
+  ] as const)(
+    'shows a direct Divar link for %s with probe status %s',
+    async (role, probeStatus, failure) => {
+      const { fixture, http, el, reported, settle, askText } = setup(role);
+      askText('پژو ۲۰۷ سیرجان');
+      http.expectOne('/api/noche/understand').flush({
+        kind: 'divar',
+        summary: 'پژو ۲۰۷',
+        divar: { query: 'پژو ۲۰۷', city: 'سیرجان' },
+      });
+      await settle();
+      http.expectOne('/api/noche/search/divar').flush({
+        query: { query: 'پژو ۲۰۷', city: 'سیرجان' },
+        cityName: 'سیرجان',
+        lowestPriceToman: 650_000_000,
+        items: [
+          {
+            id: 'AAA1',
+            title: 'پژو ۲۰۷ سالم',
+            priceToman: 650_000_000,
+            url: 'https://divar.ir/v/AAA1',
+          },
+        ],
+        cached: false,
+        warnings: [],
+        fetchedAt: '2026-12-11T10:00:00Z',
+      } satisfies NocheDivarResult);
+      await settle();
 
-    const btn = el.querySelector(
-      '[data-testid="noche-divar-item"] button',
-    ) as HTMLButtonElement;
-    btn.click();
-    await settle();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    fixture.detectChanges();
+      const btn = el.querySelector(
+        '[data-testid="noche-divar-item"] button',
+      ) as HTMLButtonElement;
+      btn.click();
+      await settle();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
 
-    const probe = http.expectOne('/api/noche/preview-check');
-    expect(probe.request.body).toEqual({ url: 'https://divar.ir/v/AAA1' });
-    probe.flush({
-      host: 'divar.ir',
-      status: 'blocked',
-      reason: 'x-frame-options',
-    });
-    await settle();
+      const frameSelector = '[data-testid="noche-preview-frame"]';
+      expect(document.querySelector(frameSelector)).toBeNull();
+      if (probeStatus) {
+        const probe = http.expectOne('/api/noche/preview-check');
+        expect(probe.request.body).toEqual({ url: 'https://divar.ir/v/AAA1' });
+        probe.flush({
+          host: 'divar.ir',
+          status: probeStatus,
+          reason: probeStatus === 'blocked' ? 'x-frame-options' : 'http-status',
+        });
+      } else {
+        http.expectNone('/api/noche/preview-check');
+      }
+      await settle();
 
-    const frame = document.querySelector<HTMLIFrameElement>(
-      '[data-testid="noche-preview-frame"]',
-    );
-    expect(frame?.getAttribute('src')).toBe('https://divar.ir/v/AAA1');
-    expect(
-      document.querySelector('[data-testid="noche-preview-blocked"]'),
-    ).not.toBeNull();
-    expect(reported).toHaveLength(1);
-    expect(reported[0].name).toBe('NocheIframeError');
-    expect(reported[0].message).toBe('divar.ir (x-frame-options)');
-  });
+      expect(document.querySelector(frameSelector)).toBeNull();
+      const link = document.querySelector<HTMLAnchorElement>(
+        'a[href="https://divar.ir/v/AAA1"]',
+      );
+      expect(link?.target).toBe('_blank');
+      expect(
+        document.querySelector('[data-testid="noche-preview-blocked"]'),
+      ).not.toBeNull();
+      expect(reported).toHaveLength(1);
+      expect(reported[0].name).toBe('NocheIframeError');
+      expect(reported[0].message).toBe(`divar.ir (${failure})`);
+    },
+  );
 
   it('opens Torob and the price source and reports frame errors, inconclusive probes and manual failures', async () => {
     const { fixture, http, el, reported, settle, pump, askText } = setup();
@@ -1327,6 +1341,9 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
     expect(frame.getAttribute('src')).toBe('https://torob.com/p/1/');
     frame.dispatchEvent(new Event('error'));
     await settle();
+    expect(
+      document.querySelector('[data-testid="noche-preview-frame"]'),
+    ).toBeNull();
     expect(reported.map((e) => `${e.name}: ${e.message}`)).toContain(
       'NocheIframeError: torob.com (frame-error)',
     );
