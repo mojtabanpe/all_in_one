@@ -8,6 +8,8 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -36,6 +38,8 @@ import {
   nocheUnderstandSchema,
   type NocheUnderstanding,
   type NocheWatchDto,
+  type UpdateNochePricePrefsInput,
+  updateNochePricePrefsSchema,
   type UpdateNocheWatchInput,
   updateNocheWatchSchema,
 } from '@all-in-one/shared/schemas';
@@ -43,6 +47,10 @@ import { NocheAccessGuard } from './noche-access';
 import { NocheDivarClient } from './noche-divar.client';
 import { NocheHistoryService } from './noche-history.service';
 import { NochePreviewService } from './noche-preview.service';
+import {
+  buildPriceSourceCatalog,
+  NochePricePrefsService,
+} from './noche-price-prefs.service';
 import { NochePricesClient } from './noche-prices.client';
 import { NocheShoppingClient } from './noche-shopping.client';
 import { NocheTravelClient } from './noche-travel.client';
@@ -61,6 +69,7 @@ export class NocheController {
     private readonly prices: NochePricesClient,
     private readonly history: NocheHistoryService,
     private readonly preview: NochePreviewService,
+    private readonly pricePrefs: NochePricePrefsService,
   ) {}
 
   /** Our own AI step: plain text in, a clean store query or one short question out (PG-044). */
@@ -162,11 +171,44 @@ export class NocheController {
     return result;
   }
 
-  /** Gold, coin and currency rates with source and time (PG-047). */
+  /** Gold, coin and currency rates with per-account cards & sources (PG-047 & PG-057). */
   @Get('prices')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  latestPrices(): Promise<NochePricesResult> {
-    return this.prices.latest();
+  async latestPrices(
+    @CurrentUser() user: AuthUser,
+    @Query('force') force?: string,
+  ): Promise<NochePricesResult> {
+    const prefs = await this.pricePrefs.get(user.id);
+    const sources = buildPriceSourceCatalog(prefs);
+    return this.prices.latestForPrefs(prefs, sources, {
+      force: force === '1' || force === 'true',
+    });
+  }
+
+  /** Saves per-account price cards, per-card sources and custom sources (PG-057). */
+  @Put('prices/prefs')
+  @Roles('ADMIN')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async savePricePrefs(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: updateNochePricePrefsSchema })
+    input: UpdateNochePricePrefsInput,
+  ): Promise<NochePricesResult> {
+    const prefs = await this.pricePrefs.save(user.id, input);
+    const sources = buildPriceSourceCatalog(prefs);
+    return this.prices.latestForPrefs(prefs, sources);
+  }
+
+  /** Resets per-account price cards and sources back to defaults (PG-057). */
+  @Delete('prices/prefs')
+  @Roles('ADMIN')
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  async resetPricePrefs(
+    @CurrentUser() user: AuthUser,
+  ): Promise<NochePricesResult> {
+    const prefs = await this.pricePrefs.reset(user.id);
+    const sources = buildPriceSourceCatalog(prefs);
+    return this.prices.latestForPrefs(prefs, sources);
   }
 
   /** Checks whether an allowlisted Noocheh store URL blocks iframe embedding (PG-053). */
