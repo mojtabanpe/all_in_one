@@ -1,1 +1,32 @@
 @import '../../../libs/shared/packages/ui/src/styles/theme.css';
+
+/* The mobile dock and its two new pages follow the phone's scheme. */
+@media (prefers-color-scheme: dark) {
+  customer-layout:has(customer-sections, customer-mobile-navigation-settings),
+  .aio-compact-dock {
+    color-scheme: dark;
+    --background: #102120;
+    --foreground: #e8f4ef;
+    --card: #192e2a;
+    --card-foreground: var(--foreground);
+    --muted: #233d37;
+    --muted-foreground: #b7ccc4;
+    --border: #3a544c;
+    --input: #415e55;
+    --primary: #a7e4c9;
+    --primary-foreground: #14332a;
+    --accent: #28463d;
+    --accent-foreground: #cff3e1;
+    --ring: #88ccad;
+    --destructive: #ffa49e;
+    --glass: #192e2a;
+    --glass-border: #3a544c;
+  }
+
+  customer-layout:has(customer-sections, customer-mobile-navigation-settings) {
+    display: block;
+    min-height: 100dvh;
+    background: var(--background);
+    color: var(--foreground);
+  }
+}

@@ -433,6 +433,16 @@ export function accountTab(
           hlmTabsContent="profile"
           class="mt-4 flex flex-col gap-6"
         >
+          @if (mobileNavigation()) {
+            <a
+              aioBtn
+              variant="outline"
+              routerLink="/account/mobile-navigation"
+              class="min-h-11 justify-start"
+            >
+              {{ 'نوار پایین' | aioTranslate }}
+            </a>
+          }
           <!-- A phone-only account is created without a name (directive 119): set it here. -->
           <section aioCard>
             <div
@@ -1036,6 +1046,7 @@ export class AccountPage implements OnInit {
   private readonly http = inject(HttpClient);
   /** Route data `{ billing: true }` (customer app): show the subscription card. */
   readonly billing = input<boolean | undefined>();
+  readonly mobileNavigation = input<boolean | undefined>();
   /** The end the status line already shows for this tier. */
   protected shownEnd(state: BillingAccessState): string {
     return (

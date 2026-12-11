@@ -31,6 +31,8 @@ import {
   updateProfileSchema,
   type UpdateEnabledAppletsInput,
   updateEnabledAppletsSchema,
+  updateMobileNavSchema,
+  type MobileNavSection,
   type User,
   type VerifyEmailInput,
   verifyEmailSchema,
@@ -327,6 +329,19 @@ export class AuthController {
         current.role,
         input.enabledApplets,
       ),
+    );
+  }
+
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('mobile-navigation')
+  async updateMobileNav(
+    @CurrentUser() current: AuthUser,
+    @Body({ schema: updateMobileNavSchema })
+    input: { mobileNavSections: MobileNavSection[] },
+  ): Promise<User> {
+    return toUser(
+      await this.auth.updateMobileNav(current.id, input.mobileNavSections),
     );
   }
 

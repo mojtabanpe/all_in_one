@@ -1,4 +1,5 @@
 import { onboardingGoalSchema } from './onboarding';
+import { canAccessNocheRole } from './noche';
 // zod/mini keeps browser bundles small: schemas here ship to every Angular app.
 import * as z from 'zod/mini';
 import {
@@ -48,6 +49,41 @@ export function resolveEnabledApplets(
   return CUSTOMER_APPLETS.filter((item) => set.has(item));
 }
 
+export const MOBILE_NAV_LIMIT = 3;
+const mobileNavSectionSchema = z.enum([...appAppletSchema.options, 'noche']);
+export type MobileNavSection = z.infer<typeof mobileNavSectionSchema>;
+
+export const mobileNavSectionsSchema = z.array(mobileNavSectionSchema).check(
+  z.maxLength(MOBILE_NAV_LIMIT),
+  z.refine((sections) => new Set(sections).size === sections.length),
+);
+export const updateMobileNavSchema = z.object({
+  mobileNavSections: mobileNavSectionsSchema,
+});
+
+export function availableMobileNavSections(
+  enabledApplets: readonly string[] | undefined | null,
+  role: Role | undefined | null,
+): MobileNavSection[] {
+  const sections: MobileNavSection[] = resolveEnabledApplets(
+    enabledApplets,
+    role,
+  );
+  if (canAccessNocheRole(role)) sections.push('noche');
+  return sections;
+}
+
+/** Missing preferences get the approved defaults. An explicitly empty list stays empty. */
+export function resolveMobileNavSections(
+  saved: readonly MobileNavSection[] | undefined,
+  available: readonly MobileNavSection[],
+): MobileNavSection[] {
+  const defaults: readonly MobileNavSection[] = ['planner', 'english', 'noche'];
+  return [...new Set(saved ?? defaults)]
+    .filter((section) => available.includes(section))
+    .slice(0, MOBILE_NAV_LIMIT);
+}
+
 /** A user as the api returns it: never includes the password hash. */
 export const userSchema = z.object({
   id: z.uuid(),
@@ -60,6 +96,7 @@ export const userSchema = z.object({
   name: z.nullable(z.string()),
   role: roleSchema,
   enabledApplets: z.optional(z.array(appAppletSchema)),
+  mobileNavSections: z.optional(mobileNavSectionsSchema),
   createdAt: z.iso.datetime(),
 });
 export type User = z.infer<typeof userSchema>;

@@ -3,6 +3,9 @@ import {
   resolveEnabledApplets,
   updateEnabledAppletsSchema,
   updateProfileSchema,
+  availableMobileNavSections,
+  resolveMobileNavSections,
+  updateMobileNavSchema,
   userSchema,
 } from './user';
 
@@ -123,5 +126,45 @@ describe('resolveEnabledApplets & updateEnabledAppletsSchema', () => {
         enabledApplets: [],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('mobile navigation preferences', () => {
+  it('validates shortcuts including a deliberate empty list', () => {
+    expect(
+      updateMobileNavSchema.safeParse({ mobileNavSections: [] }).success,
+    ).toBe(true);
+    expect(
+      updateMobileNavSchema.safeParse({
+        mobileNavSections: ['planner', 'english', 'health', 'noche'],
+      }).success,
+    ).toBe(false);
+    expect(
+      updateMobileNavSchema.safeParse({
+        mobileNavSections: ['english', 'english'],
+      }).success,
+    ).toBe(false);
+    expect(
+      updateMobileNavSchema.safeParse({ mobileNavSections: ['sections'] })
+        .success,
+    ).toBe(false);
+  });
+
+  it('uses the default tabs for older accounts and filters saved tabs against the current access', () => {
+    const admin = availableMobileNavSections(undefined, 'ADMIN');
+    const customer = availableMobileNavSections(undefined, 'CUSTOMER');
+    expect(resolveMobileNavSections(undefined, admin)).toEqual([
+      'planner',
+      'english',
+      'noche',
+    ]);
+    expect(resolveMobileNavSections(undefined, customer)).toEqual([
+      'planner',
+      'english',
+    ]);
+    expect(resolveMobileNavSections([], customer)).toEqual([]);
+    expect(
+      resolveMobileNavSections(['noche', 'health', 'expenses'], customer),
+    ).toEqual(['health']);
   });
 });

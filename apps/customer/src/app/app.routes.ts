@@ -56,10 +56,21 @@ export const appRoutes: Route[] = [
           ),
       },
       {
+        path: 'account/mobile-navigation',
+        loadComponent: () =>
+          import('./sections').then((m) => m.MobileNavigationSettingsPage),
+        title: 'نوار پایین',
+      },
+      {
+        path: 'sections',
+        loadComponent: () => import('./sections').then((m) => m.SectionsPage),
+        title: 'همهٔ بخش‌ها',
+      },
+      {
         path: 'account',
         component: AccountPage,
         title: 'حساب کاربری',
-        data: { billing: true },
+        data: { billing: true, mobileNavigation: true },
       },
       {
         path: 'billing',

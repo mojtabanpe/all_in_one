@@ -14,6 +14,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   GROWTH_QA_SOURCES,
   growthCampaignSchema,
+  availableMobileNavSections,
+  mobileNavSectionsSchema,
+  resolveMobileNavSections,
+  type MobileNavSection,
   resolveEnabledApplets,
   signupSourceOf,
   type GrowthSignupSource,
@@ -62,6 +66,9 @@ export function firstTouchCampaign(
 }
 
 export function toUser(user: DbUser): User {
+  const savedNavigation = mobileNavSectionsSchema.safeParse(
+    user.mobileNavSections,
+  );
   return {
     id: user.id,
     email: user.email,
@@ -70,6 +77,12 @@ export function toUser(user: DbUser): User {
     name: user.name,
     role: user.role,
     enabledApplets: resolveEnabledApplets(user.enabledApplets, user.role),
+    ...(savedNavigation.success && {
+      mobileNavSections: resolveMobileNavSections(
+        savedNavigation.data,
+        availableMobileNavSections(user.enabledApplets, user.role),
+      ),
+    }),
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -507,6 +520,28 @@ export class AuthService {
     return this.prisma.user.update({
       where: { id: userId },
       data: { enabledApplets: filtered },
+    });
+  }
+
+  async updateMobileNav(
+    userId: string,
+    sections: MobileNavSection[],
+  ): Promise<DbUser> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { enabledApplets: true, role: true },
+    });
+    if (!user) throw new UnauthorizedException();
+    const available = availableMobileNavSections(
+      user.enabledApplets,
+      user.role,
+    );
+    if (sections.some((section) => !available.includes(section))) {
+      throw new ForbiddenException();
+    }
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { mobileNavSections: sections },
     });
   }
 
