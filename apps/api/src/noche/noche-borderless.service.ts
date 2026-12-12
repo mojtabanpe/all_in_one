@@ -308,10 +308,15 @@ export class NocheBorderlessService {
       });
     }
     if (decision.kind === 'trip') {
-      return this.runTrip(decision.slots, now);
+      return this.runTrip(decision.slots, decision.assumptions, now);
     }
     if (decision.kind === 'shopping') {
-      return this.runShopping(decision.query, decision.maxPriceToman, now);
+      return this.runShopping(
+        decision.query,
+        decision.maxPriceToman,
+        decision.budgetMissing,
+        now,
+      );
     }
     const messages: ChatMessage[] = [
       { role: 'system', content: buildSystemPrompt(today) },
@@ -469,8 +474,12 @@ export class NocheBorderlessService {
   private async runShopping(
     query: string,
     maxPriceToman: number | undefined,
+    budgetMissing: boolean,
     now: Date,
   ): Promise<NocheBorderlessResponse> {
+    const budgetNote = budgetMissing
+      ? 'بودجه را نگفتی؛ ارزان‌ترین‌ها را نشان می‌دهم. '
+      : '';
     try {
       const result = await this.shopping.search({
         query,
@@ -481,8 +490,8 @@ export class NocheBorderlessService {
       return this.emptyResponse(now, {
         kind: 'shopping',
         answer: result.items.length
-          ? 'برای خرید، کالاها را جدا از سفر چیدم. ارزان‌ترین‌ها اول هستند و هر کارت عکس، قیمت و فروشگاه را دارد.'
-          : 'برای این کالا نتیجهٔ زنده‌ای پیدا نشد. نام کالا را دقیق‌تر بنویس.',
+          ? `${budgetNote}برای خرید، کالاها را جدا از سفر چیدم. ارزان‌ترین‌ها اول هستند و هر کارت عکس، قیمت و فروشگاه را دارد.`
+          : `${budgetNote}برای این کالا نتیجهٔ زنده‌ای پیدا نشد. نام کالا را دقیق‌تر بنویس.`,
         shopping: [result],
         calls: [
           {
@@ -526,6 +535,7 @@ export class NocheBorderlessService {
       checkIn: string;
       checkOut: string;
     },
+    assumptions: readonly string[],
     now: Date,
   ): Promise<NocheBorderlessResponse> {
     const warnings: string[] = [];
@@ -676,9 +686,12 @@ export class NocheBorderlessService {
       reviewSnippets: snippets,
     });
 
+    const assumed = assumptions.length
+      ? `فرض شد ${assumptions.join(' و ')}؛ برای تغییر بگو. `
+      : '';
     const answer = plans.length
-      ? `سه سطح برای ${slots.destination} آماده است: ارزان، متعادل و راحت. هزینه و هوای کلی روی خود کارت است؛ پروازها و اقامتگاه‌ها با عکس و خلاصهٔ نظر داخل جزئیات هستند.`
-      : `برای ${slots.destination} اقامتگاهی با قیمت زنده پیدا نشد.`;
+      ? `${assumed}سه سطح برای ${slots.destination} آماده است: ارزان، متعادل و راحت. هزینه و هوای کلی روی خود کارت است؛ پروازها و اقامتگاه‌ها با عکس و خلاصهٔ نظر داخل جزئیات هستند.`
+      : `${assumed}برای ${slots.destination} اقامتگاهی با قیمت زنده پیدا نشد.`;
 
     return this.emptyResponse(now, {
       kind: 'trip',

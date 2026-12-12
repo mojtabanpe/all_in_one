@@ -272,7 +272,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                     <span>{{ call.label }}</span>
                     @if (call.status === 'ok') {
                       <span class="font-semibold">
-                        ({{ call.itemCount.toLocaleString('fa-IR') }})
+                        ({{ faNum(call.itemCount) }})
                       </span>
                     } @else if (call.status === 'empty') {
                       <span class="opacity-75">
@@ -372,9 +372,21 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                   />
                 </label>
               }
-              <button aioBtn type="submit" class="min-h-11">
-                {{ 'با همین جواب پیشنهاد بده' | aioTranslate }}
-              </button>
+              <div class="flex flex-wrap gap-2">
+                <button aioBtn type="submit" class="min-h-11">
+                  {{ 'با همین جواب پیشنهاد بده' | aioTranslate }}
+                </button>
+                <button
+                  aioBtn
+                  type="button"
+                  variant="outline"
+                  class="min-h-11"
+                  data-testid="noche-borderless-skip"
+                  (click)="skipClarification()"
+                >
+                  {{ 'خودت انتخاب کن' | aioTranslate }}
+                </button>
+              </div>
             </form>
           }
 
@@ -535,11 +547,11 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                               }
                               @if (stay.item.rating) {
                                 <p class="text-xs text-muted-foreground">
-                                  {{ stay.item.rating }}
+                                  {{ faNum(stay.item.rating) }}
                                   @if (stay.item.reviewsCount) {
                                     <span>
                                       {{ 'از' | aioTranslate }}
-                                      {{ stay.item.reviewsCount }}
+                                      {{ faNum(stay.item.reviewsCount) }}
                                       {{ 'نظر' | aioTranslate }}
                                     </span>
                                   }
@@ -658,7 +670,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                           <span>{{ w.cityName }}</span>
                         </span>
                         <span class="text-xs text-muted-foreground">
-                          {{ w.days.length.toLocaleString('fa-IR') }}
+                          {{ faNum(w.days.length) }}
                           {{ 'روز' | aioTranslate }}
                         </span>
                       </div>
@@ -683,18 +695,14 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                                     day.precipitationProbPercent > 0
                                   ) {
                                     · {{ 'احتمال بارش' | aioTranslate }}
-                                    {{
-                                      day.precipitationProbPercent.toLocaleString(
-                                        'fa-IR'
-                                      )
-                                    }}٪
+                                    {{ faNum(day.precipitationProbPercent) }}٪
                                   }
                                 </p>
                               </div>
                             </div>
                             <span class="shrink-0 font-bold text-primary">
-                              {{ day.tempMinC.toLocaleString('fa-IR') }}° تا
-                              {{ day.tempMaxC.toLocaleString('fa-IR') }}°
+                              {{ faNum(day.tempMinC) }}° تا
+                              {{ faNum(day.tempMaxC) }}°
                             </span>
                           </div>
                         }
@@ -769,7 +777,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                               </span>
                               @if (item.seatsLeft) {
                                 <span class="text-xs text-muted-foreground">
-                                  {{ item.seatsLeft.toLocaleString('fa-IR') }}
+                                  {{ faNum(item.seatsLeft) }}
                                   {{ 'صندلی' | aioTranslate }}
                                 </span>
                               }
@@ -886,7 +894,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                                   size="xs"
                                   class="text-amber-500"
                                 />
-                                {{ stay.rating.toLocaleString('fa-IR') }}
+                                {{ faNum(stay.rating) }}
                               </span>
                             }
                           </div>
@@ -904,14 +912,14 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                               @if (stay.guestsMax) {
                                 <span
                                   >· تا
-                                  {{ stay.guestsMax.toLocaleString('fa-IR') }}
+                                  {{ faNum(stay.guestsMax) }}
                                   نفر</span
                                 >
                               }
                               @if (stay.bedrooms) {
                                 <span
                                   >·
-                                  {{ stay.bedrooms.toLocaleString('fa-IR') }}
+                                  {{ faNum(stay.bedrooms) }}
                                   خواب</span
                                 >
                               }
@@ -1108,7 +1116,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                         {{ quote.label }}
                       </p>
                       <p class="mt-0.5 text-sm font-bold text-primary">
-                        {{ quote.value.toLocaleString('fa-IR') }}
+                        {{ faNum(quote.value) }}
                         <span class="text-xs font-normal">
                           {{ quote.unit === 'usd' ? 'دلار' : 'تومان' }}
                         </span>
@@ -1260,7 +1268,12 @@ export class NocheBorderlessPanel {
   }
 
   protected formatToman(amount: number): string {
-    return `${amount.toLocaleString('fa-IR')} تومان`;
+    return `${faGrouped(amount)} تومان`;
+  }
+
+  protected faNum(value: number | null | undefined): string {
+    if (value === null || value === undefined) return '';
+    return faGrouped(value);
   }
 
   protected showLegacy(response: NocheBorderlessResponse): boolean {
@@ -1305,7 +1318,30 @@ export class NocheBorderlessPanel {
     if (party) bits.push(`${party} نفر`);
     const dates = String(data.get('dates') ?? '').trim();
     if (dates) bits.push(dates);
-    if (bits.length === 0) return;
+    if (bits.length === 0) {
+      this.skipClarification();
+      return;
+    }
     void this.runPrompt(bits.join('، '));
   }
+
+  protected skipClarification(): void {
+    void this.runPrompt('خودت با پیش‌فرض بهینه جواب بده');
+  }
+}
+
+const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+
+/** Persian digits with an Arabic thousands separator, independent of the runtime locale. */
+function faGrouped(value: number): string {
+  if (!Number.isFinite(value)) return '';
+  const negative = value < 0;
+  const [whole, frac] = Math.abs(value).toString().split('.');
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '\u066C');
+  const body = frac ? `${grouped}\u066B${frac}` : grouped;
+  const mapped = body.replace(
+    /\d/g,
+    (digit) => FA_DIGITS[Number(digit)] ?? digit,
+  );
+  return negative ? `−${mapped}` : mapped;
 }

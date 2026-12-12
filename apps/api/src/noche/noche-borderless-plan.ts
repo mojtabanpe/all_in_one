@@ -27,6 +27,39 @@ const DIVAR_HINT = /دیوار/;
 /** «ارزان» must not count as a currency question. */
 const MARKET_HINT = /دلار|یورو|سکه|طلا|ارز(?!ان)/;
 const CLARIFY_MARK = 'قبل از پیشنهاد باید این‌ها روشن باشد';
+/** Train is the stated default only for these nearer destinations. Far cities stay on a flight. */
+const TRAIN_DESTINATIONS = new Set([
+  'اصفهان',
+  'مشهد',
+  'شیراز',
+  'یزد',
+  'قم',
+  'قزوین',
+  'کرج',
+  'رشت',
+  'ساری',
+  'گرگان',
+  'زنجان',
+  'اراک',
+  'کرمانشاه',
+  'همدان',
+  'رامسر',
+  'ماسال',
+  'بندر انزلی',
+  'لاهیجان',
+  'کردان',
+  'کلاردشت',
+  'چالوس',
+  'نوشهر',
+  'متل قو',
+  'محمودآباد',
+  'بابلسر',
+  'نور',
+  'تنکابن',
+  'فومن',
+  'کاشان',
+]);
+const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 
 const PERSONAL =
   /وسیله\s*شخصی|ماشین\s*خود(?:م|مون)|با\s*ماشین\s*خود|خودرو\s*شخصی|ماشین\s*دارم/;
@@ -55,6 +88,8 @@ export type BorderlessDecision =
   | { kind: 'clarify'; clarification: NocheBorderlessClarification }
   | {
       kind: 'trip';
+      /** Short phrases the user never said, already without the «فرض شد» prefix. */
+      assumptions: string[];
       slots: Required<
         Pick<
           TripSlots,
@@ -63,7 +98,12 @@ export type BorderlessDecision =
       > &
         TripSlots;
     }
-  | { kind: 'shopping'; query: string; maxPriceToman?: number }
+  | {
+      kind: 'shopping';
+      query: string;
+      maxPriceToman?: number;
+      budgetMissing: boolean;
+    }
   | { kind: 'other' };
 
 function persianDigits(value: string): string {
@@ -211,6 +251,56 @@ export function readTripSlots(text: string, today: string): TripSlots {
   };
 }
 
+function faGrouped(value: number): string {
+  if (!Number.isFinite(value)) return '';
+  const negative = value < 0;
+  const [whole, frac] = Math.abs(value).toString().split('.');
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '\u066C');
+  const body = frac ? `${grouped}\u066B${frac}` : grouped;
+  const mapped = body.replace(
+    /\d/g,
+    (digit) => FA_DIGITS[Number(digit)] ?? digit,
+  );
+  return negative ? `−${mapped}` : mapped;
+}
+
+/**
+ * Fills only the slots the user left blank after the one clarifying question.
+ * A personal car is never invented. Origin defaults to تهران only for a ticket.
+ */
+function applySkippedDefaults(
+  slots: TripSlots,
+  today: string,
+): { slots: TripSlots; assumptions: string[] } {
+  const next: TripSlots = { ...slots };
+  const assumptions: string[] = [];
+  if (!next.destination) {
+    next.destination = 'کیش';
+    assumptions.push('مقصد کیش');
+  }
+  if (!next.transport) {
+    next.transport = TRAIN_DESTINATIONS.has(next.destination)
+      ? 'train'
+      : 'flight';
+    assumptions.push(next.transport === 'train' ? 'قطار' : 'پرواز');
+  }
+  if (next.transport !== 'personal' && !next.origin) {
+    next.origin = 'تهران';
+    assumptions.push('مبدأ تهران');
+  }
+  if (!next.partySize) {
+    next.partySize = 2;
+    assumptions.push('۲ نفر');
+  }
+  if (!next.checkIn || !next.checkOut) {
+    const weekend = weekendStay(today);
+    next.checkIn = weekend.checkIn;
+    next.checkOut = weekend.checkOut;
+    assumptions.push('آخر هفته');
+  }
+  return { slots: next, assumptions };
+}
+
 function questionFor(missing: NocheBorderlessMissing[]): string {
   const parts: string[] = [];
   if (missing.includes('destination')) parts.push('مقصد کجاست');
@@ -316,6 +406,7 @@ export function decideBorderless(input: {
     return {
       kind: 'shopping',
       query: cleanShoppingQuery(prompt),
+      budgetMissing: maxPriceToman === undefined,
       ...(maxPriceToman !== undefined ? { maxPriceToman } : {}),
     };
   }
@@ -359,28 +450,39 @@ export function decideBorderless(input: {
   }
   if (!slots.partySize) missing.push('party');
   if (!slots.checkIn || !slots.checkOut) missing.push('dates');
-  if (
-    missing.length > 0 ||
-    !slots.destination ||
-    !slots.transport ||
-    !slots.partySize ||
-    !slots.checkIn ||
-    !slots.checkOut
-  ) {
+  if (missing.length > 0) {
+    // The first incomplete turn still asks. A later turn of the same trip
+    // does not ask again: remaining blanks get a stated default.
+    if (!clarifying) {
+      return {
+        kind: 'clarify',
+        clarification: { question: questionFor(missing), missing },
+      };
+    }
+    const filled = applySkippedDefaults(slots, input.today);
     return {
-      kind: 'clarify',
-      clarification: { question: questionFor(missing), missing },
+      kind: 'trip',
+      assumptions: filled.assumptions,
+      slots: {
+        ...filled.slots,
+        destination: filled.slots.destination ?? 'کیش',
+        transport: filled.slots.transport ?? 'flight',
+        partySize: filled.slots.partySize ?? 2,
+        checkIn: filled.slots.checkIn ?? weekendStay(input.today).checkIn,
+        checkOut: filled.slots.checkOut ?? weekendStay(input.today).checkOut,
+      },
     };
   }
   return {
     kind: 'trip',
+    assumptions: [],
     slots: {
       ...slots,
-      destination: slots.destination,
-      transport: slots.transport,
-      partySize: slots.partySize,
-      checkIn: slots.checkIn,
-      checkOut: slots.checkOut,
+      destination: slots.destination ?? '',
+      transport: slots.transport ?? 'flight',
+      partySize: slots.partySize ?? 2,
+      checkIn: slots.checkIn ?? '',
+      checkOut: slots.checkOut ?? '',
     },
   };
 }
@@ -416,7 +518,7 @@ export function weatherSummary(days: readonly NocheWeatherDay[]): string {
     counts.set(day.conditionFa, (counts.get(day.conditionFa) ?? 0) + 1);
   }
   const condition = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-  return `${condition ?? 'هوا'}، ${min} تا ${max} درجه`;
+  return `${condition ?? 'هوا'}، ${faGrouped(min)} تا ${faGrouped(max)} درجه`;
 }
 
 function stayTotal(item: NocheStayItem, nights: number): number {
@@ -430,7 +532,7 @@ function snippetsFor(
   return [...(reviewSnippets?.get(id) ?? [])]
     .map((text) => text.trim())
     .filter((text) => text.length > 0)
-    .slice(0, 2);
+    .slice(0, 3);
 }
 
 /**

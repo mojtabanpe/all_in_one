@@ -91,4 +91,101 @@ describe('decideBorderless', () => {
     expect(afterShopping.kind).toBe('other');
     expect(afterTrip.kind).toBe('other');
   });
+
+  it('asks once on a vague weekend and does not invent a destination yet', () => {
+    const decision = decideBorderless({
+      prompt: 'آخر هفته سفر می‌خوام',
+      today,
+    });
+    expect(decision.kind).toBe('clarify');
+  });
+
+  it('continues with stated defaults when the next turn does not answer', () => {
+    const decision = decideBorderless({
+      prompt: 'خودت با پیش‌فرض بهینه جواب بده',
+      today,
+      history: [
+        { role: 'user', content: 'آخر هفته سفر می‌خوام' },
+        {
+          role: 'assistant',
+          content:
+            'قبل از پیشنهاد باید این‌ها روشن باشد: مقصد کجاست، از کدام شهر می‌روی، با قطار می‌روی، پرواز، اتوبوس، یا وسیلهٔ شخصی، چند نفر هستید؟',
+        },
+      ],
+    });
+    expect(decision.kind).toBe('trip');
+    if (decision.kind !== 'trip') return;
+    expect(decision.slots.destination).toBe('کیش');
+    expect(decision.slots.transport).toBe('flight');
+    expect(decision.slots.origin).toBe('تهران');
+    expect(decision.slots.partySize).toBe(2);
+    expect(decision.assumptions).toEqual([
+      'مقصد کیش',
+      'پرواز',
+      'مبدأ تهران',
+      '۲ نفر',
+    ]);
+  });
+
+  it('defaults only the blanks after a partial answer', () => {
+    const decision = decideBorderless({
+      prompt: 'کیش',
+      today,
+      history: [
+        { role: 'user', content: 'آخر هفته سفر می‌خوام' },
+        {
+          role: 'assistant',
+          content: 'قبل از پیشنهاد باید این‌ها روشن باشد: مقصد کجاست؟',
+        },
+      ],
+    });
+    expect(decision.kind).toBe('trip');
+    if (decision.kind !== 'trip') return;
+    expect(decision.slots.destination).toBe('کیش');
+    expect(decision.assumptions).not.toContain('مقصد کیش');
+    expect(decision.assumptions).toContain('پرواز');
+    expect(decision.assumptions).toContain('۲ نفر');
+  });
+
+  it('picks a train for a near city when transport was skipped', () => {
+    const decision = decideBorderless({
+      prompt: 'خودت انتخاب کن',
+      today,
+      history: [
+        { role: 'user', content: 'آخر هفته برم اصفهان' },
+        {
+          role: 'assistant',
+          content: 'قبل از پیشنهاد باید این‌ها روشن باشد: با قطار می‌روی؟',
+        },
+      ],
+    });
+    expect(decision.kind).toBe('trip');
+    if (decision.kind !== 'trip') return;
+    expect(decision.slots.destination).toBe('اصفهان');
+    expect(decision.slots.transport).toBe('train');
+    expect(decision.assumptions).toContain('قطار');
+    expect(decision.assumptions).not.toContain('پرواز');
+  });
+
+  it('does not force a dollar or shopping follow-up into the trip defaults', () => {
+    const history = [
+      { role: 'user' as const, content: 'آخر هفته سفر می‌خوام' },
+      {
+        role: 'assistant' as const,
+        content: 'قبل از پیشنهاد باید این‌ها روشن باشد: مقصد کجاست؟',
+      },
+    ];
+    expect(
+      decideBorderless({ prompt: 'قیمت دلار امروز چنده؟', today, history })
+        .kind,
+    ).toBe('other');
+    const shopping = decideBorderless({
+      prompt: 'یه گوشی از دیجی‌کالا',
+      today,
+      history,
+    });
+    expect(shopping.kind).toBe('shopping');
+    if (shopping.kind !== 'shopping') return;
+    expect(shopping.budgetMissing).toBe(true);
+  });
 });
