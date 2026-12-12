@@ -401,9 +401,60 @@ export interface NocheBorderlessToolCall {
   error?: string;
 }
 
+export type NocheBorderlessKind = 'clarify' | 'trip' | 'shopping' | 'other';
+
+export type NocheBorderlessMissing =
+  'destination' | 'origin' | 'transport' | 'party' | 'dates';
+
+/** Facts the traveller still has to say before a cost can be shown (PG-064). */
+export interface NocheBorderlessClarification {
+  question: string;
+  missing: NocheBorderlessMissing[];
+}
+
+export type NocheTripTier = 'cheap' | 'balanced' | 'comfort';
+
+export type NocheTripTransport = NocheTravelMode | 'personal';
+
+/** One stay shown inside a trip card, with a short review quote when the site has one. */
+export interface NocheBorderlessStayPick {
+  item: NocheStayItem;
+  reviewSnippets: string[];
+}
+
+/**
+ * One of the three trip cards (ارزان / متعادل / راحت).
+ * The card shows the estimate and the weather; flights and stays open under «جزئیات».
+ */
+export interface NocheBorderlessPlan {
+  tier: NocheTripTier;
+  label: string;
+  destination: string;
+  origin?: string;
+  transport: NocheTripTransport;
+  partySize: number;
+  nights: number;
+  weatherSummary: string;
+  /** Toman. Null when a live price for this tier was not returned. */
+  costToman: number | null;
+  /** What the estimate includes, in Persian. Never a guessed fuel or return fare. */
+  costNote: string;
+  transportOptions: NocheTravelItem[];
+  stays: NocheBorderlessStayPick[];
+}
+
 export interface NocheBorderlessResponse {
   /** Synthesized Persian recommendation grounded in the live Iranian tool calls. */
   answer: string;
+  /**
+   * How to draw this turn (PG-064). Missing means the older mixed card list.
+   * `clarify` asks for facts that were not in the prompt. `trip` is three larger cards.
+   * `shopping` is a separate product layout.
+   */
+  kind?: NocheBorderlessKind;
+  clarification?: NocheBorderlessClarification;
+  /** Exactly the tiers we could price from live data, at most three. */
+  plans?: NocheBorderlessPlan[];
   /** Transparent list of every Iranian source Noche autonomously decided to query. */
   calls: NocheBorderlessToolCall[];
   stays: NocheStaysResult[];
