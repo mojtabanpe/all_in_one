@@ -200,11 +200,21 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
               title: 'ویلای ساحلی صدف',
               city: 'کیش',
               pricePerNightToman: 2_500_000,
+              dateSpecificPrice: true,
               rating: 4.8,
               url: 'https://www.jabama.com/stay/villa-100',
             },
+            {
+              id: 'jj-2',
+              source: 'jajiga',
+              title: 'سوئیت میرمهنا کیش',
+              city: 'کیش',
+              pricePerNightToman: 2_200_000,
+              dateSpecificPrice: false,
+              url: 'https://www.jajiga.com/room/200',
+            },
           ],
-          lowestPriceToman: 2_500_000,
+          lowestPriceToman: 2_200_000,
           cached: false,
           warnings: [],
           fetchedAt: '2026-12-12T10:00:00Z',
@@ -235,6 +245,73 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     expect(
       el.querySelector('[data-testid="noche-borderless-stays"]')?.textContent,
     ).toContain('ویلای ساحلی صدف');
+    expect(
+      el.querySelector('[data-testid="noche-stay-base-price-hint"]')
+        ?.textContent,
+    ).toContain('قیمت پایه هر شب');
+  });
+
+  it('truncates long assistant replies to 4000 characters in follow-up Borderless history', async () => {
+    const fixture = mount();
+    const el = fixture.nativeElement as HTMLElement;
+
+    (
+      el.querySelector(
+        '[data-testid="noche-tab-borderless"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const textarea = el.querySelector(
+      '[data-testid="noche-borderless-input"]',
+    ) as HTMLTextAreaElement;
+    const submit = el.querySelector(
+      '[data-testid="noche-borderless-submit"]',
+    ) as HTMLButtonElement;
+
+    textarea.value = 'پیشنهاد سفر بده';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    submit.click();
+    fixture.detectChanges();
+
+    const firstReq = httpMock.expectOne('http://api.test/noche/borderless');
+    firstReq.flush({
+      answer: 'پ'.repeat(4500),
+      calls: [],
+      stays: [],
+      weather: [],
+      travel: [],
+      shopping: [],
+      divar: [],
+      warnings: [],
+      fetchedAt: '2026-12-12T10:00:00Z',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    textarea.value = 'ارزان‌ترش کدومه؟';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    submit.click();
+    fixture.detectChanges();
+
+    const secondReq = httpMock.expectOne('http://api.test/noche/borderless');
+    expect(secondReq.request.body.history).toHaveLength(2);
+    expect(secondReq.request.body.history[1].content.length).toBe(4000);
+    secondReq.flush({
+      answer: 'گزینهٔ اول ارزان‌تر است.',
+      calls: [],
+      stays: [],
+      weather: [],
+      travel: [],
+      shopping: [],
+      divar: [],
+      warnings: [],
+      fetchedAt: '2026-12-12T10:00:00Z',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
   });
 
   it('routes a borderless understanding from the main Noche prompt box straight into «بدون مرز»', async () => {
@@ -246,7 +323,9 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     mainInput.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
-    (el.querySelector('[data-testid="noche-ask"]') as HTMLButtonElement).click();
+    (
+      el.querySelector('[data-testid="noche-ask"]') as HTMLButtonElement
+    ).click();
     fixture.detectChanges();
 
     httpMock.expectOne('http://api.test/noche/understand').flush({
@@ -257,7 +336,9 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     await fixture.whenStable();
     fixture.detectChanges();
 
-    const borderlessReq = httpMock.expectOne('http://api.test/noche/borderless');
+    const borderlessReq = httpMock.expectOne(
+      'http://api.test/noche/borderless',
+    );
     expect(borderlessReq.request.body.prompt).toContain('مسافرت');
     borderlessReq.flush({
       answer: 'پیشنهاد آماده است.',
@@ -273,9 +354,7 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(
-      el.querySelector('[data-testid="noche-borderless"]'),
-    ).toBeTruthy();
+    expect(el.querySelector('[data-testid="noche-borderless"]')).toBeTruthy();
   });
 
   it('searches Jabama/Jajiga stays alongside city weather in the «اقامتگاه» tab', async () => {
@@ -311,6 +390,7 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
           title: 'کلبه ساحلی کیش',
           city: 'کیش',
           pricePerNightToman: 2_100_000,
+          dateSpecificPrice: false,
           url: 'https://www.jajiga.com/room/55',
         },
       ],
@@ -347,6 +427,10 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     expect(
       el.querySelector('[data-testid="noche-stays-results"]')?.textContent,
     ).toContain('کلبه ساحلی کیش');
+    expect(
+      el.querySelector('[data-testid="noche-stay-base-price-hint"]')
+        ?.textContent,
+    ).toContain('قیمت پایه هر شب');
     expect(previewableUrl('https://www.jabama.com/stay/villa-1')).toBeTruthy();
     expect(previewableUrl('https://www.jajiga.com/room/55')).toBeTruthy();
   });

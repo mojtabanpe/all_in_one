@@ -144,7 +144,8 @@ const BORDERLESS_TOOLS: ToolDefinition[] = [
         properties: {
           city: {
             type: 'string',
-            description: 'City or region in Persian, e.g. کیش, رامسر, ماسال, شیراز',
+            description:
+              'City or region in Persian, e.g. کیش, رامسر, ماسال, شیراز',
           },
           checkIn: {
             type: 'string',
@@ -311,7 +312,8 @@ export class NocheBorderlessService {
     let finalAnswer = '';
 
     for (let step = 0; step < MAX_STEPS; step++) {
-      const isLast = step === MAX_STEPS - 1 || totalCalls >= MAX_TOTAL_TOOL_CALLS;
+      const isLast =
+        step === MAX_STEPS - 1 || totalCalls >= MAX_TOTAL_TOOL_CALLS;
       if (isLast && step > 0) {
         messages.push({
           role: 'user',
@@ -706,7 +708,8 @@ export class NocheBorderlessService {
           error: 'خطا در دریافت اطلاعات از این منبع',
         },
         modelText: JSON.stringify({
-          error: 'This source failed or rejected the parameters. Continue with other sources and note the issue.',
+          error:
+            'This source failed or rejected the parameters. Continue with other sources and note the issue.',
         }),
       };
     }

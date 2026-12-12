@@ -388,12 +388,7 @@ export interface NocheWeatherResult {
 }
 
 export type NocheBorderlessSource =
-  | 'stays'
-  | 'weather'
-  | 'travel'
-  | 'shopping'
-  | 'divar'
-  | 'prices';
+  'stays' | 'weather' | 'travel' | 'shopping' | 'divar' | 'prices';
 
 export interface NocheBorderlessToolCall {
   id: string;

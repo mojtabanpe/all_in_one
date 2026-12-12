@@ -1,5 +1,12 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, effect, inject, output, signal, untracked } from '@angular/core';
+import {
+  Component,
+  effect,
+  inject,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
   lucideBedDouble,
@@ -44,7 +51,11 @@ import {
   AioTranslate,
   provideIcons,
 } from '@all-in-one/ui';
-import { API_BASE_URL, apiErrorMessage, AuthStore } from '@all-in-one/web/shared';
+import {
+  API_BASE_URL,
+  apiErrorMessage,
+  AuthStore,
+} from '@all-in-one/web/shared';
 import { previewableUrl } from './noche-preview';
 import { NocheSession } from './noche-session';
 
@@ -157,7 +168,11 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
       </div>
 
       <form class="min-w-0 space-y-3" (submit)="onSubmit($event)">
-        <label aioLabel for="noche-borderless-input" class="text-sm font-medium">
+        <label
+          aioLabel
+          for="noche-borderless-input"
+          class="text-sm font-medium"
+        >
           {{ 'چه برنامه‌ای داری؟' | aioTranslate }}
         </label>
         <textarea
@@ -288,9 +303,16 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
 
           <!-- Weather cards -->
           @if (turn.response.weather.length > 0) {
-            <section class="min-w-0 space-y-2.5" data-testid="noche-borderless-weather">
+            <section
+              class="min-w-0 space-y-2.5"
+              data-testid="noche-borderless-weather"
+            >
               <h3 class="flex items-center gap-2 text-sm font-semibold">
-                <aio-icon name="lucideCloudSun" size="sm" class="text-primary" />
+                <aio-icon
+                  name="lucideCloudSun"
+                  size="sm"
+                  class="text-primary"
+                />
                 <span>{{ 'پیش‌بینی آب‌وهوا' | aioTranslate }}</span>
               </h3>
               <div class="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -300,8 +322,14 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                       class="min-w-0 space-y-2 rounded-2xl border border-border bg-card p-3.5"
                     >
                       <div class="flex items-center justify-between gap-2">
-                        <span class="flex items-center gap-1.5 text-sm font-semibold">
-                          <aio-icon name="lucideMapPin" size="xs" class="text-primary" />
+                        <span
+                          class="flex items-center gap-1.5 text-sm font-semibold"
+                        >
+                          <aio-icon
+                            name="lucideMapPin"
+                            size="xs"
+                            class="text-primary"
+                          />
                           <span>{{ w.cityName }}</span>
                         </span>
                         <span class="text-xs text-muted-foreground">
@@ -325,7 +353,8 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                                 <p class="text-muted-foreground">
                                   {{ day.conditionFa }}
                                   @if (
-                                    day.precipitationProbPercent !== undefined &&
+                                    day.precipitationProbPercent !==
+                                      undefined &&
                                     day.precipitationProbPercent > 0
                                   ) {
                                     · {{ 'احتمال بارش' | aioTranslate }}
@@ -354,12 +383,18 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
 
           <!-- Travel (flights/trains/buses) cards -->
           @if (turn.response.travel.length > 0) {
-            <section class="min-w-0 space-y-3" data-testid="noche-borderless-travel">
+            <section
+              class="min-w-0 space-y-3"
+              data-testid="noche-borderless-travel"
+            >
               <h3 class="flex items-center gap-2 text-sm font-semibold">
                 <aio-icon name="lucidePlane" size="sm" class="text-primary" />
                 <span>{{ 'بلیط و پروازها (علی‌بابا)' | aioTranslate }}</span>
               </h3>
-              @for (trip of turn.response.travel; track trip.originName + trip.destinationName + $index) {
+              @for (
+                trip of turn.response.travel;
+                track trip.originName + trip.destinationName + $index
+              ) {
                 @for (day of tripDays(trip); track day.query.date) {
                   @if (day.items.length > 0) {
                     <div class="min-w-0 space-y-2">
@@ -377,7 +412,9 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                           </span>
                         }
                       </div>
-                      <div class="grid min-w-0 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                      <div
+                        class="grid min-w-0 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
+                      >
                         @for (item of day.items.slice(0, 6); track item.id) {
                           <div
                             class="flex min-w-0 flex-col justify-between gap-2 rounded-2xl border border-border bg-card p-3 shadow-sm"
@@ -387,7 +424,9 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                                 <p class="truncate text-sm font-semibold">
                                   {{ item.carrier }}
                                 </p>
-                                <p class="truncate text-xs text-muted-foreground">
+                                <p
+                                  class="truncate text-xs text-muted-foreground"
+                                >
                                   {{ item.title }}
                                 </p>
                               </div>
@@ -397,7 +436,9 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                                 </span>
                               }
                             </div>
-                            <div class="flex items-center justify-between gap-2">
+                            <div
+                              class="flex items-center justify-between gap-2"
+                            >
                               <span class="text-sm font-bold text-primary">
                                 {{ formatToman(item.priceToman) }}
                               </span>
@@ -416,10 +457,16 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                               (click)="openLink(item.title, item.url)"
                             >
                               <aio-icon
-                                [name]="canPreview(item.url) ? 'lucideEye' : 'lucideExternalLink'"
+                                [name]="
+                                  canPreview(item.url)
+                                    ? 'lucideEye'
+                                    : 'lucideExternalLink'
+                                "
                                 size="xs"
                               />
-                              <span>{{ 'مشاهده در علی‌بابا' | aioTranslate }}</span>
+                              <span>{{
+                                'مشاهده در علی‌بابا' | aioTranslate
+                              }}</span>
                             </button>
                           </div>
                         }
@@ -433,19 +480,32 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
 
           <!-- Tourism stays (Jabama & Jajiga) cards -->
           @if (turn.response.stays.length > 0) {
-            <section class="min-w-0 space-y-3" data-testid="noche-borderless-stays">
+            <section
+              class="min-w-0 space-y-3"
+              data-testid="noche-borderless-stays"
+            >
               <h3 class="flex items-center gap-2 text-sm font-semibold">
-                <aio-icon name="lucideBedDouble" size="sm" class="text-primary" />
-                <span>{{ 'اقامتگاه‌ها و ویلاها (جاباما و جاجیگا)' | aioTranslate }}</span>
+                <aio-icon
+                  name="lucideBedDouble"
+                  size="sm"
+                  class="text-primary"
+                />
+                <span>{{
+                  'اقامتگاه‌ها و ویلاها (جاباما و جاجیگا)' | aioTranslate
+                }}</span>
               </h3>
-              @for (group of turn.response.stays; track group.cityName + $index) {
+              @for (
+                group of turn.response.stays;
+                track group.cityName + $index
+              ) {
                 @if (group.items.length > 0) {
                   <div class="min-w-0 space-y-2">
                     <div class="flex flex-wrap items-center gap-2 text-xs">
                       <span class="font-semibold">{{ group.cityName }}</span>
                       @if (group.checkInJalali && group.checkOutJalali) {
                         <span class="text-muted-foreground">
-                          {{ group.checkInJalali }} تا {{ group.checkOutJalali }}
+                          {{ group.checkInJalali }} تا
+                          {{ group.checkOutJalali }}
                         </span>
                       }
                       @if (group.lowestPriceToman) {
@@ -455,7 +515,9 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                         </span>
                       }
                     </div>
-                    <div class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div
+                      class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                    >
                       @for (stay of group.items.slice(0, 6); track stay.id) {
                         <article
                           class="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
@@ -464,7 +526,9 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                           <div
                             class="relative flex aspect-[16/10] items-center justify-center bg-muted/40"
                           >
-                            @if (stay.imageUrl && !brokenImages().has(stay.id)) {
+                            @if (
+                              stay.imageUrl && !brokenImages().has(stay.id)
+                            ) {
                               <img
                                 class="size-full object-cover"
                                 [src]="stay.imageUrl"
@@ -492,7 +556,11 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                               <span
                                 class="absolute end-2 top-2 inline-flex items-center gap-1 rounded-full bg-card/90 px-2 py-0.5 text-xs font-medium"
                               >
-                                <aio-icon name="lucideStar" size="xs" class="text-amber-500" />
+                                <aio-icon
+                                  name="lucideStar"
+                                  size="xs"
+                                  class="text-amber-500"
+                                />
                                 {{ stay.rating.toLocaleString('fa-IR') }}
                               </span>
                             }
@@ -504,25 +572,49 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                             >
                               {{ stay.title }}
                             </h4>
-                            <p class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                            <p
+                              class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+                            >
                               <span>{{ stay.city }}</span>
                               @if (stay.guestsMax) {
-                                <span>· تا {{ stay.guestsMax.toLocaleString('fa-IR') }} نفر</span>
+                                <span
+                                  >· تا
+                                  {{ stay.guestsMax.toLocaleString('fa-IR') }}
+                                  نفر</span
+                                >
                               }
                               @if (stay.bedrooms) {
-                                <span>· {{ stay.bedrooms.toLocaleString('fa-IR') }} خواب</span>
+                                <span
+                                  >·
+                                  {{ stay.bedrooms.toLocaleString('fa-IR') }}
+                                  خواب</span
+                                >
                               }
                             </p>
                             <div class="mt-auto space-y-0.5">
                               <p class="text-sm font-bold text-primary">
                                 {{ formatToman(stay.pricePerNightToman) }}
-                                <span class="text-xs font-normal text-muted-foreground">
+                                <span
+                                  class="text-xs font-normal text-muted-foreground"
+                                >
                                   / شب
                                 </span>
                               </p>
                               @if (stay.totalPriceText) {
-                                <p class="truncate text-xs text-muted-foreground">
+                                <p
+                                  class="truncate text-xs text-muted-foreground"
+                                >
                                   {{ stay.totalPriceText }}
+                                </p>
+                              } @else if (stay.dateSpecificPrice === false) {
+                                <p
+                                  class="text-xs text-muted-foreground"
+                                  data-testid="noche-stay-base-price-hint"
+                                >
+                                  {{
+                                    'قیمت پایه هر شب (موجودی تاریخ را در سایت بررسی کن)'
+                                      | aioTranslate
+                                  }}
                                 </p>
                               }
                             </div>
@@ -534,12 +626,18 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                               (click)="openLink(stay.title, stay.url)"
                             >
                               <aio-icon
-                                [name]="canPreview(stay.url) ? 'lucideEye' : 'lucideExternalLink'"
+                                [name]="
+                                  canPreview(stay.url)
+                                    ? 'lucideEye'
+                                    : 'lucideExternalLink'
+                                "
                                 size="xs"
                               />
                               <span>
                                 {{ 'دیدن در' | aioTranslate }}
-                                {{ staySourceLabels[stay.source] | aioTranslate }}
+                                {{
+                                  staySourceLabels[stay.source] | aioTranslate
+                                }}
                               </span>
                             </button>
                           </div>
@@ -553,13 +651,24 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
           }
 
           <!-- Shopping & Divar cards -->
-          @if (turn.response.shopping.length > 0 || turn.response.divar.length > 0) {
-            <section class="min-w-0 space-y-3" data-testid="noche-borderless-catalog">
+          @if (
+            turn.response.shopping.length > 0 || turn.response.divar.length > 0
+          ) {
+            <section
+              class="min-w-0 space-y-3"
+              data-testid="noche-borderless-catalog"
+            >
               <h3 class="flex items-center gap-2 text-sm font-semibold">
-                <aio-icon name="lucideShoppingBag" size="sm" class="text-primary" />
+                <aio-icon
+                  name="lucideShoppingBag"
+                  size="sm"
+                  class="text-primary"
+                />
                 <span>{{ 'کالاها و آگهی‌ها' | aioTranslate }}</span>
               </h3>
-              <div class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div
+                class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+              >
                 @for (shop of turn.response.shopping; track $index) {
                   @for (item of shop.items.slice(0, 6); track item.id) {
                     <article
@@ -569,7 +678,9 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                         <span aioBadge variant="outline">
                           {{ item.source === 'digikala' ? 'دیجی‌کالا' : 'ترب' }}
                         </span>
-                        <h4 class="line-clamp-2 text-sm font-medium break-words">
+                        <h4
+                          class="line-clamp-2 text-sm font-medium break-words"
+                        >
                           {{ item.title }}
                         </h4>
                       </div>
@@ -584,7 +695,11 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                         (click)="openLink(item.title, item.url)"
                       >
                         <aio-icon
-                          [name]="canPreview(item.url) ? 'lucideEye' : 'lucideExternalLink'"
+                          [name]="
+                            canPreview(item.url)
+                              ? 'lucideEye'
+                              : 'lucideExternalLink'
+                          "
                           size="xs"
                         />
                         <span>{{ 'مشاهده در فروشگاه' | aioTranslate }}</span>
@@ -601,7 +716,9 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                         <span aioBadge variant="outline">
                           {{ 'دیوار' | aioTranslate }} · {{ dv.cityName }}
                         </span>
-                        <h4 class="line-clamp-2 text-sm font-medium break-words">
+                        <h4
+                          class="line-clamp-2 text-sm font-medium break-words"
+                        >
                           {{ item.title }}
                         </h4>
                         @if (item.placeText) {
@@ -625,7 +742,11 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                         (click)="openLink(item.title, item.url)"
                       >
                         <aio-icon
-                          [name]="canPreview(item.url) ? 'lucideEye' : 'lucideExternalLink'"
+                          [name]="
+                            canPreview(item.url)
+                              ? 'lucideEye'
+                              : 'lucideExternalLink'
+                          "
                           size="xs"
                         />
                         <span>{{ 'دیدن در دیوار' | aioTranslate }}</span>
@@ -639,10 +760,17 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
 
           <!-- Market prices strip -->
           @if (turn.response.prices; as market) {
-            <section class="min-w-0 space-y-2.5" data-testid="noche-borderless-prices">
+            <section
+              class="min-w-0 space-y-2.5"
+              data-testid="noche-borderless-prices"
+            >
               <h3 class="flex items-center gap-2 text-sm font-semibold">
                 <aio-icon name="lucideCoins" size="sm" class="text-primary" />
-                <span>{{ 'نرخ روز طلا و ارز' | aioTranslate }} ({{ market.source }})</span>
+                <span
+                  >{{ 'نرخ روز طلا و ارز' | aioTranslate }} ({{
+                    market.source
+                  }})</span
+                >
               </h3>
               <div class="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
                 @for (quote of market.items.slice(0, 8); track quote.id) {
@@ -725,17 +853,20 @@ export class NocheBorderlessPanel {
       .reverse()
       .slice(-5)
       .flatMap((t): NocheBorderlessTurn[] => [
-        { role: 'user', content: t.prompt },
-        { role: 'assistant', content: t.response.answer },
+        { role: 'user', content: t.prompt.slice(0, 4000) },
+        { role: 'assistant', content: t.response.answer.slice(0, 4000) },
       ]);
 
     this.running.set(true);
     try {
       const response = await firstValueFrom(
-        this.http.post<NocheBorderlessResponse>(`${this.api}/noche/borderless`, {
-          prompt: text,
-          ...(history.length ? { history } : {}),
-        }),
+        this.http.post<NocheBorderlessResponse>(
+          `${this.api}/noche/borderless`,
+          {
+            prompt: text,
+            ...(history.length ? { history } : {}),
+          },
+        ),
       );
       this.turns.update((prev) => [
         { id: `${Date.now()}-${prev.length}`, prompt: text, response },

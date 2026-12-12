@@ -1052,7 +1052,9 @@ const SECONDARY_BTN =
                 </aio-native-select>
               </div>
 
-              <div class="flex flex-wrap items-center gap-4 sm:col-span-8 sm:pt-6">
+              <div
+                class="flex flex-wrap items-center gap-4 sm:col-span-8 sm:pt-6"
+              >
                 @for (src of staySourceOptions; track src) {
                   <label
                     aioLabel
@@ -1086,7 +1088,9 @@ const SECONDARY_BTN =
                   } @else {
                     <aio-icon name="lucideSearch" size="sm" />
                   }
-                  <span>{{ 'جست‌وجوی اقامتگاه و آب‌وهوا' | aioTranslate }}</span>
+                  <span>{{
+                    'جست‌وجوی اقامتگاه و آب‌وهوا' | aioTranslate
+                  }}</span>
                 </button>
               </div>
             </form>
@@ -1102,9 +1106,18 @@ const SECONDARY_BTN =
                 class="min-w-0 space-y-2 rounded-2xl border border-primary/20 bg-primary/5 p-3.5"
                 data-testid="noche-stays-weather"
               >
-                <div class="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                  <aio-icon name="lucideCloudSun" size="sm" class="text-primary" />
-                  <span>{{ 'آب‌وهوای' | aioTranslate }} {{ weather.cityName }}</span>
+                <div
+                  class="flex flex-wrap items-center gap-2 text-sm font-semibold"
+                >
+                  <aio-icon
+                    name="lucideCloudSun"
+                    size="sm"
+                    class="text-primary"
+                  />
+                  <span
+                    >{{ 'آب‌وهوای' | aioTranslate }}
+                    {{ weather.cityName }}</span
+                  >
                 </div>
                 <div class="grid min-w-0 gap-2 sm:grid-cols-3">
                   @for (day of weather.days.slice(0, 6); track day.date) {
@@ -1119,7 +1132,12 @@ const SECONDARY_BTN =
                             day.precipitationProbPercent !== undefined &&
                             day.precipitationProbPercent > 0
                           ) {
-                            · {{ day.precipitationProbPercent.toLocaleString('fa-IR') }}٪ بارش
+                            ·
+                            {{
+                              day.precipitationProbPercent.toLocaleString(
+                                'fa-IR'
+                              )
+                            }}٪ بارش
                           }
                         </p>
                       </div>
@@ -1230,7 +1248,8 @@ const SECONDARY_BTN =
                         <p class="truncate text-xs text-muted-foreground">
                           {{ item.city }}
                           @if (item.guestsMax) {
-                            · تا {{ item.guestsMax.toLocaleString('fa-IR') }} نفر
+                            · تا
+                            {{ item.guestsMax.toLocaleString('fa-IR') }} نفر
                           }
                           @if (item.bedrooms) {
                             · {{ item.bedrooms.toLocaleString('fa-IR') }} خواب
@@ -1239,13 +1258,25 @@ const SECONDARY_BTN =
                         <div class="mt-auto space-y-0.5">
                           <p class="text-base font-bold text-primary">
                             {{ formatToman(item.pricePerNightToman) }}
-                            <span class="text-xs font-normal text-muted-foreground">
+                            <span
+                              class="text-xs font-normal text-muted-foreground"
+                            >
                               / شب
                             </span>
                           </p>
                           @if (item.totalPriceText) {
                             <p class="truncate text-xs text-muted-foreground">
                               {{ item.totalPriceText }}
+                            </p>
+                          } @else if (item.dateSpecificPrice === false) {
+                            <p
+                              class="text-xs text-muted-foreground"
+                              data-testid="noche-stay-base-price-hint"
+                            >
+                              {{
+                                'قیمت پایه هر شب (موجودی تاریخ را در سایت بررسی کن)'
+                                  | aioTranslate
+                              }}
                             </p>
                           }
                         </div>
@@ -2433,7 +2464,8 @@ export class NochePage {
     if (city.length < 2 || !sources.length || this.searching()) return;
     const checkIn = this.stayCheckIn() || undefined;
     const rawOut = this.stayCheckOut() || undefined;
-    const checkOut = rawOut && (!checkIn || rawOut > checkIn) ? rawOut : undefined;
+    const checkOut =
+      rawOut && (!checkIn || rawOut > checkIn) ? rawOut : undefined;
     const body: NocheStaysQuery = {
       city,
       ...(checkIn ? { checkIn } : {}),

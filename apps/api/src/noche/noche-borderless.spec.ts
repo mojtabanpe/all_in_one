@@ -116,7 +116,8 @@ describe('NocheStaysClient (Jabama + Jajiga)', () => {
       title: 'سوئیت ساحلی کیش',
       pricePerNightToman: 1_900_000,
       dateSpecificPrice: false,
-      imageUrl: 'https://storage.jajiga.com/public/pictures/medium/2026/02/14/room.jpg',
+      imageUrl:
+        'https://storage.jajiga.com/public/pictures/medium/2026/02/14/room.jpg',
       url: 'https://www.jajiga.com/room/3257566',
     });
     expect(first.items[1]).toMatchObject({
@@ -187,6 +188,19 @@ describe('NocheStaysClient (Jabama + Jajiga)', () => {
     expect(result.items).toHaveLength(1);
     expect(result.items[0].source).toBe('jajiga');
     expect(result.warnings.some((w) => w.includes('جاباما'))).toBe(true);
+    expect(result.warnings[0]).toContain('منبع دیگر');
+  });
+
+  it('does not claim another source is shown when the sole selected stay source fails', async () => {
+    const fetchFn: NocheFetchFn = async () =>
+      jsonResponse({ error: 'down' }, 503);
+    const client = new NocheStaysClient(new NocheCache(), fetchFn);
+    const result = await client.search({ city: 'کیش', sources: ['jabama'] });
+
+    expect(result.items).toEqual([]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('جاباما');
+    expect(result.warnings[0]).not.toContain('منبع دیگر');
   });
 });
 
@@ -255,6 +269,55 @@ describe('NocheWeatherClient (Open-Meteo)', () => {
     expect(result.days).toEqual([]);
     expect(result.warnings[0]).toContain('۱۶ روز');
     expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('does not leak 16-day truncation warnings from cache to valid requests with the same end date', async () => {
+    const fetchFn: NocheFetchFn = vi.fn(async () =>
+      jsonResponse({
+        daily: {
+          time: ['2026-12-26', '2026-12-27'],
+          weather_code: [0, 1],
+          temperature_2m_min: [10, 11],
+          temperature_2m_max: [18, 19],
+          precipitation_probability_max: [0, 5],
+          wind_speed_10m_max: [10, 12],
+        },
+      }),
+    );
+
+    const client = new NocheWeatherClient(new NocheCache(), fetchFn);
+    const now = new Date('2026-12-12T10:00:00Z'); // maxIso = 2026-12-27
+
+    const truncated = await client.forecast(
+      { city: 'شیراز', dateFrom: '2026-12-26', dateTo: '2026-12-30' },
+      now,
+    );
+    expect(truncated.cached).toBe(false);
+    expect(truncated.warnings.some((w) => w.includes('۱۶ روز'))).toBe(true);
+
+    const valid = await client.forecast(
+      { city: 'شیراز', dateFrom: '2026-12-26', dateTo: '2026-12-27' },
+      now,
+    );
+    expect(valid.cached).toBe(true);
+    expect(valid.warnings).toEqual([]);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('degrades gracefully with a Persian warning when Open-Meteo fails', async () => {
+    const fetchFn: NocheFetchFn = vi.fn(async () =>
+      jsonResponse({ error: 'unavailable' }, 503),
+    );
+    const client = new NocheWeatherClient(new NocheCache(), fetchFn);
+    const now = new Date('2026-12-12T10:00:00Z');
+
+    const result = await client.forecast(
+      { city: 'کیش', dateFrom: '2026-12-17', dateTo: '2026-12-18' },
+      now,
+    );
+    expect(result.days).toEqual([]);
+    expect(result.cached).toBe(false);
+    expect(result.warnings.some((w) => w.includes('اختلال'))).toBe(true);
   });
 });
 
@@ -539,14 +602,15 @@ describe('NocheUnderstandService & preview allowlist & admin tools (PG-063)', ()
     expect(borderlessRes).toEqual({
       kind: 'borderless',
       summary: 'پیشنهاد سفر آخر هفته',
-      prompt: 'آخر هفته می‌خوام برم مسافرت پروازها و چند تا جا و آب‌وهوا رو بگو',
+      prompt:
+        'آخر هفته می‌خوام برم مسافرت پروازها و چند تا جا و آب‌وهوا رو بگو',
     });
   });
 
   it('allowlists jabama.com and jajiga.com for safe HTTPS preview', () => {
-    expect(nochePreviewUrl('https://www.jabama.com/stay/apartment-676340')).toBe(
-      'https://www.jabama.com/stay/apartment-676340',
-    );
+    expect(
+      nochePreviewUrl('https://www.jabama.com/stay/apartment-676340'),
+    ).toBe('https://www.jabama.com/stay/apartment-676340');
     expect(nochePreviewUrl('https://www.jajiga.com/room/3257566')).toBe(
       'https://www.jajiga.com/room/3257566',
     );

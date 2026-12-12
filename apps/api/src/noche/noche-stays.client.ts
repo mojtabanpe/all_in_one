@@ -453,6 +453,7 @@ export class NocheStaysClient {
 
     const settled = await Promise.allSettled(jobs.map((j) => j.promise));
     const groups: NocheStayItem[][] = [];
+    const failedSources: NocheStaySource[] = [];
 
     settled.forEach((res, idx) => {
       const src = jobs[idx].source;
@@ -462,12 +463,19 @@ export class NocheStaysClient {
         const msg =
           res.reason instanceof Error ? res.reason.message : String(res.reason);
         this.logger.warn(`Noche stays (${src}) failed: ${msg}`);
-        const label = src === 'jabama' ? 'جاباما' : 'جاجیگا';
-        warnings.push(
-          `دریافت اقامتگاه از ${label} موقتاً با اختلال مواجه شد؛ نتایج منبع دیگر نمایش داده می‌شود.`,
-        );
+        failedSources.push(src);
       }
     });
+
+    const hasOtherSuccess = groups.length > 0;
+    for (const src of failedSources) {
+      const label = src === 'jabama' ? 'جاباما' : 'جاجیگا';
+      warnings.push(
+        hasOtherSuccess
+          ? `دریافت اقامتگاه از ${label} موقتاً با اختلال مواجه شد؛ نتایج منبع دیگر نمایش داده می‌شود.`
+          : `دریافت اقامتگاه از ${label} موقتاً با اختلال مواجه شد.`,
+      );
+    }
 
     const filterItem = (item: NocheStayItem): boolean => {
       if (item.pricePerNightToman <= 0) return false;
@@ -551,8 +559,12 @@ export class NocheStaysClient {
           };
           const list = Array.isArray(payload?.items) ? payload.items : [];
           const picked =
-            list.find((it) => it.type === 'city' && it.url) ??
-            list.find((it) => it.type === 'province' && it.url) ??
+            list.find(
+              (it) => it.type === 'city' && it.url?.startsWith('/s/'),
+            ) ??
+            list.find(
+              (it) => it.type === 'province' && it.url?.startsWith('/s/'),
+            ) ??
             list.find((it) => it.url?.startsWith('/s/'));
           if (!picked?.url) return null;
           const slug = picked.url.replace(/^\/s\//, '').split(/[/?#]/)[0];

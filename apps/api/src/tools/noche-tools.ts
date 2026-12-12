@@ -169,8 +169,14 @@ export function nocheTools(sink: ToolSink, deps: NocheToolDeps): void {
         kind: 'read',
         input: {
           city: z.string().min(2).max(60),
-          checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-          checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          checkIn: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .optional(),
+          checkOut: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .optional(),
           guests: z.number().int().min(1).max(20).optional(),
           minPriceToman: z
             .number()
@@ -211,8 +217,14 @@ export function nocheTools(sink: ToolSink, deps: NocheToolDeps): void {
         kind: 'read',
         input: {
           city: z.string().min(2).max(60),
-          dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-          dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          dateFrom: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .optional(),
+          dateTo: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .optional(),
         },
       },
       async (args) => {
