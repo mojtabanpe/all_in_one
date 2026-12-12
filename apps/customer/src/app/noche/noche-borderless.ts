@@ -289,12 +289,14 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
             </div>
           }
 
-          <div
-            class="rounded-2xl border border-primary/20 bg-primary/5 p-3.5 text-sm leading-7 whitespace-pre-line break-words sm:p-4"
-            data-testid="noche-borderless-answer"
-          >
-            {{ turn.response.answer }}
-          </div>
+          @if (turn.response.kind !== 'clarify') {
+            <div
+              class="rounded-2xl border border-primary/20 bg-primary/5 p-3.5 text-sm leading-7 whitespace-pre-line break-words sm:p-4"
+              data-testid="noche-borderless-answer"
+            >
+              {{ plainAnswer(turn.response.answer) }}
+            </div>
+          }
 
           @for (warning of turn.response.warnings; track warning) {
             <p
@@ -1278,6 +1280,14 @@ export class NocheBorderlessPanel {
 
   protected showLegacy(response: NocheBorderlessResponse): boolean {
     return !response.kind || response.kind === 'other';
+  }
+
+  /** Model text can contain markdown. The page shows plain words only. */
+  protected plainAnswer(text: string): string {
+    return text
+      .replace(/\*\*/g, '')
+      .replace(/^#{1,6}\s*/gm, '')
+      .trim();
   }
 
   protected planOpen(turnId: string, tier: string): boolean {
