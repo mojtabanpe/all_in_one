@@ -9,6 +9,7 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
 import type {
   NocheBorderlessResponse,
@@ -21,6 +22,7 @@ import {
   AssistantStore,
   AuthStore,
 } from '@all-in-one/web/shared';
+import { NocheBorderlessPage } from './noche-borderless-page';
 import { NochePage } from './noche';
 import { previewableUrl } from './noche-preview';
 import { NocheSession } from './noche-session';
@@ -43,10 +45,11 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [NochePage],
+      imports: [NochePage, NocheBorderlessPage],
       providers: [
         provideHttpClient(withInterceptors([suggestionsStub])),
         provideHttpClientTesting(),
+        provideRouter([]),
         { provide: API_BASE_URL, useValue: 'http://api.test' },
         { provide: AssistantStore, useValue: { ask: vi.fn() } },
         {
@@ -73,23 +76,60 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     return fixture;
   }
 
-  it('shows «بدون مرز» and «اقامتگاه» tabs and runs an autonomous Borderless query with weather, flights & stays', async () => {
+  function mountPage() {
+    const fixture = TestBed.createComponent(NocheBorderlessPage);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('keeps the borderless tab as a launcher and moves the first prompt to its page', () => {
     const fixture = mount();
     const el = fixture.nativeElement as HTMLElement;
-
     const borderlessTab = el.querySelector(
       '[data-testid="noche-tab-borderless"]',
     ) as HTMLButtonElement;
     const staysTab = el.querySelector(
       '[data-testid="noche-tab-stays"]',
     ) as HTMLButtonElement;
-    expect(borderlessTab).toBeTruthy();
-    expect(staysTab).toBeTruthy();
     expect(borderlessTab.textContent).toContain('بدون مرز');
     expect(staysTab.textContent).toContain('اقامتگاه');
 
     borderlessTab.click();
     fixture.detectChanges();
+    expect(
+      el.querySelector('[data-testid="noche-borderless-launcher"]'),
+    ).toBeTruthy();
+    expect(el.querySelector('[data-testid="noche-borderless"]')).toBeNull();
+
+    const draft = el.querySelector(
+      '[data-testid="noche-borderless-launcher-input"]',
+    ) as HTMLTextAreaElement;
+    draft.value = 'مقصد رو خودت پیشنهاد بده میخوام با ماشین برم';
+    draft.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    const navigate = vi
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
+    (
+      el.querySelector(
+        '[data-testid="noche-borderless-launcher-submit"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(navigate).toHaveBeenCalledWith(['/noche/borderless']);
+    expect(
+      TestBed.inject(NocheSession).for('admin-pg063').pendingBorderlessPrompt(),
+    ).toContain('با ماشین');
+    httpMock.expectNone('http://api.test/noche/borderless');
+  });
+
+  it('runs an autonomous Borderless query on the dedicated page', async () => {
+    const fixture = mountPage();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(
+      el.querySelector('[data-testid="noche-borderless-back"]')?.textContent,
+    ).toContain('بازگشت به نوچه');
 
     const textarea = el.querySelector(
       '[data-testid="noche-borderless-input"]',
@@ -252,15 +292,8 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
   });
 
   it('truncates long assistant replies to 4000 characters in follow-up Borderless history', async () => {
-    const fixture = mount();
+    const fixture = mountPage();
     const el = fixture.nativeElement as HTMLElement;
-
-    (
-      el.querySelector(
-        '[data-testid="noche-tab-borderless"]',
-      ) as HTMLButtonElement
-    ).click();
-    fixture.detectChanges();
 
     const textarea = el.querySelector(
       '[data-testid="noche-borderless-input"]',
@@ -328,6 +361,9 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     ).click();
     fixture.detectChanges();
 
+    const navigate = vi
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
     httpMock.expectOne('http://api.test/noche/understand').flush({
       kind: 'borderless',
       summary: 'بررسی سفر آخر هفته در بدون مرز',
@@ -336,25 +372,12 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     await fixture.whenStable();
     fixture.detectChanges();
 
-    const borderlessReq = httpMock.expectOne(
-      'http://api.test/noche/borderless',
-    );
-    expect(borderlessReq.request.body.prompt).toContain('مسافرت');
-    borderlessReq.flush({
-      answer: 'پیشنهاد آماده است.',
-      calls: [],
-      stays: [],
-      weather: [],
-      travel: [],
-      shopping: [],
-      divar: [],
-      warnings: [],
-      fetchedAt: '2026-12-12T10:00:00Z',
-    });
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    expect(el.querySelector('[data-testid="noche-borderless"]')).toBeTruthy();
+    expect(navigate).toHaveBeenCalledWith(['/noche/borderless']);
+    expect(
+      TestBed.inject(NocheSession).for('admin-pg063').pendingBorderlessPrompt(),
+    ).toContain('مسافرت');
+    httpMock.expectNone('http://api.test/noche/borderless');
+    expect(el.querySelector('[data-testid="noche-borderless"]')).toBeNull();
   });
 
   it('searches Jabama/Jajiga stays alongside city weather in the «اقامتگاه» tab', async () => {
@@ -436,14 +459,8 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
   });
 
   it('shows three trip cards and keeps flights and review quotes inside the details', async () => {
-    const fixture = mount();
+    const fixture = mountPage();
     const el = fixture.nativeElement as HTMLElement;
-    (
-      el.querySelector(
-        '[data-testid="noche-tab-borderless"]',
-      ) as HTMLButtonElement
-    ).click();
-    fixture.detectChanges();
     const textarea = el.querySelector(
       '[data-testid="noche-borderless-input"]',
     ) as HTMLTextAreaElement;

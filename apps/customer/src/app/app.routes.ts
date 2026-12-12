@@ -114,6 +114,15 @@ export const appRoutes: Route[] = [
           ),
       },
       {
+        path: 'noche/borderless',
+        canActivate: [nocheGuard],
+        loadComponent: () =>
+          import('./noche/noche-borderless-page').then(
+            (m) => m.NocheBorderlessPage,
+          ),
+        title: 'بدون مرز',
+      },
+      {
         path: 'noche',
         canActivate: [nocheGuard],
         loadComponent: () => import('./noche/noche').then((m) => m.NochePage),

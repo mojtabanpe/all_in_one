@@ -22,7 +22,7 @@ const TIERS: readonly { tier: NocheTripTier; label: string }[] = [
 const SHOPPING_HINT =
   /خرید|بخر|دیجی[\s‌-]*کالا|دیجیکالا|ترب|گوشی|لپ[\s‌-]*تاپ|لپتاپ/;
 const TRIP_HINT =
-  /مسافرت|سفر|پرواز|هواپیما|قطار|اتوبوس|اقامت|هتل|ویلا|سوئیت|بوم[\s‌-]*گردی|آب[\s‌-]*و[\s‌-]*هوا|آخر\s*هفته|اخر\s*هفته|وسیله\s*شخصی/;
+  /مسافرت|سفر|پرواز|هواپیما|قطار|اتوبوس|اقامت|هتل|ویلا|سوئیت|بوم[\s‌-]*گردی|آب[\s‌-]*و[\s‌-]*هوا|آخر\s*هفته|اخر\s*هفته|وسیله\s*شخصی|با\s*ماشین|مقصد/;
 const DIVAR_HINT = /دیوار/;
 /** «ارزان» must not count as a currency question. */
 const MARKET_HINT = /دلار|یورو|سکه|طلا|ارز(?!ان)/;
@@ -62,7 +62,10 @@ const TRAIN_DESTINATIONS = new Set([
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 
 const PERSONAL =
-  /وسیله\s*شخصی|ماشین\s*خود(?:م|مون)|با\s*ماشین\s*خود|خودرو\s*شخصی|ماشین\s*دارم/;
+  /وسیله\s*شخصی|ماشین\s*خود(?:م|مون)|با\s*ماشین|خودرو\s*شخصی|ماشین\s*دارم/;
+/** The user handed the missing facts back: do not ask, fill the stated defaults. */
+const DEFER =
+  /خودت|پیش[\s‌-]*فرض|فرقی|نمی‌دونم|نمیدونم|نمی[\s‌]*دانم|هر\s*چی|هرچه|بی[\s‌-]*خیال|با\s*همین|جواب\s*بده|بهینه/;
 const TRAIN = /قطار/;
 const BUS = /اتوبوس/;
 const FLIGHT = /پرواز|هواپیما/;
@@ -397,6 +400,7 @@ export function decideBorderless(input: {
     .reverse()
     .find((turn) => turn.role === 'assistant');
   const clarifying = lastAssistant?.content.includes(CLARIFY_MARK) === true;
+  const deferred = DEFER.test(prompt);
 
   // A pure product request stays on the shopping cards. A mix (Divar, gold,
   // currency, or a trip in the same sentence) stays with the assistant.
@@ -451,9 +455,11 @@ export function decideBorderless(input: {
   if (!slots.partySize) missing.push('party');
   if (!slots.checkIn || !slots.checkOut) missing.push('dates');
   if (missing.length > 0) {
-    // The first incomplete turn still asks. A later turn of the same trip
-    // does not ask again: remaining blanks get a stated default.
-    if (!clarifying) {
+    // The first incomplete turn still asks. A later turn of the same trip,
+    // or a first line that already says to choose («خودت»), does not ask
+    // again: remaining blanks get a stated default. A named personal car
+    // is kept and is never replaced with a flight.
+    if (!clarifying && !deferred) {
       return {
         kind: 'clarify',
         clarification: { question: questionFor(missing), missing },

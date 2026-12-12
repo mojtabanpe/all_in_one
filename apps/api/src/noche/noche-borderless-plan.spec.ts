@@ -167,6 +167,46 @@ describe('decideBorderless', () => {
     expect(decision.assumptions).not.toContain('پرواز');
   });
 
+  it('treats «you pick the destination, I will drive» as a personal-car trip', () => {
+    const decision = decideBorderless({
+      prompt: 'مقصد رو خودت پیشنهاد بده میخوام با ماشین برم',
+      today,
+    });
+    expect(decision.kind).toBe('trip');
+    if (decision.kind !== 'trip') return;
+    expect(decision.slots.transport).toBe('personal');
+    expect(decision.slots.destination).toBe('کیش');
+    expect(decision.slots.origin).toBeUndefined();
+    expect(decision.slots.partySize).toBe(2);
+    expect(decision.slots.checkIn).toBe('2026-12-17');
+    expect(decision.slots.checkOut).toBe('2026-12-19');
+    expect(decision.assumptions).toContain('مقصد کیش');
+    expect(decision.assumptions).toContain('۲ نفر');
+    expect(decision.assumptions).toContain('آخر هفته');
+    expect(decision.assumptions).not.toContain('پرواز');
+    expect(decision.assumptions).not.toContain('مبدأ تهران');
+  });
+
+  it('still asks when a car trip does not hand the choice back', () => {
+    const decision = decideBorderless({
+      prompt: 'میخوام با ماشین برم',
+      today,
+    });
+    expect(decision.kind).toBe('clarify');
+    if (decision.kind !== 'clarify') return;
+    expect(decision.clarification.missing).toContain('destination');
+    expect(decision.clarification.missing).not.toContain('transport');
+    expect(decision.clarification.missing).not.toContain('origin');
+  });
+
+  it('keeps a deferred product request on shopping', () => {
+    const decision = decideBorderless({
+      prompt: 'خودت یه گوشی از دیجی‌کالا انتخاب کن',
+      today,
+    });
+    expect(decision.kind).toBe('shopping');
+  });
+
   it('does not force a dollar or shopping follow-up into the trip defaults', () => {
     const history = [
       { role: 'user' as const, content: 'آخر هفته سفر می‌خوام' },
