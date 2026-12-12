@@ -434,4 +434,124 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     expect(previewableUrl('https://www.jabama.com/stay/villa-1')).toBeTruthy();
     expect(previewableUrl('https://www.jajiga.com/room/55')).toBeTruthy();
   });
+
+  it('shows three trip cards and keeps flights and review quotes inside the details', async () => {
+    const fixture = mount();
+    const el = fixture.nativeElement as HTMLElement;
+    (
+      el.querySelector(
+        '[data-testid="noche-tab-borderless"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    const textarea = el.querySelector(
+      '[data-testid="noche-borderless-input"]',
+    ) as HTMLTextAreaElement;
+    textarea.value = 'کیش';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (
+      el.querySelector(
+        '[data-testid="noche-borderless-submit"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const plan = (
+      tier: 'cheap' | 'balanced' | 'comfort',
+      label: string,
+      cost: number,
+    ) => ({
+      tier,
+      label,
+      destination: 'کیش',
+      origin: 'تهران',
+      transport: 'flight' as const,
+      partySize: 2,
+      nights: 2,
+      weatherSummary: 'آفتابی، ۱۸ تا ۲۵ درجه',
+      costToman: cost,
+      costNote: 'بلیت رفت به‌اضافه اقامت.',
+      transportOptions: [
+        {
+          id: `fl-${tier}`,
+          provider: 'alibaba' as const,
+          mode: 'flight' as const,
+          title: 'پرواز ماهان',
+          carrier: 'ماهان',
+          origin: 'تهران',
+          destination: 'کیش',
+          departureTime: '08:30',
+          priceToman: 3_200_000,
+          url: 'https://www.alibaba.ir/flights/THR-KIH',
+        },
+      ],
+      stays: [
+        {
+          item: {
+            id: `stay-${tier}`,
+            source: 'jajiga' as const,
+            title: 'ویلای ساحلی',
+            city: 'کیش',
+            pricePerNightToman: 2_000_000,
+            dateSpecificPrice: false,
+            imageUrl: 'https://cdn.jabama.com/stay.jpg',
+            rating: 4.6,
+            reviewsCount: 12,
+            url: 'https://www.jabama.com/stay/villa-1',
+          },
+          reviewSnippets: ['تمیز بود و دقیقاً مثل عکس‌ها.'],
+        },
+      ],
+    });
+
+    httpMock.expectOne('http://api.test/noche/borderless').flush({
+      kind: 'trip',
+      answer: 'سه سطح برای کیش آماده است.',
+      plans: [
+        plan('cheap', 'ارزان', 10_000_000),
+        plan('balanced', 'متعادل', 14_000_000),
+        plan('comfort', 'راحت', 20_000_000),
+      ],
+      calls: [],
+      stays: [],
+      weather: [],
+      travel: [],
+      shopping: [],
+      divar: [],
+      warnings: [],
+      fetchedAt: '2026-12-12T10:00:00Z',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const cards = el.querySelectorAll('[data-testid="noche-borderless-plan"]');
+    expect(cards.length).toBe(3);
+    expect(cards[0].textContent).toContain('ارزان');
+    expect(cards[0].textContent).toContain('آفتابی');
+    expect(
+      el.querySelector('[data-testid="noche-borderless-travel"]'),
+    ).toBeNull();
+    (
+      cards[0].querySelector(
+        '[data-testid="noche-borderless-plan-details"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    const body = el.querySelector('[data-testid="noche-borderless-plan-body"]');
+    expect(body?.textContent).toContain('پرواز ماهان');
+    expect(body?.textContent).toContain('تمیز بود');
+    expect(body?.textContent).toContain('جاجیگا');
+    expect(body?.textContent).toContain('قیمت پایه هر شب');
+    expect(body?.textContent).not.toContain('·');
+    expect(
+      body?.querySelector('[data-testid="noche-borderless-ticket-link"]'),
+    ).not.toBeNull();
+    expect(
+      body?.querySelector('[data-testid="noche-borderless-stay-link"]'),
+    ).not.toBeNull();
+    const photo = cards[0].querySelector('img');
+    expect(photo?.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(photo?.getAttribute('loading')).toBe('lazy');
+  });
 });

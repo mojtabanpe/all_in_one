@@ -322,7 +322,37 @@ describe('NocheWeatherClient (Open-Meteo)', () => {
 });
 
 describe('NocheBorderlessService («بدون مرز»)', () => {
-  it('autonomously calls flights, stays and weather in parallel and returns structured results + answer', async () => {
+  it('asks instead of guessing when a trip prompt leaves out destination, transport or party size', async () => {
+    const gateway = { chat: vi.fn() } as unknown as AiGateway;
+    const travel = { search: vi.fn() } as unknown as NocheTravelClient;
+    const service = new NocheBorderlessService(
+      gateway,
+      {} as NocheShoppingClient,
+      travel,
+      { search: vi.fn() } as unknown as NocheStaysClient,
+      { forecast: vi.fn() } as unknown as NocheWeatherClient,
+      {} as NocheDivarClient,
+      {} as NochePricesClient,
+    );
+    const res = await service.run(
+      'admin-1',
+      {
+        prompt:
+          'آخر هفته می‌خوام برم مسافرت پروازها و چند تا جا و آب‌وهوا رو بگو',
+      },
+      new Date('2026-12-12T10:00:00Z'),
+    );
+    expect(gateway.chat).not.toHaveBeenCalled();
+    expect(travel.search).not.toHaveBeenCalled();
+    expect(res.kind).toBe('clarify');
+    expect(res.clarification?.missing).toEqual(
+      expect.arrayContaining(['destination', 'origin', 'party']),
+    );
+    expect(res.clarification?.missing).not.toContain('dates');
+    expect(res.plans).toBeUndefined();
+  });
+
+  it('builds three priced trip cards once destination, transport, origin and party are known', async () => {
     let step = 0;
     const gateway = {
       chat: vi.fn(async () => {
@@ -416,6 +446,7 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
     } as unknown as NocheTravelClient;
 
     const stays = {
+      reviewSnippets: vi.fn(async () => ['تمیز بود و دقیقاً مثل عکس‌ها.']),
       search: vi.fn(async () => ({
         query: { city: 'کیش', checkIn: '2026-12-17', checkOut: '2026-12-19' },
         cityName: 'کیش',
@@ -428,7 +459,24 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
             title: 'سوئیت صدف کیش',
             city: 'کیش',
             pricePerNightToman: 1_900_000,
+            imageUrl: 'https://storage.jajiga.com/a.jpg',
             url: 'https://www.jajiga.com/room/1',
+          },
+          {
+            id: 'jj-2',
+            source: 'jajiga' as const,
+            title: 'ویلای متوسط کیش',
+            city: 'کیش',
+            pricePerNightToman: 3_000_000,
+            url: 'https://www.jajiga.com/room/2',
+          },
+          {
+            id: 'jj-3',
+            source: 'jajiga' as const,
+            title: 'ویلای ساحلی راحت',
+            city: 'کیش',
+            pricePerNightToman: 5_000_000,
+            url: 'https://www.jajiga.com/room/3',
           },
         ],
         lowestPriceToman: 1_900_000,
@@ -472,22 +520,68 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
     const res = await service.run(
       'admin-1',
       {
-        prompt:
-          'آخر هفته می‌خوام برم مسافرت پروازها و چند تا جا و آب‌وهوا رو بگو',
+        prompt: 'آخر هفته از تهران با پرواز برم کیش، ۲ نفر',
       },
       new Date('2026-12-12T10:00:00Z'),
     );
 
-    expect(res.calls).toHaveLength(3);
-    expect(res.calls.map((c) => c.source)).toEqual([
-      'travel',
-      'stays',
-      'weather',
+    expect(gateway.chat).not.toHaveBeenCalled();
+    expect(res.kind).toBe('trip');
+    expect(res.plans?.map((plan) => plan.label)).toEqual([
+      'ارزان',
+      'متعادل',
+      'راحت',
     ]);
-    expect(res.travel).toHaveLength(1);
-    expect(res.stays).toHaveLength(1);
-    expect(res.weather).toHaveLength(1);
+    expect(res.plans?.[0].costToman).toBe(1_900_000 * 2 + 3_200_000 * 2);
+    expect(res.plans?.[0].weatherSummary).toContain('آفتابی');
+    expect(res.plans?.[0].stays[0].item.imageUrl).toContain('jajiga.com');
+    expect(res.plans?.[2].stays[0].reviewSnippets[0]).toContain('تمیز');
     expect(res.answer).toContain('کیش');
+  });
+
+  it('searches a pure product with its budget and does not call shopping for a mixed prompt', async () => {
+    const search = vi.fn(async () => ({
+      query: { query: 'گوشی', sort: 'cheapest' as const },
+      items: [],
+      lowestPriceToman: null,
+      cached: false,
+      warnings: [],
+      fetchedAt: '2026-12-12T10:00:00.000Z',
+    }));
+    const gateway = {
+      chat: vi.fn(async () => ({ content: 'نرخ دلار.', toolCalls: [] })),
+    };
+    const service = new NocheBorderlessService(
+      gateway as unknown as AiGateway,
+      { search } as unknown as NocheShoppingClient,
+      {} as NocheTravelClient,
+      {} as NocheStaysClient,
+      {} as NocheWeatherClient,
+      {} as NocheDivarClient,
+      {} as NochePricesClient,
+    );
+    const shop = await service.run(
+      'admin-1',
+      { prompt: 'یه گوشی تا ۳۰ میلیون از دیجی‌کالا' },
+      new Date('2026-12-12T10:00:00Z'),
+    );
+    expect(shop.kind).toBe('shopping');
+    expect(search).toHaveBeenCalledWith(
+      expect.objectContaining({ query: 'گوشی', maxPriceToman: 30_000_000 }),
+    );
+    expect(gateway.chat).not.toHaveBeenCalled();
+
+    const mixed = await service.run(
+      'admin-1',
+      {
+        prompt:
+          'یه گوشی تا ۳۰ میلیون تو دیجی‌کالا و دیوار تهران ببین و قیمت دلار امروز رو هم بگو.',
+      },
+      new Date('2026-12-12T10:00:00Z'),
+    );
+    expect(mixed.kind).toBe('other');
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(gateway.chat).toHaveBeenCalled();
   });
 
   it('isolates tool failures without crashing the rest of the borderless turn', async () => {
@@ -561,7 +655,7 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
       {} as NochePricesClient,
     );
 
-    const res = await service.run('admin-1', { prompt: 'رامسر آخر هفته' });
+    const res = await service.run('admin-1', { prompt: 'قیمت سکه امروز چنده' });
     expect(res.calls[0].status).toBe('error');
     expect(res.calls[1].status).toBe('ok');
     expect(res.weather).toHaveLength(1);

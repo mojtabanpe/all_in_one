@@ -772,6 +772,70 @@ export class NocheStaysClient {
       })
       .filter((item): item is NocheStayItem => item !== null);
   }
+
+  /**
+   * Up to two short guest quotes for a stay card (PG-064).
+   * Jabama: `reviews[].comment`. Jajiga: `items[].content`.
+   * A missing or blocked page returns no quotes; it never fails the search.
+   */
+  async reviewSnippets(item: NocheStayItem): Promise<string[]> {
+    try {
+      if (item.source === 'jabama') {
+        const code = (item.id.match(/(\d{3,})$/) ??
+          item.url.match(/(\d{3,})/))?.[1];
+        if (!code) return [];
+        const resp = await this.fetchFn(
+          `https://gw.jabama.com/api/v1/reviews/place/${code}?page=1`,
+          {
+            headers: JABAMA_HEADERS,
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          },
+        );
+        if (!resp.ok) return [];
+        const payload = (await parseJsonSafe(resp)) as {
+          result?: { reviews?: { comment?: string }[] };
+        };
+        return clipQuotes(
+          (payload.result?.reviews ?? []).map((review) => review.comment),
+        );
+      }
+      const roomId = (item.id.match(/(\d{3,})$/) ??
+        item.url.match(/\/room\/(\d+)/))?.[1];
+      if (!roomId) return [];
+      const resp = await this.fetchFn(
+        `https://api.jajiga.com/api/room/${roomId}/reviews`,
+        {
+          headers: JAJIGA_HEADERS,
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        },
+      );
+      if (!resp.ok) return [];
+      const payload = (await parseJsonSafe(resp)) as {
+        items?: { content?: string }[];
+      };
+      return clipQuotes((payload.items ?? []).map((review) => review.content));
+    } catch (error) {
+      this.logger.warn(
+        `Stay review snippets skipped for ${item.id}: ${
+          error instanceof Error ? error.message : 'unknown'
+        }`,
+      );
+      return [];
+    }
+  }
+}
+
+function clipQuotes(raw: (string | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const quotes: string[] = [];
+  for (const value of raw) {
+    const text = value?.replace(/\s+/g, ' ').trim();
+    if (!text || text.length < 8 || seen.has(text)) continue;
+    seen.add(text);
+    quotes.push(text.length > 180 ? `${text.slice(0, 177)}…` : text);
+    if (quotes.length === 2) break;
+  }
+  return quotes;
 }
 
 async function parseJsonSafe(response: Response): Promise<unknown> {

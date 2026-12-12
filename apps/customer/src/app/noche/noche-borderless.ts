@@ -32,6 +32,7 @@ import {
   lucideWandSparkles,
 } from '@ng-icons/lucide';
 import type {
+  NocheBorderlessPlan,
   NocheBorderlessResponse,
   NocheBorderlessToolCall,
   NocheBorderlessTurn,
@@ -44,6 +45,7 @@ import {
   AioBadge,
   AioButton,
   AioIcon,
+  AioInput,
   AioLabel,
   AioSpinner,
   AioTextarea,
@@ -94,6 +96,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
     AioBadge,
     AioButton,
     AioIcon,
+    AioInput,
     AioLabel,
     AioSpinner,
     AioTextarea,
@@ -254,7 +257,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
             {{ turn.prompt }}
           </div>
 
-          @if (turn.response.calls.length > 0) {
+          @if (showLegacy(turn.response) && turn.response.calls.length > 0) {
             <div class="space-y-1.5" data-testid="noche-borderless-calls">
               <p class="text-xs font-medium text-muted-foreground">
                 {{ 'سرویس‌هایی که نوچه انتخاب و بررسی کرد:' | aioTranslate }}
@@ -301,8 +304,330 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
             </p>
           }
 
+          @if (
+            turn.response.kind === 'clarify' && turn.response.clarification
+          ) {
+            <form
+              class="space-y-3 rounded-2xl border border-primary/25 bg-card p-4"
+              data-testid="noche-borderless-clarify"
+              (submit)="submitClarification($event)"
+            >
+              <p class="text-sm leading-7">
+                {{ turn.response.clarification.question }}
+              </p>
+              @if (
+                turn.response.clarification.missing.includes('destination')
+              ) {
+                <label class="block space-y-1 text-sm">
+                  <span>{{ 'مقصد' | aioTranslate }}</span>
+                  <input aioInput name="destination" class="w-full" />
+                </label>
+              }
+              @if (turn.response.clarification.missing.includes('origin')) {
+                <label class="block space-y-1 text-sm">
+                  <span>{{ 'شهر مبدأ' | aioTranslate }}</span>
+                  <input aioInput name="origin" class="w-full" />
+                </label>
+              }
+              @if (turn.response.clarification.missing.includes('transport')) {
+                <fieldset class="space-y-2">
+                  <legend class="text-sm">{{ 'وسیله' | aioTranslate }}</legend>
+                  <div class="flex flex-wrap gap-2">
+                    @for (choice of transportChoices; track choice.value) {
+                      <label
+                        class="inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-3 text-sm"
+                      >
+                        <input
+                          type="radio"
+                          name="transport"
+                          [value]="choice.value"
+                        />
+                        <span>{{ choice.label }}</span>
+                      </label>
+                    }
+                  </div>
+                </fieldset>
+              }
+              @if (turn.response.clarification.missing.includes('party')) {
+                <label class="block space-y-1 text-sm">
+                  <span>{{ 'تعداد نفر' | aioTranslate }}</span>
+                  <input
+                    aioInput
+                    name="party"
+                    type="number"
+                    min="1"
+                    max="9"
+                    class="w-28"
+                  />
+                </label>
+              }
+              @if (turn.response.clarification.missing.includes('dates')) {
+                <label class="block space-y-1 text-sm">
+                  <span>{{ 'تاریخ' | aioTranslate }}</span>
+                  <input
+                    aioInput
+                    name="dates"
+                    class="w-full"
+                    [placeholder]="'مثلاً آخر هفته' | aioTranslate"
+                  />
+                </label>
+              }
+              <button aioBtn type="submit" class="min-h-11">
+                {{ 'با همین جواب پیشنهاد بده' | aioTranslate }}
+              </button>
+            </form>
+          }
+
+          @if (turn.response.kind === 'trip') {
+            <div
+              class="grid min-w-0 gap-4"
+              data-testid="noche-borderless-plans"
+            >
+              @for (plan of turn.response.plans ?? []; track plan.tier) {
+                <article
+                  class="min-w-0 space-y-3 rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5"
+                  data-testid="noche-borderless-plan"
+                >
+                  <div
+                    class="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span aioBadge>{{ plan.label }}</span>
+                    <span class="text-sm text-muted-foreground">
+                      {{ plan.destination }}
+                      @if (plan.origin) {
+                        <span>، از {{ plan.origin }}</span>
+                      }
+                    </span>
+                  </div>
+                  @if (plan.stays[0]; as hero) {
+                    @if (
+                      hero.item.imageUrl && !brokenImages().has(hero.item.id)
+                    ) {
+                      <img
+                        class="h-44 w-full rounded-2xl object-cover"
+                        [src]="hero.item.imageUrl"
+                        [alt]="hero.item.title"
+                        loading="lazy"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
+                        (error)="markImageBroken(hero.item.id)"
+                      />
+                    }
+                    <h3 class="text-base font-bold break-words">
+                      {{ hero.item.title }}
+                    </h3>
+                  }
+                  <p class="text-sm leading-6">{{ plan.weatherSummary }}</p>
+                  <p class="text-lg font-bold text-primary">
+                    @if (plan.costToman !== null) {
+                      {{ formatToman(plan.costToman) }}
+                    } @else {
+                      {{ 'هزینهٔ بلیت زنده پیدا نشد' | aioTranslate }}
+                    }
+                  </p>
+                  <p class="text-xs leading-6 text-muted-foreground">
+                    {{ plan.costNote }}
+                  </p>
+                  <button
+                    aioBtn
+                    type="button"
+                    variant="outline"
+                    class="min-h-11"
+                    data-testid="noche-borderless-plan-details"
+                    (click)="togglePlan(turn.id, plan.tier)"
+                  >
+                    {{ 'جزئیات پرواز و اقامت' | aioTranslate }}
+                  </button>
+                  @if (planOpen(turn.id, plan.tier)) {
+                    <div
+                      class="space-y-4 border-t border-border pt-3"
+                      data-testid="noche-borderless-plan-body"
+                    >
+                      <section class="space-y-2">
+                        <h4 class="text-sm font-semibold">
+                          {{ transportHeading(plan) }}
+                        </h4>
+                        @if (plan.transportOptions.length === 0) {
+                          <p class="text-sm text-muted-foreground">
+                            {{
+                              plan.transport === 'personal'
+                                ? ('با وسیلهٔ شخصی؛ بلیتی لازم نیست.'
+                                  | aioTranslate)
+                                : ('بلیت زنده‌ای برای این سطح پیدا نشد.'
+                                  | aioTranslate)
+                            }}
+                          </p>
+                        }
+                        @for (
+                          option of plan.transportOptions;
+                          track option.id
+                        ) {
+                          <div
+                            class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 px-3 py-2 text-sm"
+                          >
+                            <span class="min-w-0 break-words">
+                              {{ option.title }}، {{ option.departureTime }}
+                            </span>
+                            <span class="font-semibold">
+                              {{ formatToman(option.priceToman) }}
+                            </span>
+                            <button
+                              aioBtn
+                              type="button"
+                              size="sm"
+                              class="min-h-10 gap-1.5 text-xs"
+                              data-testid="noche-borderless-ticket-link"
+                              (click)="openLink(option.title, option.url)"
+                            >
+                              {{ 'دیدن بلیت' | aioTranslate }}
+                            </button>
+                          </div>
+                        }
+                      </section>
+                      <section class="space-y-3">
+                        <h4 class="text-sm font-semibold">
+                          {{ 'اقامتگاه‌ها' | aioTranslate }}
+                        </h4>
+                        @for (stay of plan.stays; track stay.item.id) {
+                          <article
+                            class="flex min-w-0 gap-3 rounded-2xl border border-border p-3"
+                          >
+                            @if (
+                              stay.item.imageUrl &&
+                              !brokenImages().has(stay.item.id)
+                            ) {
+                              <img
+                                class="h-20 w-20 shrink-0 rounded-xl object-cover"
+                                [src]="stay.item.imageUrl"
+                                [alt]="stay.item.title"
+                                loading="lazy"
+                                decoding="async"
+                                referrerpolicy="no-referrer"
+                                (error)="markImageBroken(stay.item.id)"
+                              />
+                            }
+                            <div class="min-w-0 space-y-1">
+                              <span aioBadge variant="outline">
+                                {{
+                                  staySourceLabels[stay.item.source]
+                                    | aioTranslate
+                                }}
+                              </span>
+                              <h5 class="text-sm font-medium break-words">
+                                {{ stay.item.title }}
+                              </h5>
+                              <p class="text-sm font-semibold text-primary">
+                                {{ formatToman(stay.item.pricePerNightToman) }}
+                                <span class="text-xs font-normal">
+                                  {{ 'هر شب' | aioTranslate }}
+                                </span>
+                              </p>
+                              @if (stay.item.dateSpecificPrice === false) {
+                                <p
+                                  class="text-xs text-muted-foreground"
+                                  data-testid="noche-stay-base-price-hint"
+                                >
+                                  {{
+                                    'قیمت پایه هر شب (موجودی تاریخ را در سایت بررسی کن)'
+                                      | aioTranslate
+                                  }}
+                                </p>
+                              }
+                              @if (stay.item.rating) {
+                                <p class="text-xs text-muted-foreground">
+                                  {{ stay.item.rating }}
+                                  @if (stay.item.reviewsCount) {
+                                    <span>
+                                      {{ 'از' | aioTranslate }}
+                                      {{ stay.item.reviewsCount }}
+                                      {{ 'نظر' | aioTranslate }}
+                                    </span>
+                                  }
+                                </p>
+                              }
+                              @for (quote of stay.reviewSnippets; track quote) {
+                                <p
+                                  class="text-xs leading-6 text-muted-foreground"
+                                  data-testid="noche-borderless-review"
+                                >
+                                  «{{ quote }}»
+                                </p>
+                              }
+                              <button
+                                aioBtn
+                                type="button"
+                                size="sm"
+                                class="min-h-10 gap-1.5 text-xs"
+                                data-testid="noche-borderless-stay-link"
+                                (click)="
+                                  openLink(stay.item.title, stay.item.url)
+                                "
+                              >
+                                {{ 'دیدن اقامتگاه' | aioTranslate }}
+                              </button>
+                            </div>
+                          </article>
+                        }
+                      </section>
+                    </div>
+                  }
+                </article>
+              }
+            </div>
+          }
+
+          @if (turn.response.kind === 'shopping') {
+            <section
+              class="grid min-w-0 gap-4"
+              data-testid="noche-borderless-shop"
+            >
+              @for (shop of turn.response.shopping; track $index) {
+                @for (item of shop.items; track item.id) {
+                  <article
+                    class="flex min-w-0 flex-col gap-3 rounded-3xl border border-border bg-card p-4 shadow-sm sm:flex-row sm:p-5"
+                  >
+                    @if (item.imageUrl && !brokenImages().has(item.id)) {
+                      <img
+                        class="h-40 w-full rounded-2xl object-cover sm:h-36 sm:w-36"
+                        [src]="item.imageUrl"
+                        [alt]="item.title"
+                        loading="lazy"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
+                        (error)="markImageBroken(item.id)"
+                      />
+                    }
+                    <div
+                      class="flex min-w-0 flex-1 flex-col justify-between gap-3"
+                    >
+                      <div class="space-y-1">
+                        <span aioBadge variant="outline">
+                          {{ item.source === 'digikala' ? 'دیجی‌کالا' : 'ترب' }}
+                        </span>
+                        <h3 class="text-base font-bold break-words">
+                          {{ item.title }}
+                        </h3>
+                      </div>
+                      <p class="text-lg font-bold text-primary">
+                        {{ formatToman(item.priceToman) }}
+                      </p>
+                      <button
+                        aioBtn
+                        type="button"
+                        class="min-h-11 w-full sm:w-auto"
+                        (click)="openLink(item.title, item.url)"
+                      >
+                        {{ 'دیدن کالا' | aioTranslate }}
+                      </button>
+                    </div>
+                  </article>
+                }
+              }
+            </section>
+          }
+
           <!-- Weather cards -->
-          @if (turn.response.weather.length > 0) {
+          @if (showLegacy(turn.response) && turn.response.weather.length > 0) {
             <section
               class="min-w-0 space-y-2.5"
               data-testid="noche-borderless-weather"
@@ -382,7 +707,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
           }
 
           <!-- Travel (flights/trains/buses) cards -->
-          @if (turn.response.travel.length > 0) {
+          @if (showLegacy(turn.response) && turn.response.travel.length > 0) {
             <section
               class="min-w-0 space-y-3"
               data-testid="noche-borderless-travel"
@@ -479,7 +804,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
           }
 
           <!-- Tourism stays (Jabama & Jajiga) cards -->
-          @if (turn.response.stays.length > 0) {
+          @if (showLegacy(turn.response) && turn.response.stays.length > 0) {
             <section
               class="min-w-0 space-y-3"
               data-testid="noche-borderless-stays"
@@ -652,7 +977,9 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
 
           <!-- Shopping & Divar cards -->
           @if (
-            turn.response.shopping.length > 0 || turn.response.divar.length > 0
+            showLegacy(turn.response) &&
+            (turn.response.shopping.length > 0 ||
+              turn.response.divar.length > 0)
           ) {
             <section
               class="min-w-0 space-y-3"
@@ -759,7 +1086,8 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
           }
 
           <!-- Market prices strip -->
-          @if (turn.response.prices; as market) {
+          @if (showLegacy(turn.response) && turn.response.prices) {
+            @let market = turn.response.prices;
             <section
               class="min-w-0 space-y-2.5"
               data-testid="noche-borderless-prices"
@@ -813,6 +1141,13 @@ export class NocheBorderlessPanel {
   protected readonly running = this.session.borderlessRunning;
   protected readonly turns = this.session.borderlessTurns;
   protected readonly brokenImages = signal<ReadonlySet<string>>(new Set());
+  private readonly openedPlans = signal<ReadonlySet<string>>(new Set());
+  protected readonly transportChoices = [
+    { value: 'flight', label: 'پرواز' },
+    { value: 'train', label: 'قطار' },
+    { value: 'bus', label: 'اتوبوس' },
+    { value: 'personal', label: 'وسیله شخصی' },
+  ] as const;
 
   constructor() {
     effect(() => {
@@ -926,5 +1261,51 @@ export class NocheBorderlessPanel {
 
   protected formatToman(amount: number): string {
     return `${amount.toLocaleString('fa-IR')} تومان`;
+  }
+
+  protected showLegacy(response: NocheBorderlessResponse): boolean {
+    return !response.kind || response.kind === 'other';
+  }
+
+  protected planOpen(turnId: string, tier: string): boolean {
+    return this.openedPlans().has(`${turnId}:${tier}`);
+  }
+
+  protected togglePlan(turnId: string, tier: string): void {
+    const key = `${turnId}:${tier}`;
+    this.openedPlans.update((set) => {
+      const next = new Set(set);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  protected transportHeading(plan: NocheBorderlessPlan): string {
+    if (plan.transport === 'train') return 'قطارهای پیشنهادی';
+    if (plan.transport === 'bus') return 'اتوبوس‌های پیشنهادی';
+    if (plan.transport === 'personal') return 'رفت‌وآمد';
+    return 'پروازهای پیشنهادی';
+  }
+
+  protected submitClarification(event: Event): void {
+    event.preventDefault();
+    const data = new FormData(event.target as HTMLFormElement);
+    const bits: string[] = [];
+    const destination = String(data.get('destination') ?? '').trim();
+    if (destination) bits.push(`مقصد ${destination}`);
+    const origin = String(data.get('origin') ?? '').trim();
+    if (origin) bits.push(`از ${origin}`);
+    const transport = String(data.get('transport') ?? '');
+    const transportLabel = this.transportChoices.find(
+      (choice) => choice.value === transport,
+    )?.label;
+    if (transportLabel) bits.push(`با ${transportLabel}`);
+    const party = String(data.get('party') ?? '').trim();
+    if (party) bits.push(`${party} نفر`);
+    const dates = String(data.get('dates') ?? '').trim();
+    if (dates) bits.push(dates);
+    if (bits.length === 0) return;
+    void this.runPrompt(bits.join('، '));
   }
 }
