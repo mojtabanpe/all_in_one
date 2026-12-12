@@ -22,7 +22,7 @@ const TIERS: readonly { tier: NocheTripTier; label: string }[] = [
 const SHOPPING_HINT =
   /خرید|بخر|دیجی[\s‌-]*کالا|دیجیکالا|ترب|گوشی|لپ[\s‌-]*تاپ|لپتاپ/;
 const TRIP_HINT =
-  /مسافرت|سفر|پرواز|هواپیما|قطار|اتوبوس|اقامت|هتل|ویلا|سوئیت|بوم[\s‌-]*گردی|آب[\s‌-]*و[\s‌-]*هوا|آخر\s*هفته|اخر\s*هفته|وسیله\s*شخصی|با\s*ماشین|مقصد/;
+  /مسافرت|سفر|پرواز|هواپیما|قطار|اتوبوس|اقامت|هتل|ویلا|سوئیت|بوم[\s‌-]*گردی|آب[\s‌-]*و[\s‌-]*هوا|آخر\s*هفته|اخر\s*هفته|وسیله\s*شخصی|با\s*ماشین|مقصد|برم(?!ی)|شمال|مازندران|گیلان/;
 const DIVAR_HINT = /دیوار/;
 /** «ارزان» must not count as a currency question. */
 const MARKET_HINT = /دلار|یورو|سکه|طلا|ارز(?!ان)/;
@@ -81,6 +81,8 @@ const PARTY_WORDS: readonly [RegExp, number][] = [
 export interface TripSlots {
   destination?: string;
   origin?: string;
+  /** A province the user named, such as مازندران for «شمال». Not a city. */
+  region?: string;
   transport?: NocheTripTransport;
   partySize?: number;
   checkIn?: string;
@@ -115,8 +117,23 @@ function persianDigits(value: string): string {
   );
 }
 
+/** «ز» typed instead of «ر» still means the weekend. */
+function foldTripTypos(text: string): string {
+  return text.replace(/آ?خز(\s*هفته)/g, (all, rest: string) =>
+    all.startsWith('آ') ? `آخر${rest}` : `اخر${rest}`,
+  );
+}
+
+function regionOf(text: string): string | undefined {
+  if (/شمال|مازندران/.test(text)) return 'مازندران';
+  if (/گیلان/.test(text)) return 'گیلان';
+  return undefined;
+}
+
 function placesByLength(): { name: string; forms: string[] }[] {
-  return [...IRAN_TOURISM_PLACES]
+  return IRAN_TOURISM_PLACES.filter(
+    (place) => !place.jabamaSlug.startsWith('province-'),
+  )
     .map((place) => ({
       name: place.nameFa,
       forms: [...place.aliases, place.nameFa].filter((form) =>
@@ -203,7 +220,8 @@ function datesOf(
   text: string,
   today: string,
 ): { checkIn?: string; checkOut?: string } {
-  if (/آخر\s*هفته|اخر\s*هفته/.test(text)) return weekendStay(today);
+  if (/آخر\s*هفته|اخر\s*هفته/.test(foldTripTypos(text)))
+    return weekendStay(today);
   if (/پس[\s‌-]*فردا/.test(text)) {
     const checkIn = addDays(today, 2);
     return { checkIn, checkOut: addDays(checkIn, 1) };
@@ -220,13 +238,14 @@ function datesOf(
 }
 
 export function readTripSlots(text: string, today: string): TripSlots {
-  const cities = findCities(text);
+  const folded = foldTripTypos(text);
+  const cities = findCities(folded);
   let origin: string | undefined;
   let destination: string | undefined;
   if (cities.length >= 2) {
     origin = cities[0].name;
     destination = cities[1].name;
-    const from = text.match(/از\s+([\u0600-\u06FF\s]{2,30})/);
+    const from = folded.match(/از\s+([\u0600-\u06FF\s]{2,30})/);
     if (from) {
       const fromCities = findCities(from[1]);
       if (fromCities[0]) {
@@ -235,7 +254,7 @@ export function readTripSlots(text: string, today: string): TripSlots {
       }
     }
   } else if (cities.length === 1) {
-    const before = text.slice(0, cities[0].index);
+    const before = folded.slice(0, cities[0].index);
     if (
       /از\s*$/.test(before) ||
       /از\s+[\u0600-\u06FF\s]*$/.test(before.slice(-12))
@@ -248,9 +267,10 @@ export function readTripSlots(text: string, today: string): TripSlots {
   return {
     destination,
     origin,
-    transport: transportOf(text),
-    partySize: partyOf(text),
-    ...datesOf(text, today),
+    region: regionOf(folded),
+    transport: transportOf(folded),
+    partySize: partyOf(folded),
+    ...datesOf(folded, today),
   };
 }
 
@@ -278,8 +298,12 @@ function applySkippedDefaults(
   const next: TripSlots = { ...slots };
   const assumptions: string[] = [];
   if (!next.destination) {
-    next.destination = 'کیش';
-    assumptions.push('مقصد کیش');
+    if (next.region === 'مازندران' || next.region === 'گیلان') {
+      next.destination = next.region === 'گیلان' ? 'لاهیجان' : 'رامسر';
+    } else {
+      next.destination = 'کیش';
+    }
+    assumptions.push(`مقصد ${next.destination}`);
   }
   if (!next.transport) {
     next.transport = TRAIN_DESTINATIONS.has(next.destination)
@@ -304,9 +328,20 @@ function applySkippedDefaults(
   return { slots: next, assumptions };
 }
 
-function questionFor(missing: NocheBorderlessMissing[]): string {
+function questionFor(
+  missing: NocheBorderlessMissing[],
+  region?: string,
+): string {
   const parts: string[] = [];
-  if (missing.includes('destination')) parts.push('مقصد کجاست');
+  if (missing.includes('destination')) {
+    parts.push(
+      region === 'مازندران'
+        ? 'مقصد کدام شهر شمال است'
+        : region === 'گیلان'
+          ? 'مقصد کدام شهر گیلان است'
+          : 'مقصد کجاست',
+    );
+  }
   if (missing.includes('origin')) parts.push('از کدام شهر می‌روی');
   if (missing.includes('transport'))
     parts.push('با قطار می‌روی، پرواز، اتوبوس، یا وسیلهٔ شخصی');
@@ -382,6 +417,7 @@ function mergeTripSlots(messages: readonly string[], today: string): TripSlots {
   return {
     destination: first((slots) => slots.destination),
     origin: first((slots) => slots.origin),
+    region: first((slots) => slots.region),
     transport,
     partySize: first((slots) => slots.partySize),
     ...(dated ? { checkIn: dated.checkIn, checkOut: dated.checkOut } : {}),
@@ -393,8 +429,12 @@ export function decideBorderless(input: {
   history?: NocheBorderlessTurn[];
   today: string;
 }): BorderlessDecision {
-  const history = input.history ?? [];
-  const prompt = input.prompt.trim();
+  const history = (input.history ?? []).map((turn) =>
+    turn.role === 'user'
+      ? { ...turn, content: foldTripTypos(turn.content) }
+      : turn,
+  );
+  const prompt = foldTripTypos(input.prompt.trim());
   const promptDomains = domainsOf(prompt);
   const lastAssistant = [...history]
     .reverse()
@@ -449,7 +489,8 @@ export function decideBorderless(input: {
   const missing: NocheBorderlessMissing[] = [];
   if (!slots.destination) missing.push('destination');
   if (!slots.transport) missing.push('transport');
-  if (slots.transport && slots.transport !== 'personal' && !slots.origin) {
+  // Ask the departure city up front, unless they already said the car is theirs.
+  if (!slots.origin && slots.transport !== 'personal') {
     missing.push('origin');
   }
   if (!slots.partySize) missing.push('party');
@@ -462,15 +503,19 @@ export function decideBorderless(input: {
     if (!clarifying && !deferred) {
       return {
         kind: 'clarify',
-        clarification: { question: questionFor(missing), missing },
+        clarification: {
+          question: questionFor(missing, slots.region),
+          missing,
+        },
       };
     }
     const filled = applySkippedDefaults(slots, input.today);
+    const filledSlots = withoutRegion(filled.slots);
     return {
       kind: 'trip',
       assumptions: filled.assumptions,
       slots: {
-        ...filled.slots,
+        ...filledSlots,
         destination: filled.slots.destination ?? 'کیش',
         transport: filled.slots.transport ?? 'flight',
         partySize: filled.slots.partySize ?? 2,
@@ -479,11 +524,12 @@ export function decideBorderless(input: {
       },
     };
   }
+  const citySlots = withoutRegion(slots);
   return {
     kind: 'trip',
     assumptions: [],
     slots: {
-      ...slots,
+      ...citySlots,
       destination: slots.destination ?? '',
       transport: slots.transport ?? 'flight',
       partySize: slots.partySize ?? 2,
@@ -491,6 +537,12 @@ export function decideBorderless(input: {
       checkOut: slots.checkOut ?? '',
     },
   };
+}
+
+function withoutRegion(slots: TripSlots): Omit<TripSlots, 'region'> {
+  const { region, ...rest } = slots;
+  void region;
+  return rest;
 }
 
 function at<T>(items: readonly T[], tier: NocheTripTier): T | undefined {
