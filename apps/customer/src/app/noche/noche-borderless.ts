@@ -395,7 +395,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                     <span class="text-sm text-muted-foreground">
                       {{ plan.destination }}
                       @if (plan.origin) {
-                        <span> · از {{ plan.origin }}</span>
+                        <span>، از {{ plan.origin }}</span>
                       }
                     </span>
                   </div>
@@ -407,6 +407,9 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                         class="h-44 w-full rounded-2xl object-cover"
                         [src]="hero.item.imageUrl"
                         [alt]="hero.item.title"
+                        loading="lazy"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
                         (error)="markImageBroken(hero.item.id)"
                       />
                     }
@@ -463,11 +466,21 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                             class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 px-3 py-2 text-sm"
                           >
                             <span class="min-w-0 break-words">
-                              {{ option.title }} · {{ option.departureTime }}
+                              {{ option.title }}، {{ option.departureTime }}
                             </span>
                             <span class="font-semibold">
                               {{ formatToman(option.priceToman) }}
                             </span>
+                            <button
+                              aioBtn
+                              type="button"
+                              size="sm"
+                              class="min-h-10 gap-1.5 text-xs"
+                              data-testid="noche-borderless-ticket-link"
+                              (click)="openLink(option.title, option.url)"
+                            >
+                              {{ 'دیدن بلیت' | aioTranslate }}
+                            </button>
                           </div>
                         }
                       </section>
@@ -487,10 +500,19 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                                 class="h-20 w-20 shrink-0 rounded-xl object-cover"
                                 [src]="stay.item.imageUrl"
                                 [alt]="stay.item.title"
+                                loading="lazy"
+                                decoding="async"
+                                referrerpolicy="no-referrer"
                                 (error)="markImageBroken(stay.item.id)"
                               />
                             }
                             <div class="min-w-0 space-y-1">
+                              <span aioBadge variant="outline">
+                                {{
+                                  staySourceLabels[stay.item.source]
+                                    | aioTranslate
+                                }}
+                              </span>
                               <h5 class="text-sm font-medium break-words">
                                 {{ stay.item.title }}
                               </h5>
@@ -500,6 +522,17 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                                   {{ 'هر شب' | aioTranslate }}
                                 </span>
                               </p>
+                              @if (stay.item.dateSpecificPrice === false) {
+                                <p
+                                  class="text-xs text-muted-foreground"
+                                  data-testid="noche-stay-base-price-hint"
+                                >
+                                  {{
+                                    'قیمت پایه هر شب (موجودی تاریخ را در سایت بررسی کن)'
+                                      | aioTranslate
+                                  }}
+                                </p>
+                              }
                               @if (stay.item.rating) {
                                 <p class="text-xs text-muted-foreground">
                                   {{ stay.item.rating }}
@@ -520,6 +553,18 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                                   «{{ quote }}»
                                 </p>
                               }
+                              <button
+                                aioBtn
+                                type="button"
+                                size="sm"
+                                class="min-h-10 gap-1.5 text-xs"
+                                data-testid="noche-borderless-stay-link"
+                                (click)="
+                                  openLink(stay.item.title, stay.item.url)
+                                "
+                              >
+                                {{ 'دیدن اقامتگاه' | aioTranslate }}
+                              </button>
                             </div>
                           </article>
                         }
@@ -546,6 +591,9 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                         class="h-40 w-full rounded-2xl object-cover sm:h-36 sm:w-36"
                         [src]="item.imageUrl"
                         [alt]="item.title"
+                        loading="lazy"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
                         (error)="markImageBroken(item.id)"
                       />
                     }

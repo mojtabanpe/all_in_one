@@ -490,10 +490,11 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
         {
           item: {
             id: `stay-${tier}`,
-            source: 'jabama' as const,
+            source: 'jajiga' as const,
             title: 'ویلای ساحلی',
             city: 'کیش',
             pricePerNightToman: 2_000_000,
+            dateSpecificPrice: false,
             imageUrl: 'https://cdn.jabama.com/stay.jpg',
             rating: 4.6,
             reviewsCount: 12,
@@ -540,5 +541,17 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     const body = el.querySelector('[data-testid="noche-borderless-plan-body"]');
     expect(body?.textContent).toContain('پرواز ماهان');
     expect(body?.textContent).toContain('تمیز بود');
+    expect(body?.textContent).toContain('جاجیگا');
+    expect(body?.textContent).toContain('قیمت پایه هر شب');
+    expect(body?.textContent).not.toContain('·');
+    expect(
+      body?.querySelector('[data-testid="noche-borderless-ticket-link"]'),
+    ).not.toBeNull();
+    expect(
+      body?.querySelector('[data-testid="noche-borderless-stay-link"]'),
+    ).not.toBeNull();
+    const photo = cards[0].querySelector('img');
+    expect(photo?.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(photo?.getAttribute('loading')).toBe('lazy');
   });
 });

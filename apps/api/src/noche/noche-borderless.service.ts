@@ -311,7 +311,7 @@ export class NocheBorderlessService {
       return this.runTrip(decision.slots, now);
     }
     if (decision.kind === 'shopping') {
-      return this.runShopping(decision.query, now);
+      return this.runShopping(decision.query, decision.maxPriceToman, now);
     }
     const messages: ChatMessage[] = [
       { role: 'system', content: buildSystemPrompt(today) },
@@ -432,6 +432,7 @@ export class NocheBorderlessService {
 
     return {
       answer: finalAnswer,
+      kind: 'other',
       calls,
       stays: staysResults,
       weather: weatherResults,
@@ -467,6 +468,7 @@ export class NocheBorderlessService {
 
   private async runShopping(
     query: string,
+    maxPriceToman: number | undefined,
     now: Date,
   ): Promise<NocheBorderlessResponse> {
     try {
@@ -474,6 +476,7 @@ export class NocheBorderlessService {
         query,
         limit: 6,
         sort: 'cheapest',
+        ...(maxPriceToman !== undefined ? { maxPriceToman } : {}),
       });
       return this.emptyResponse(now, {
         kind: 'shopping',

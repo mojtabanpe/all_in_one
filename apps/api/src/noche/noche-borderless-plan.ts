@@ -23,6 +23,10 @@ const SHOPPING_HINT =
   /خرید|بخر|دیجی[\s‌-]*کالا|دیجیکالا|ترب|گوشی|لپ[\s‌-]*تاپ|لپتاپ/;
 const TRIP_HINT =
   /مسافرت|سفر|پرواز|هواپیما|قطار|اتوبوس|اقامت|هتل|ویلا|سوئیت|بوم[\s‌-]*گردی|آب[\s‌-]*و[\s‌-]*هوا|آخر\s*هفته|اخر\s*هفته|وسیله\s*شخصی/;
+const DIVAR_HINT = /دیوار/;
+/** «ارزان» must not count as a currency question. */
+const MARKET_HINT = /دلار|یورو|سکه|طلا|ارز(?!ان)/;
+const CLARIFY_MARK = 'قبل از پیشنهاد باید این‌ها روشن باشد';
 
 const PERSONAL =
   /وسیله\s*شخصی|ماشین\s*خود(?:م|مون)|با\s*ماشین\s*خود|خودرو\s*شخصی|ماشین\s*دارم/;
@@ -59,7 +63,7 @@ export type BorderlessDecision =
       > &
         TripSlots;
     }
-  | { kind: 'shopping'; query: string }
+  | { kind: 'shopping'; query: string; maxPriceToman?: number }
   | { kind: 'other' };
 
 function persianDigits(value: string): string {
@@ -113,13 +117,17 @@ function findCities(text: string): { name: string; index: number }[] {
   return found;
 }
 
+function listedTransports(text: string): NocheTripTransport[] {
+  const kinds: NocheTripTransport[] = [];
+  if (PERSONAL.test(text)) kinds.push('personal');
+  if (TRAIN.test(text)) kinds.push('train');
+  if (BUS.test(text)) kinds.push('bus');
+  if (FLIGHT.test(text)) kinds.push('flight');
+  return kinds;
+}
+
 function transportOf(text: string): NocheTripTransport | undefined {
-  const kinds = [
-    PERSONAL.test(text) ? 'personal' : null,
-    TRAIN.test(text) ? 'train' : null,
-    BUS.test(text) ? 'bus' : null,
-    FLIGHT.test(text) ? 'flight' : null,
-  ].filter((kind): kind is NocheTripTransport => kind !== null);
+  const kinds = listedTransports(text);
   return kinds.length === 1 ? kinds[0] : undefined;
 }
 
@@ -214,33 +222,135 @@ function questionFor(missing: NocheBorderlessMissing[]): string {
   return `قبل از پیشنهاد باید این‌ها روشن باشد: ${parts.join('، ')}؟`;
 }
 
+function domainsOf(
+  text: string,
+): Set<'trip' | 'shopping' | 'divar' | 'market'> {
+  const found = new Set<'trip' | 'shopping' | 'divar' | 'market'>();
+  if (TRIP_HINT.test(text)) found.add('trip');
+  if (SHOPPING_HINT.test(text)) found.add('shopping');
+  if (DIVAR_HINT.test(text)) found.add('divar');
+  if (MARKET_HINT.test(text)) found.add('market');
+  return found;
+}
+
+function budgetOf(text: string): number | undefined {
+  const folded = persianDigits(text);
+  const million = folded.match(/(?:تا|زیر)\s*(\d+(?:[.,]\d+)?)\s*میلیون/);
+  if (million) {
+    const amount = Number(million[1].replace(',', '.'));
+    if (Number.isFinite(amount) && amount > 0) {
+      return Math.round(amount * 1_000_000);
+    }
+  }
+  const thousand = folded.match(/(?:تا|زیر)\s*(\d+)\s*هزار/);
+  if (thousand) {
+    const amount = Number(thousand[1]);
+    if (amount > 0) return amount * 1_000;
+  }
+  return undefined;
+}
+
+function cleanShoppingQuery(text: string): string {
+  const cleaned = text
+    .replace(/دیجی[\s‌-]*کالا|دیجیکالا|ترب/g, ' ')
+    .replace(/می‌خوام|میخوام|لطفاً|لطفا/g, ' ')
+    .replace(
+      /(?:تا|زیر)\s*[0-9۰-۹]+(?:[.,][0-9۰-۹]+)?\s*(?:میلیون|هزار)(?:\s*تومان)?/g,
+      ' ',
+    )
+    .replace(/(?:^|\s)(?:یه|یک|از|تو)(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  return cleaned.length >= 2 ? cleaned : text.trim().slice(0, 120);
+}
+
+function mergeTripSlots(messages: readonly string[], today: string): TripSlots {
+  const newestFirst = [...messages]
+    .reverse()
+    .map((line) => readTripSlots(line, today));
+  const first = <T>(
+    pick: (slots: TripSlots) => T | undefined,
+  ): T | undefined => {
+    for (const slots of newestFirst) {
+      const value = pick(slots);
+      if (value !== undefined) return value;
+    }
+    return undefined;
+  };
+  const dated = newestFirst.find((slots) => slots.checkIn && slots.checkOut);
+  const newestModes = listedTransports(messages[messages.length - 1] ?? '');
+  const transport =
+    newestModes.length > 1
+      ? undefined
+      : newestModes.length === 1
+        ? newestModes[0]
+        : first((slots) => slots.transport);
+  return {
+    destination: first((slots) => slots.destination),
+    origin: first((slots) => slots.origin),
+    transport,
+    partySize: first((slots) => slots.partySize),
+    ...(dated ? { checkIn: dated.checkIn, checkOut: dated.checkOut } : {}),
+  };
+}
+
 export function decideBorderless(input: {
   prompt: string;
   history?: NocheBorderlessTurn[];
   today: string;
 }): BorderlessDecision {
-  const earlier = (input.history ?? [])
-    .filter((turn) => turn.role === 'user')
-    .map((turn) => turn.content);
-  const text = [...earlier, input.prompt].join('\n');
-  const trip = TRIP_HINT.test(text);
-  const shopping = SHOPPING_HINT.test(text) && !trip;
-  if (shopping) {
-    const query = text
-      .split('\n')
-      .at(-1)!
-      .replace(/دیجی[\s‌-]*کالا|دیجیکالا|ترب|می‌خوام|میخوام|لطفاً|لطفا/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 120);
+  const history = input.history ?? [];
+  const prompt = input.prompt.trim();
+  const promptDomains = domainsOf(prompt);
+  const lastAssistant = [...history]
+    .reverse()
+    .find((turn) => turn.role === 'assistant');
+  const clarifying = lastAssistant?.content.includes(CLARIFY_MARK) === true;
+
+  // A pure product request stays on the shopping cards. A mix (Divar, gold,
+  // currency, or a trip in the same sentence) stays with the assistant.
+  if (promptDomains.size > 1) return { kind: 'other' };
+  if (promptDomains.has('shopping')) {
+    const maxPriceToman = budgetOf(prompt);
     return {
       kind: 'shopping',
-      query: query.length >= 2 ? query : input.prompt.slice(0, 120),
+      query: cleanShoppingQuery(prompt),
+      ...(maxPriceToman !== undefined ? { maxPriceToman } : {}),
     };
   }
-  if (!trip) return { kind: 'other' };
+  if (promptDomains.has('divar') || promptDomains.has('market')) {
+    return { kind: 'other' };
+  }
 
-  const slots = readTripSlots(text, input.today);
+  const userLines = [
+    ...history
+      .filter((turn) => turn.role === 'user')
+      .map((turn) => turn.content),
+    prompt,
+  ];
+  const current = readTripSlots(prompt, input.today);
+  const previousUser = [...history]
+    .reverse()
+    .find((turn) => turn.role === 'user');
+  const previousDomains = previousUser
+    ? domainsOf(previousUser.content)
+    : new Set<'trip' | 'shopping' | 'divar' | 'market'>();
+  const slotFill = clarifying && promptDomains.size === 0;
+  const tripNow = promptDomains.has('trip') || slotFill;
+  if (!tripNow) return { kind: 'other' };
+
+  // Earlier turns fill gaps only while answering the question, or when this
+  // line adds a detail to the same trip and does not name a new destination.
+  const fillFromHistory =
+    clarifying ||
+    (promptDomains.has('trip') &&
+      !current.destination &&
+      previousDomains.size === 1 &&
+      previousDomains.has('trip'));
+  const slots = fillFromHistory
+    ? mergeTripSlots(userLines, input.today)
+    : current;
   const missing: NocheBorderlessMissing[] = [];
   if (!slots.destination) missing.push('destination');
   if (!slots.transport) missing.push('transport');

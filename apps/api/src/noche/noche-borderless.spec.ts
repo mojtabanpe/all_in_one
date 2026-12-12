@@ -539,6 +539,51 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
     expect(res.answer).toContain('کیش');
   });
 
+  it('searches a pure product with its budget and does not call shopping for a mixed prompt', async () => {
+    const search = vi.fn(async () => ({
+      query: { query: 'گوشی', sort: 'cheapest' as const },
+      items: [],
+      lowestPriceToman: null,
+      cached: false,
+      warnings: [],
+      fetchedAt: '2026-12-12T10:00:00.000Z',
+    }));
+    const gateway = {
+      chat: vi.fn(async () => ({ content: 'نرخ دلار.', toolCalls: [] })),
+    };
+    const service = new NocheBorderlessService(
+      gateway as unknown as AiGateway,
+      { search } as unknown as NocheShoppingClient,
+      {} as NocheTravelClient,
+      {} as NocheStaysClient,
+      {} as NocheWeatherClient,
+      {} as NocheDivarClient,
+      {} as NochePricesClient,
+    );
+    const shop = await service.run(
+      'admin-1',
+      { prompt: 'یه گوشی تا ۳۰ میلیون از دیجی‌کالا' },
+      new Date('2026-12-12T10:00:00Z'),
+    );
+    expect(shop.kind).toBe('shopping');
+    expect(search).toHaveBeenCalledWith(
+      expect.objectContaining({ query: 'گوشی', maxPriceToman: 30_000_000 }),
+    );
+    expect(gateway.chat).not.toHaveBeenCalled();
+
+    const mixed = await service.run(
+      'admin-1',
+      {
+        prompt:
+          'یه گوشی تا ۳۰ میلیون تو دیجی‌کالا و دیوار تهران ببین و قیمت دلار امروز رو هم بگو.',
+      },
+      new Date('2026-12-12T10:00:00Z'),
+    );
+    expect(mixed.kind).toBe('other');
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(gateway.chat).toHaveBeenCalled();
+  });
+
   it('isolates tool failures without crashing the rest of the borderless turn', async () => {
     let step = 0;
     const gateway = {
