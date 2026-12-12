@@ -529,6 +529,8 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     expect(cards.length).toBe(3);
     expect(cards[0].textContent).toContain('ارزان');
     expect(cards[0].textContent).toContain('آفتابی');
+    expect(cards[0].textContent).toContain('۱۰\u066C۰۰۰\u066C۰۰۰');
+    expect(cards[0].textContent).not.toMatch(/[۰-۹],[۰-۹]/);
     expect(
       el.querySelector('[data-testid="noche-borderless-travel"]'),
     ).toBeNull();
@@ -541,6 +543,9 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     const body = el.querySelector('[data-testid="noche-borderless-plan-body"]');
     expect(body?.textContent).toContain('پرواز ماهان');
     expect(body?.textContent).toContain('تمیز بود');
+    expect(body?.textContent).toContain('۲\u066C۰۰۰\u066C۰۰۰');
+    expect(body?.textContent).toContain('۴\u066B۶');
+    expect(body?.textContent).not.toMatch(/[۰-۹],[۰-۹]/);
     expect(body?.textContent).toContain('جاجیگا');
     expect(body?.textContent).toContain('قیمت پایه هر شب');
     expect(body?.textContent).not.toContain('·');

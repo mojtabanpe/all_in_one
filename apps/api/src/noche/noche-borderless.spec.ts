@@ -15,6 +15,7 @@ import {
   isoToJabamaDateNumber,
   NocheStaysClient,
   resolveTourismPlace,
+  summarizeReviews,
 } from './noche-stays.client';
 import type { NocheTravelClient } from './noche-travel.client';
 import { interpretUnderstanding } from './noche-understand.service';
@@ -35,6 +36,18 @@ describe('NocheStaysClient (Jabama + Jajiga)', () => {
     expect(resolveTourismPlace('شمال')?.jabamaSlug).toBe('province-mazandaran');
     expect(isoToJabamaDateNumber('2026-12-17')).toBe(20261217);
     expect(isoToJabamaDateNumber('invalid')).toBeNull();
+  });
+
+  it('turns long repeated comments into a short theme line', () => {
+    const raw =
+      'همه چیز عالی و یکی از بهترین تجربه هامون بود. تمیز و منظره فوق‌العاده بود و دوباره تمیز و منظره را تحسین می‌کنیم.';
+    const lines = summarizeReviews([raw, raw, 'میزبان خیلی خوب برخورد کرد.']);
+    expect(lines.join(' ')).toContain('تمیزی و منظره');
+    expect(lines.join(' ')).not.toContain('بهترین تجربه');
+    expect(lines.some((line) => line.length > 80)).toBe(false);
+    expect(summarizeReviews(['میزبان عالی بود و دسترسی خوب است.'])).toEqual([
+      'میزبان و موقعیت بیشترین تحسین را دارد',
+    ]);
   });
 
   it('merges Jabama (Rial -> Toman, exact date payload) and Jajiga (Toman, CDN image) and caches', async () => {
@@ -534,9 +547,73 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
     ]);
     expect(res.plans?.[0].costToman).toBe(1_900_000 * 2 + 3_200_000 * 2);
     expect(res.plans?.[0].weatherSummary).toContain('آفتابی');
+    expect(res.plans?.[0].weatherSummary).toContain('۱۸');
+    expect(res.plans?.[0].weatherSummary).not.toContain('18');
     expect(res.plans?.[0].stays[0].item.imageUrl).toContain('jajiga.com');
     expect(res.plans?.[2].stays[0].reviewSnippets[0]).toContain('تمیز');
     expect(res.answer).toContain('کیش');
+    expect(res.answer).not.toContain('فرض شد');
+  });
+
+  it('states the defaults when the user skips the clarifying question', async () => {
+    const stays = {
+      reviewSnippets: vi.fn(async () => []),
+      search: vi.fn(async () => ({
+        query: { city: 'کیش' },
+        cityName: 'کیش',
+        items: [
+          {
+            id: 'jj-1',
+            source: 'jajiga' as const,
+            title: 'سوئیت',
+            city: 'کیش',
+            pricePerNightToman: 1_000_000,
+            url: 'https://www.jajiga.com/room/1',
+          },
+        ],
+        lowestPriceToman: 1_000_000,
+        cached: false,
+        warnings: [],
+        fetchedAt: '2026-12-12T10:00:00.000Z',
+      })),
+    } as unknown as NocheStaysClient;
+    const service = new NocheBorderlessService(
+      { chat: vi.fn() } as unknown as AiGateway,
+      {} as NocheShoppingClient,
+      {
+        search: vi.fn(async () => ({ items: [], warnings: [] })),
+        searchRange: vi.fn(),
+      } as unknown as NocheTravelClient,
+      stays,
+      {
+        forecast: vi.fn(async () => ({
+          days: [],
+          warnings: [],
+          cityName: 'کیش',
+        })),
+      } as unknown as NocheWeatherClient,
+      {} as NocheDivarClient,
+      {} as NochePricesClient,
+    );
+    const res = await service.run(
+      'admin-1',
+      {
+        prompt: 'خودت با پیش‌فرض بهینه جواب بده',
+        history: [
+          { role: 'user', content: 'آخر هفته سفر می‌خوام' },
+          {
+            role: 'assistant',
+            content: 'قبل از پیشنهاد باید این‌ها روشن باشد: مقصد کجاست؟',
+          },
+        ],
+      },
+      new Date('2026-12-12T10:00:00Z'),
+    );
+    expect(res.kind).toBe('trip');
+    expect(res.answer).toContain(
+      'فرض شد مقصد کیش و پرواز و مبدأ تهران و ۲ نفر',
+    );
+    expect(res.answer).toContain('برای تغییر بگو');
   });
 
   it('searches a pure product with its budget and does not call shopping for a mixed prompt', async () => {
@@ -566,6 +643,7 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
       new Date('2026-12-12T10:00:00Z'),
     );
     expect(shop.kind).toBe('shopping');
+    expect(shop.answer).not.toContain('بودجه را نگفتی');
     expect(search).toHaveBeenCalledWith(
       expect.objectContaining({ query: 'گوشی', maxPriceToman: 30_000_000 }),
     );

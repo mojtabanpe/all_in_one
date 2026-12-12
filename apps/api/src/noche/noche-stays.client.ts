@@ -774,9 +774,9 @@ export class NocheStaysClient {
   }
 
   /**
-   * Up to two short guest quotes for a stay card (PG-064).
+   * Up to three one-line themes drawn from guest comments (PG-065).
    * Jabama: `reviews[].comment`. Jajiga: `items[].content`.
-   * A missing or blocked page returns no quotes; it never fails the search.
+   * A missing or blocked page returns no lines; it never fails the search.
    */
   async reviewSnippets(item: NocheStayItem): Promise<string[]> {
     try {
@@ -795,7 +795,7 @@ export class NocheStaysClient {
         const payload = (await parseJsonSafe(resp)) as {
           result?: { reviews?: { comment?: string }[] };
         };
-        return clipQuotes(
+        return summarizeReviews(
           (payload.result?.reviews ?? []).map((review) => review.comment),
         );
       }
@@ -813,7 +813,9 @@ export class NocheStaysClient {
       const payload = (await parseJsonSafe(resp)) as {
         items?: { content?: string }[];
       };
-      return clipQuotes((payload.items ?? []).map((review) => review.content));
+      return summarizeReviews(
+        (payload.items ?? []).map((review) => review.content),
+      );
     } catch (error) {
       this.logger.warn(
         `Stay review snippets skipped for ${item.id}: ${
@@ -825,17 +827,47 @@ export class NocheStaysClient {
   }
 }
 
-function clipQuotes(raw: (string | undefined)[]): string[] {
+const REVIEW_THEMES: readonly { label: string; keys: readonly string[] }[] = [
+  { label: 'تمیزی', keys: ['تمیز', 'نظافت'] },
+  { label: 'منظره', keys: ['منظره', 'ویو', 'چشم‌انداز', 'چشم انداز'] },
+  { label: 'میزبان', keys: ['میزبان', 'صاحب‌خانه', 'صاحب خانه'] },
+  { label: 'موقعیت', keys: ['موقعیت', 'دسترسی'] },
+  { label: 'آرامش', keys: ['آرام', 'ساکت'] },
+  { label: 'قیمت', keys: ['قیمت', 'ارزان', 'به‌صرفه', 'به صرفه'] },
+  { label: 'برخورد', keys: ['برخورد', 'مهمان‌نواز', 'مهمان نواز'] },
+];
+
+/** Short unique lines from guest comments. Never returns the raw comment. */
+export function summarizeReviews(raw: (string | undefined)[]): string[] {
   const seen = new Set<string>();
-  const quotes: string[] = [];
+  const comments: string[] = [];
   for (const value of raw) {
     const text = value?.replace(/\s+/g, ' ').trim();
     if (!text || text.length < 8 || seen.has(text)) continue;
     seen.add(text);
-    quotes.push(text.length > 180 ? `${text.slice(0, 177)}…` : text);
-    if (quotes.length === 2) break;
+    comments.push(text);
+    if (comments.length === 8) break;
   }
-  return quotes;
+  if (comments.length === 0) return [];
+  const ranked = REVIEW_THEMES.map((theme) => ({
+    label: theme.label,
+    count: comments.filter((comment) =>
+      theme.keys.some((key) => comment.includes(key)),
+    ).length,
+  }))
+    .filter((theme) => theme.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3);
+  if (ranked.length === 0) {
+    const sentence = comments[0].split(/[.!؟]/)[0]?.trim() || comments[0];
+    return [sentence.length > 48 ? `${sentence.slice(0, 45)}…` : sentence];
+  }
+  if (ranked.length === 1) return [`${ranked[0].label} بیشتر از همه آمده`];
+  const lines = [
+    `${ranked[0].label} و ${ranked[1].label} بیشترین تحسین را دارد`,
+  ];
+  if (ranked[2]) lines.push(`${ranked[2].label} هم چند بار آمده`);
+  return lines;
 }
 
 async function parseJsonSafe(response: Response): Promise<unknown> {
