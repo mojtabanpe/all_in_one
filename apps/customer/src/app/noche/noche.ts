@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpClient, httpResource } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import {
   lucideBedDouble,
@@ -87,7 +88,6 @@ import {
   type NocheSearchSource,
   type NocheTripResult,
 } from './noche-search';
-import { NocheBorderlessPanel } from './noche-borderless';
 import { NocheSession } from './noche-session';
 import { NochePricesPanel } from './noche-prices';
 import {
@@ -156,7 +156,6 @@ const SECONDARY_BTN =
     AioTextarea,
     AioTranslate,
     NgTemplateOutlet,
-    NocheBorderlessPanel,
     NochePreview,
     NochePricesPanel,
   ],
@@ -1307,9 +1306,58 @@ const SECONDARY_BTN =
             </div>
           }
         } @else if (activeTab() === 'borderless') {
-          <customer-noche-borderless
-            (preview)="openPreview($event.title, $event.url)"
-          />
+          <section
+            class="min-w-0 space-y-4 rounded-2xl border border-border bg-card p-4"
+            data-testid="noche-borderless-launcher"
+          >
+            <div class="min-w-0 space-y-1">
+              <h2 class="text-base font-semibold">
+                {{ 'بدون مرز' | aioTranslate }}
+              </h2>
+              <p class="text-sm leading-6 text-muted-foreground">
+                {{
+                  'اولین درخواست را بنویس. گفت‌وگو به صفحهٔ جدا می‌رود و ادامه همان‌جا می‌ماند.'
+                    | aioTranslate
+                }}
+              </p>
+            </div>
+            <form class="space-y-3" (submit)="openBorderlessDraft($event)">
+              <textarea
+                aioTextarea
+                rows="2"
+                data-testid="noche-borderless-launcher-input"
+                class="block max-h-44 min-h-20 w-full min-w-0 resize-none leading-relaxed"
+                [placeholder]="
+                  'مثلاً: مقصد را خودت پیشنهاد بده؛ با ماشین می‌روم'
+                    | aioTranslate
+                "
+                [value]="borderlessDraft()"
+                (input)="borderlessDraft.set($any($event.target).value)"
+              ></textarea>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  aioBtn
+                  type="submit"
+                  class="min-h-11 gap-2"
+                  data-testid="noche-borderless-launcher-submit"
+                  [disabled]="!borderlessDraft().trim()"
+                >
+                  <aio-icon name="lucideSend" size="sm" />
+                  <span>{{ 'ادامه در صفحهٔ جدا' | aioTranslate }}</span>
+                </button>
+                <button
+                  aioBtn
+                  type="button"
+                  variant="outline"
+                  class="min-h-11"
+                  data-testid="noche-borderless-open"
+                  (click)="openBorderlessPage()"
+                >
+                  {{ 'باز کردن صفحهٔ بدون مرز' | aioTranslate }}
+                </button>
+              </div>
+            </form>
+          </section>
         } @else {
           <customer-noche-prices
             [highlight]="priceHighlight()"
@@ -1902,6 +1950,7 @@ const SECONDARY_BTN =
 export class NochePage {
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
+  private readonly router = inject(Router);
   private readonly assistant = inject(AssistantStore);
   /** Kept while the user visits other tabs (PG-051). */
   private readonly session = inject(NocheSession).for(
@@ -2011,6 +2060,7 @@ export class NochePage {
 
   protected readonly priceHighlight = this.session.priceHighlight;
   protected readonly pricesReloadKey = signal(0);
+  protected readonly borderlessDraft = signal('');
 
   protected readonly shownResult = computed(() =>
     this.activeTab() === 'shopping'
@@ -2093,7 +2143,7 @@ export class NochePage {
     const text = this.prompt().trim();
     if (!text || this.thinking() || this.searching()) return;
     if (this.activeTab() === 'borderless') {
-      this.session.pendingBorderlessPrompt.set(text);
+      this.leaveForBorderless(text);
       return;
     }
     this.conversation.set(text);
@@ -2239,7 +2289,7 @@ export class NochePage {
         this.answer.set('');
         this.understood.set(result.summary);
         this.activeTab.set('borderless');
-        this.session.pendingBorderlessPrompt.set(result.prompt);
+        this.leaveForBorderless(result.prompt);
         return;
       case 'prices':
         this.question.set(null);
@@ -2606,6 +2656,26 @@ export class NochePage {
 
   protected canPreview(url: string): boolean {
     return previewableUrl(url) !== null;
+  }
+
+  /** Hands the first borderless prompt to its own page and continues there. */
+  private leaveForBorderless(text: string): void {
+    const prompt = text.trim();
+    if (prompt) this.session.pendingBorderlessPrompt.set(prompt);
+    this.borderlessDraft.set('');
+    this.prompt.set('');
+    void this.router.navigate(['/noche/borderless']);
+  }
+
+  protected openBorderlessDraft(event: Event): void {
+    event.preventDefault();
+    const text = this.borderlessDraft().trim();
+    if (!text) return;
+    this.leaveForBorderless(text);
+  }
+
+  protected openBorderlessPage(): void {
+    void this.router.navigate(['/noche/borderless']);
   }
 
   /** Opens the store page inside the app, only on the user's request. */
