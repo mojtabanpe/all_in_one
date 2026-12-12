@@ -207,6 +207,64 @@ describe('decideBorderless', () => {
     expect(decision.kind).toBe('shopping');
   });
 
+  it('asks which northern city and how to travel instead of guessing', () => {
+    const decision = decideBorderless({
+      prompt: 'مسخوام برم شمال اخز هفته',
+      today,
+    });
+    expect(decision.kind).toBe('clarify');
+    if (decision.kind !== 'clarify') return;
+    expect(decision.clarification.missing).toEqual(
+      expect.arrayContaining(['destination', 'transport', 'origin', 'party']),
+    );
+    expect(decision.clarification.missing).not.toContain('dates');
+    expect(decision.clarification.question).toContain('کدام شهر شمال');
+    expect(decision.clarification.question).toContain('قطار');
+  });
+
+  it('keeps a named northern city after the question and does not switch to Kish', () => {
+    const decision = decideBorderless({
+      prompt: 'رامسر با قطار از تهران، ۲ نفر',
+      today,
+      history: [
+        { role: 'user', content: 'مسخوام برم شمال اخز هفته' },
+        {
+          role: 'assistant',
+          content:
+            'قبل از پیشنهاد باید این‌ها روشن باشد: مقصد کدام شهر شمال است؟',
+        },
+      ],
+    });
+    expect(decision.kind).toBe('trip');
+    if (decision.kind !== 'trip') return;
+    expect(decision.slots.destination).toBe('رامسر');
+    expect(decision.slots.transport).toBe('train');
+    expect(decision.slots.origin).toBe('تهران');
+    expect(decision.slots.partySize).toBe(2);
+    expect(decision.assumptions).not.toContain('مقصد کیش');
+  });
+
+  it('states Ramsar when a north trip is skipped', () => {
+    const decision = decideBorderless({
+      prompt: 'خودت انتخاب کن',
+      today,
+      history: [
+        { role: 'user', content: 'مسخوام برم شمال اخز هفته' },
+        {
+          role: 'assistant',
+          content:
+            'قبل از پیشنهاد باید این‌ها روشن باشد: مقصد کدام شهر شمال است؟',
+        },
+      ],
+    });
+    expect(decision.kind).toBe('trip');
+    if (decision.kind !== 'trip') return;
+    expect(decision.slots.destination).toBe('رامسر');
+    expect(decision.slots.transport).toBe('train');
+    expect(decision.assumptions).toContain('مقصد رامسر');
+    expect(decision.assumptions).toContain('قطار');
+  });
+
   it('does not force a dollar or shopping follow-up into the trip defaults', () => {
     const history = [
       { role: 'user' as const, content: 'آخر هفته سفر می‌خوام' },
