@@ -8,6 +8,7 @@ import {
   type NocheDivarQuery,
   type NochePriceId,
   type NocheShoppingQuery,
+  type NocheStaysQuery,
   type NocheSuggestion,
   type NocheSuggestionsResult,
   type NocheTab,
@@ -25,6 +26,7 @@ import { normalizeDateText, parseTravelDates } from './noche-dates';
 export type NocheHistoryEntry =
   | { domain: 'shopping'; query: NocheShoppingQuery }
   | { domain: 'travel'; query: NocheTravelQuery & { dateTo?: string } }
+  | { domain: 'stays'; query: NocheStaysQuery }
   | { domain: 'divar'; query: NocheDivarQuery }
   | { domain: 'prices'; query: { ids?: NochePriceId[] } };
 
@@ -84,6 +86,9 @@ export function historyKey(entry: NocheHistoryEntry): string {
     case 'travel':
       key = `travel|${entry.query.mode}|${n(entry.query.origin)}|${n(entry.query.destination)}`;
       break;
+    case 'stays':
+      key = `stays|${n(entry.query.city)}|${entry.query.maxPriceToman ?? ''}`;
+      break;
     case 'divar':
       key = `divar|${n(entry.query.query)}|${n(entry.query.city)}|${entry.query.category ?? ''}|${entry.query.maxPriceToman ?? ''}`;
       break;
@@ -133,6 +138,10 @@ export function suggestionText(
         q.passengers && q.passengers > 1 ? ` برای ${fa(q.passengers)} نفر` : '';
       return `${MODE_FA[q.mode]} ${q.origin} به ${q.destination} ${travelWhen(q, searchedOn)}${pax}`;
     }
+    case 'stays': {
+      const max = entry.query.maxPriceToman;
+      return `اقامتگاه در ${entry.query.city}${max ? ` تا ${tomanText(max)}` : ''}`;
+    }
     case 'divar': {
       const max = entry.query.maxPriceToman;
       return `${entry.query.query} در ${entry.query.city}${max ? ` تا ${tomanText(max)}` : ''}`;
@@ -160,6 +169,11 @@ function anchors(entry: NocheHistoryEntry): string[] {
       return [
         normalizeSearchText(entry.query.origin),
         normalizeSearchText(entry.query.destination),
+      ];
+    case 'stays':
+      return [
+        normalizeSearchText(entry.query.city),
+        ...budget(entry.query.maxPriceToman),
       ];
     case 'divar':
       return [
@@ -202,6 +216,7 @@ function toEntry(row: HistoryRow): NocheHistoryEntry | null {
   switch (row.domain) {
     case 'shopping':
     case 'travel':
+    case 'stays':
     case 'divar':
     case 'prices':
       return { domain: row.domain, query } as NocheHistoryEntry;

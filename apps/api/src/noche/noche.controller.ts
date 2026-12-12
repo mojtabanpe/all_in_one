@@ -17,6 +17,9 @@ import { type AuthUser, CurrentUser, Roles } from '@all-in-one/api/auth';
 import {
   type CreateNocheWatchInput,
   createNocheWatchSchema,
+  type NocheBorderlessRequest,
+  nocheBorderlessRequestSchema,
+  type NocheBorderlessResponse,
   type NocheDivarQuery,
   nocheDivarQuerySchema,
   type NocheDivarResult,
@@ -27,6 +30,9 @@ import {
   type NocheShoppingQuery,
   nocheShoppingQuerySchema,
   type NocheShoppingResult,
+  type NocheStaysQuery,
+  nocheStaysQuerySchema,
+  type NocheStaysResult,
   type NocheSuggestionsResult,
   type NocheTravelQuery,
   nocheTravelQuerySchema,
@@ -38,12 +44,16 @@ import {
   nocheUnderstandSchema,
   type NocheUnderstanding,
   type NocheWatchDto,
+  type NocheWeatherQuery,
+  nocheWeatherQuerySchema,
+  type NocheWeatherResult,
   type UpdateNochePricePrefsInput,
   updateNochePricePrefsSchema,
   type UpdateNocheWatchInput,
   updateNocheWatchSchema,
 } from '@all-in-one/shared/schemas';
 import { NocheAccessGuard } from './noche-access';
+import { NocheBorderlessService } from './noche-borderless.service';
 import { NocheDivarClient } from './noche-divar.client';
 import { NocheHistoryService } from './noche-history.service';
 import { NochePreviewService } from './noche-preview.service';
@@ -53,9 +63,11 @@ import {
 } from './noche-price-prefs.service';
 import { NochePricesClient } from './noche-prices.client';
 import { NocheShoppingClient } from './noche-shopping.client';
+import { NocheStaysClient } from './noche-stays.client';
 import { NocheTravelClient } from './noche-travel.client';
 import { NocheUnderstandService } from './noche-understand.service';
 import { NocheWatchService } from './noche-watch.service';
+import { NocheWeatherClient } from './noche-weather.client';
 
 @Controller('noche')
 @UseGuards(NocheAccessGuard)
@@ -70,6 +82,9 @@ export class NocheController {
     private readonly history: NocheHistoryService,
     private readonly preview: NochePreviewService,
     private readonly pricePrefs: NochePricePrefsService,
+    private readonly stays: NocheStaysClient,
+    private readonly weather: NocheWeatherClient,
+    private readonly borderless: NocheBorderlessService,
   ) {}
 
   /** Our own AI step: plain text in, a clean store query or one short question out (PG-044). */
@@ -169,6 +184,45 @@ export class NocheController {
       result.items.length,
     );
     return result;
+  }
+
+  /** Iranian tourism stays & villas on Jabama and Jajiga, read-only (PG-063). */
+  @Post('search/stays')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  async searchStays(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: nocheStaysQuerySchema }) input: NocheStaysQuery,
+  ): Promise<NocheStaysResult> {
+    const result = await this.stays.search(input);
+    await this.history.record(
+      user.id,
+      { domain: 'stays', query: input },
+      result.items.length,
+    );
+    return result;
+  }
+
+  /** Weather forecast for an Iranian city over a date window (PG-063). */
+  @Post('search/weather')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  searchWeather(
+    @Body({ schema: nocheWeatherQuerySchema }) input: NocheWeatherQuery,
+  ): Promise<NocheWeatherResult> {
+    return this.weather.forecast(input);
+  }
+
+  /** «بدون مرز» autonomous AI orchestrator: decides which Iranian services to call (PG-063). */
+  @Post('borderless')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  runBorderless(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: nocheBorderlessRequestSchema })
+    input: NocheBorderlessRequest,
+  ): Promise<NocheBorderlessResponse> {
+    return this.borderless.run(user.id, input);
   }
 
   /** Gold, coin and currency rates with per-account cards & sources (PG-047 & PG-057). */

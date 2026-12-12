@@ -17,12 +17,31 @@ export function canAccessNocheRole(
 /** Searchable areas that can also be pinned as watch cards. PG-047 adds Divar. */
 export const NOCHE_DOMAINS = ['shopping', 'travel', 'divar'] as const;
 export type NocheDomain = (typeof NOCHE_DOMAINS)[number];
-/** Tabs in the Noocheh page: the searchable domains plus gold and currency prices. */
-export const NOCHE_TABS = [...NOCHE_DOMAINS, 'prices'] as const;
+/** Tabs in the Noocheh page: searchable domains, stays, gold/currency prices, and Borderless AI (PG-063). */
+export const NOCHE_TABS = [
+  ...NOCHE_DOMAINS,
+  'stays',
+  'prices',
+  'borderless',
+] as const;
 export type NocheTab = (typeof NOCHE_TABS)[number];
 
 export const NOCHE_SHOPPING_SOURCES = ['digikala', 'torob'] as const;
 export type NocheShoppingSource = (typeof NOCHE_SHOPPING_SOURCES)[number];
+
+export const NOCHE_STAY_SOURCES = ['jabama', 'jajiga'] as const;
+export type NocheStaySource = (typeof NOCHE_STAY_SOURCES)[number];
+
+export const NOCHE_WEATHER_KINDS = [
+  'sunny',
+  'partly_cloudy',
+  'cloudy',
+  'fog',
+  'rain',
+  'snow',
+  'storm',
+] as const;
+export type NocheWeatherKind = (typeof NOCHE_WEATHER_KINDS)[number];
 
 export const NOCHE_TRAVEL_MODES = ['flight', 'train', 'bus'] as const;
 export type NocheTravelMode = (typeof NOCHE_TRAVEL_MODES)[number];
@@ -126,6 +145,53 @@ export const nocheDivarQuerySchema = z.object({
   personalOnly: z.optional(z.boolean()),
 });
 export type NocheDivarQuery = z.infer<typeof nocheDivarQuerySchema>;
+
+/** Iranian stays & tourism accommodation search (Jabama & Jajiga, PG-063). */
+export const nocheStaysQuerySchema = z.object({
+  city: z.string().check(z.trim(), z.minLength(2), z.maxLength(60)),
+  /** Optional check-in date (Gregorian ISO YYYY-MM-DD, Tehran day). */
+  checkIn: z.optional(z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/))),
+  /** Optional check-out date (Gregorian ISO YYYY-MM-DD, Tehran day). */
+  checkOut: z.optional(z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/))),
+  guests: z.optional(z.number().check(z.int(), z.minimum(1), z.maximum(20))),
+  minPriceToman: z.optional(priceTomanField),
+  maxPriceToman: z.optional(priceTomanField),
+  sources: z.optional(
+    z
+      .array(z.enum(NOCHE_STAY_SOURCES))
+      .check(z.minLength(1), z.maxLength(NOCHE_STAY_SOURCES.length)),
+  ),
+  sort: z.optional(z.enum(['relevance', 'cheapest', 'rating'])),
+  limit: z.optional(z.number().check(z.int(), z.minimum(1), z.maximum(12))),
+});
+export type NocheStaysQuery = z.infer<typeof nocheStaysQuerySchema>;
+
+/** Weather forecast for an Iranian city over a date window (up to 16 days ahead, PG-063). */
+export const nocheWeatherQuerySchema = z.object({
+  city: z.string().check(z.trim(), z.minLength(2), z.maxLength(60)),
+  /** Start date YYYY-MM-DD (defaults to today in Tehran). */
+  dateFrom: z.optional(z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/))),
+  /** End date YYYY-MM-DD (defaults to 2 days after dateFrom). */
+  dateTo: z.optional(z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/))),
+});
+export type NocheWeatherQuery = z.infer<typeof nocheWeatherQuerySchema>;
+
+export const nocheBorderlessTurnSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string().check(z.trim(), z.minLength(1), z.maxLength(4000)),
+});
+export type NocheBorderlessTurn = z.infer<typeof nocheBorderlessTurnSchema>;
+
+/** Borderless («بدون مرز») autonomous multi-source Iranian assistant request (PG-063). */
+export const nocheBorderlessRequestSchema = z.object({
+  prompt: z.string().check(z.trim(), z.minLength(1), z.maxLength(1000)),
+  history: z.optional(
+    z.array(nocheBorderlessTurnSchema).check(z.maxLength(10)),
+  ),
+});
+export type NocheBorderlessRequest = z.infer<
+  typeof nocheBorderlessRequestSchema
+>;
 
 export const createNocheWatchSchema = z.object({
   domain: z.enum(NOCHE_DOMAINS),
@@ -259,6 +325,93 @@ export interface NocheDivarResult {
   items: NocheDivarItem[];
   lowestPriceToman: number | null;
   cached: boolean;
+  warnings: string[];
+  fetchedAt: string;
+}
+
+export interface NocheStayItem {
+  id: string;
+  source: NocheStaySource;
+  title: string;
+  city: string;
+  province?: string;
+  /** Per-night price in Toman. */
+  pricePerNightToman: number;
+  /** Source-provided total price summary when date-specific pricing was returned (e.g. Jabama). */
+  totalPriceText?: string;
+  /** True when the upstream site checked availability & exact pricing for the requested dates. */
+  dateSpecificPrice?: boolean;
+  rating?: number;
+  reviewsCount?: number;
+  guestsBase?: number;
+  guestsMax?: number;
+  bedrooms?: number;
+  imageUrl?: string;
+  url: string;
+}
+
+export interface NocheStaysResult {
+  query: NocheStaysQuery;
+  cityName: string;
+  checkInJalali?: string;
+  checkOutJalali?: string;
+  items: NocheStayItem[];
+  lowestPriceToman: number | null;
+  cached: boolean;
+  warnings: string[];
+  fetchedAt: string;
+}
+
+export interface NocheWeatherDay {
+  /** Gregorian ISO YYYY-MM-DD (Tehran day). */
+  date: string;
+  /** Persian calendar label, e.g. «پنجشنبه ۲۶ آذر». */
+  jalaliDate: string;
+  tempMinC: number;
+  tempMaxC: number;
+  /** Short Persian weather description, e.g. «آفتابی», «نیمه‌ابری», «بارانی». */
+  conditionFa: string;
+  conditionKind: NocheWeatherKind;
+  precipitationProbPercent?: number;
+  windSpeedKmh?: number;
+}
+
+export interface NocheWeatherResult {
+  query: NocheWeatherQuery;
+  cityName: string;
+  latitude?: number;
+  longitude?: number;
+  days: NocheWeatherDay[];
+  cached: boolean;
+  warnings: string[];
+  fetchedAt: string;
+}
+
+export type NocheBorderlessSource =
+  'stays' | 'weather' | 'travel' | 'shopping' | 'divar' | 'prices';
+
+export interface NocheBorderlessToolCall {
+  id: string;
+  tool: string;
+  source: NocheBorderlessSource;
+  /** Short Persian badge label describing what Noche queried, e.g. «اقامتگاه کیش (جاباما و جاجیگا)». */
+  label: string;
+  status: 'ok' | 'empty' | 'error';
+  itemCount: number;
+  error?: string;
+}
+
+export interface NocheBorderlessResponse {
+  /** Synthesized Persian recommendation grounded in the live Iranian tool calls. */
+  answer: string;
+  /** Transparent list of every Iranian source Noche autonomously decided to query. */
+  calls: NocheBorderlessToolCall[];
+  stays: NocheStaysResult[];
+  weather: NocheWeatherResult[];
+  travel: (NocheTravelResult | NocheTravelRangeResult)[];
+  shopping: NocheShoppingResult[];
+  divar: NocheDivarResult[];
+  prices?: NochePricesResult;
   warnings: string[];
   fetchedAt: string;
 }
@@ -510,8 +663,15 @@ export type NocheUnderstanding =
       /** Shown when the range was cut to MAX_NOCHE_TRAVEL_RANGE_DAYS. */
       note?: string;
     }
+  | {
+      kind: 'stays';
+      summary: string;
+      stays: NocheStaysQuery;
+      includeWeather?: boolean;
+    }
   | { kind: 'divar'; summary: string; divar: NocheDivarQuery }
   | { kind: 'prices'; summary: string; ids?: NochePriceId[] }
+  | { kind: 'borderless'; summary: string; prompt: string }
   | { kind: 'clarify'; question: string; domain?: NocheTab }
   | { kind: 'unsupported'; message: string };
 
@@ -548,6 +708,8 @@ export const NOCHE_PREVIEW_HOSTS = [
   'torob.com',
   'alibaba.ir',
   'divar.ir',
+  'jabama.com',
+  'jajiga.com',
   'tgju.org',
   'bonbast.com',
   'alanchand.com',

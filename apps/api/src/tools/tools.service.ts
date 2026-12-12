@@ -36,8 +36,10 @@ import { NocheAccessService } from '../noche/noche-access';
 import { NocheDivarClient } from '../noche/noche-divar.client';
 import { NochePricesClient } from '../noche/noche-prices.client';
 import { NocheShoppingClient } from '../noche/noche-shopping.client';
+import { NocheStaysClient } from '../noche/noche-stays.client';
 import { NocheTravelClient } from '../noche/noche-travel.client';
 import { NocheWatchService } from '../noche/noche-watch.service';
+import { NocheWeatherClient } from '../noche/noche-weather.client';
 import { englishTools } from './english-tools';
 import { expensesTools } from './expenses-tools';
 import { healthBodyTools } from './health-body-tools';
@@ -78,6 +80,8 @@ export class ToolsService {
     private readonly nocheAccess: NocheAccessService,
     private readonly nocheShopping: NocheShoppingClient,
     private readonly nocheTravel: NocheTravelClient,
+    private readonly nocheStays: NocheStaysClient,
+    private readonly nocheWeather: NocheWeatherClient,
     private readonly nocheWatches: NocheWatchService,
     private readonly nocheDivar: NocheDivarClient,
     private readonly nochePrices: NochePricesClient,
@@ -257,6 +261,8 @@ export class ToolsService {
         access: this.nocheAccess,
         shopping: this.nocheShopping,
         travel: this.nocheTravel,
+        stays: this.nocheStays,
+        weather: this.nocheWeather,
         watches: this.nocheWatches,
         divar: this.nocheDivar,
         prices: this.nochePrices,
