@@ -15,6 +15,21 @@ model GrowthEvent {
   @@map("growth_events")
 }
 
+/// One browser opening one exact campaign link on one Tehran day.
+/// The daily visit row cannot store a second source, so this table keeps the link itself.
+model GrowthCampaignTouch {
+  visitorId String   @db.Uuid
+  day       String   @db.VarChar(10)
+  source    String   @db.VarChar(200)
+  medium    String   @db.VarChar(200)
+  campaign  String   @db.VarChar(200)
+  createdAt DateTime @default(now())
+
+  @@id([visitorId, day, source, medium, campaign])
+  @@index([day, source, medium, campaign])
+  @@map("growth_campaign_touches")
+}
+
 enum GrowthAdminReport {
   SUMMARY
   CAMPAIGNS

@@ -253,16 +253,27 @@ export interface GrowthCampaignMetrics {
   eligibleSignupVisitors: number;
   threeDaySignupVisitors: number;
 }
+export interface GrowthCampaignRow extends GrowthCampaignMetrics {
+  source: string | null;
+  medium: string | null;
+  campaign: string | null;
+}
+
 export interface GrowthCampaignReport {
   windowDays: number;
   from: string;
   to: string;
   totals: GrowthCampaignMetrics;
-  rows: (GrowthCampaignMetrics & {
-    source: string | null;
-    medium: string | null;
-    campaign: string | null;
-  })[];
+  rows: GrowthCampaignRow[];
+  /**
+   * Present only when a source, medium or campaign filter is set.
+   * Browsers that opened that exact link, including ones whose first visit was somewhere else.
+   * `landingVisitors` here is the link open, not the first-touch landing.
+   */
+  linkOpens?: {
+    totals: GrowthCampaignMetrics;
+    rows: GrowthCampaignRow[];
+  };
 }
 
 /** Days without activity after which a signed-up browser counts as churned. */

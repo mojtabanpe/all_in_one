@@ -95,6 +95,11 @@ describe('Campaign report CSV', () => {
         reader.readAsText(blob);
       });
       const lines = csv.split('\r\n');
+      expect(
+        (fixture.nativeElement as HTMLElement).textContent?.includes(
+          'ورود از همین لینک',
+        ),
+      ).toBe(false);
       expect(lines[0]).toMatch(/,"row_type"$/);
       expect(lines).toHaveLength(hasRows ? 3 : 2);
       if (hasRows)

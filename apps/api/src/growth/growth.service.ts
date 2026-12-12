@@ -123,14 +123,33 @@ export class GrowthService {
   }
 
   async record(input: GrowthEventInput): Promise<void> {
+    const day = dayAt(new Date());
     await this.prisma.growthEvent.createMany({
       data: [
         {
           visitorId: input.visitorId,
           name: input.name,
           language: input.language,
-          day: dayAt(new Date()),
+          day,
           ...(input.campaign ? { campaign: input.campaign } : {}),
+        },
+      ],
+      skipDuplicates: true,
+    });
+    // A second link the same day must still count: the visit row keeps only the first source.
+    const campaign = input.campaign;
+    const source = campaign?.utm_source ?? '';
+    const medium = campaign?.utm_medium ?? '';
+    const name = campaign?.utm_campaign ?? '';
+    if (!source && !medium && !name) return;
+    await this.prisma.growthCampaignTouch.createMany({
+      data: [
+        {
+          visitorId: input.visitorId,
+          day,
+          source,
+          medium,
+          campaign: name,
         },
       ],
       skipDuplicates: true,
@@ -223,10 +242,122 @@ export class GrowthService {
       eligibleSignupVisitors: Number(row?.eligible ?? 0),
       threeDaySignupVisitors: Number(row?.retained ?? 0),
     });
-    return {
+    const report: GrowthCampaignReport = {
       windowDays,
       from: since,
       to: until,
+      totals: metrics(rows.find((row) => row.level === 7)),
+      rows: rows
+        .filter((row) => row.level === 0)
+        .map((row) => ({
+          source: row.source,
+          medium: row.medium,
+          campaign: row.campaign,
+          ...metrics(row),
+        })),
+    };
+    if (filter.source || filter.medium || filter.campaign) {
+      report.linkOpens = await this.linkOpens(filter, since, until, today);
+    }
+    return report;
+  }
+
+  /**
+   * Browsers that opened the filtered link, even when an earlier visit that window
+   * already claimed first-touch. The open count is every such browser; later funnel
+   * numbers are what those browsers did in the same window.
+   */
+  private async linkOpens(
+    filter: GrowthCampaignFilter,
+    since: string,
+    until: string,
+    today: string,
+  ): Promise<GrowthCampaignReport['linkOpens']> {
+    const rows = await this.prisma.$queryRaw<
+      {
+        level: number;
+        source: string | null;
+        medium: string | null;
+        campaign: string | null;
+        landing: bigint;
+        started: bigint;
+        completed: bigint;
+        active: bigint;
+        first_review: bigint;
+        eligible: bigint;
+        retained: bigint;
+      }[]
+    >`
+      WITH tagged AS (
+        SELECT DISTINCT "visitorId", source, medium, campaign FROM (
+          SELECT "visitorId",
+            NULLIF("source", '') AS source,
+            NULLIF("medium", '') AS medium,
+            NULLIF("campaign", '') AS campaign
+          FROM growth_campaign_touches
+          WHERE day >= ${since} AND day <= ${until}
+            AND (${filter.source ?? null}::text IS NULL OR "source" = ${filter.source ?? null})
+            AND (${filter.medium ?? null}::text IS NULL OR "medium" = ${filter.medium ?? null})
+            AND (${filter.campaign ?? null}::text IS NULL OR "campaign" = ${filter.campaign ?? null})
+          UNION ALL
+          SELECT e."visitorId",
+            NULLIF(e.campaign->>'utm_source', ''),
+            NULLIF(e.campaign->>'utm_medium', ''),
+            NULLIF(e.campaign->>'utm_campaign', '')
+          FROM growth_events e
+          WHERE e.day >= ${since} AND e.day <= ${until}
+            AND e.campaign IS NOT NULL
+            AND (${filter.source ?? null}::text IS NULL OR e.campaign->>'utm_source' = ${filter.source ?? null})
+            AND (${filter.medium ?? null}::text IS NULL OR e.campaign->>'utm_medium' = ${filter.medium ?? null})
+            AND (${filter.campaign ?? null}::text IS NULL OR e.campaign->>'utm_campaign' = ${filter.campaign ?? null})
+        ) raw
+      ), selected AS (
+        SELECT t.* FROM tagged t
+        WHERE NOT EXISTS (
+          SELECT 1 FROM growth_events qa
+          WHERE qa."visitorId" = t."visitorId" AND qa.day <= ${until}
+            AND LOWER(qa.campaign->>'utm_source') IN ('qa', 'test', 'roadmap_check')
+        )
+      ), events AS (
+        SELECT * FROM growth_events WHERE day >= ${since} AND day <= ${until}
+      ), signups AS (
+        SELECT e."visitorId", MIN(e.day::date) AS day
+        FROM events e JOIN selected f USING ("visitorId")
+        WHERE e.name = 'signup_completed'
+        GROUP BY e."visitorId"
+      ), mature AS (
+        SELECT s."visitorId", COUNT(DISTINCT a.day) AS active_days
+        FROM signups s LEFT JOIN events a ON a."visitorId" = s."visitorId"
+          AND a.name = 'active_day'
+          AND a.day BETWEEN s.day::text AND (s.day + 6)::text
+        WHERE s.day + 6 <= LEAST(${until}::date, ${today}::date - 1)
+        GROUP BY s."visitorId"
+      )
+      SELECT GROUPING(f.source, f.medium, f.campaign) AS level,
+        f.source, f.medium, f.campaign,
+        COUNT(DISTINCT f."visitorId") AS landing,
+        COUNT(DISTINCT e."visitorId") FILTER (WHERE e.name = 'signup_started') AS started,
+        COUNT(DISTINCT e."visitorId") FILTER (WHERE e.name = 'signup_completed') AS completed,
+        COUNT(DISTINCT e."visitorId") FILTER (WHERE e.name IN ('active_day', 'first_task_created', 'first_review_completed', 'first_health_logged')) AS active,
+        COUNT(DISTINCT e."visitorId") FILTER (WHERE e.name = 'first_review_completed') AS first_review,
+        COUNT(DISTINCT m."visitorId") AS eligible,
+        COUNT(DISTINCT m."visitorId") FILTER (WHERE m.active_days >= 3) AS retained
+      FROM selected f LEFT JOIN events e ON e."visitorId" = f."visitorId"
+      LEFT JOIN mature m ON m."visitorId" = f."visitorId"
+      GROUP BY GROUPING SETS ((f.source, f.medium, f.campaign), ())
+      ORDER BY level DESC, landing DESC, completed DESC,
+        f.source NULLS LAST, f.medium NULLS LAST, f.campaign NULLS LAST LIMIT 21
+    `;
+    const metrics = (row?: (typeof rows)[number]) => ({
+      landingVisitors: Number(row?.landing ?? 0),
+      signupVisitors: Number(row?.started ?? 0),
+      completedSignupVisitors: Number(row?.completed ?? 0),
+      activeVisitors: Number(row?.active ?? 0),
+      firstReviewVisitors: Number(row?.first_review ?? 0),
+      eligibleSignupVisitors: Number(row?.eligible ?? 0),
+      threeDaySignupVisitors: Number(row?.retained ?? 0),
+    });
+    return {
       totals: metrics(rows.find((row) => row.level === 7)),
       rows: rows
         .filter((row) => row.level === 0)

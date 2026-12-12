@@ -23,6 +23,9 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
         await prisma.growthEvent.deleteMany({
           where: { visitorId: { in: ids } },
         });
+        await prisma.growthCampaignTouch.deleteMany({
+          where: { visitorId: { in: ids } },
+        });
         await prisma.$disconnect();
       }
     });
@@ -438,10 +441,55 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
       });
       const report = await service.campaigns({ source: tag });
       expect(report.totals.landingVisitors).toBe(25);
+      expect(report.linkOpens?.totals.landingVisitors).toBe(25);
       expect(report.rows).toHaveLength(20);
       expect(
         report.rows.reduce((sum, row) => sum + row.landingVisitors, 0),
       ).toBe(20);
+    });
+
+    it('counts a later direct-message link even when the first visit that day had no campaign', async () => {
+      const id = visitor();
+      const campaign = `igdm_${randomUUID()}`;
+      await prisma.growthEvent.createMany({
+        data: [
+          event(id, 'landing_view', 0),
+          event(id, 'signup_completed', 0, undefined, 1),
+        ],
+      });
+      await service.record({
+        visitorId: id,
+        name: 'landing_view',
+        language: 'fa',
+        campaign: {
+          utm_source: source,
+          utm_medium: 'dm',
+          utm_campaign: campaign,
+        },
+      });
+      const report = await service.campaigns({
+        source,
+        medium: 'dm',
+        campaign,
+      });
+      expect(report.rows).toEqual([]);
+      expect(report.linkOpens?.totals).toEqual({
+        landingVisitors: 1,
+        signupVisitors: 0,
+        completedSignupVisitors: 1,
+        activeVisitors: 0,
+        firstReviewVisitors: 0,
+        eligibleSignupVisitors: 0,
+        threeDaySignupVisitors: 0,
+      });
+      expect(report.linkOpens?.rows).toEqual([
+        {
+          source,
+          medium: 'dm',
+          campaign,
+          ...report.linkOpens?.totals,
+        },
+      ]);
     });
   },
 );
