@@ -146,6 +146,40 @@ describe('Growth data boundaries', () => {
     }
   });
 
+  it('keeps a same-day link open when the daily visit already exists', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-06T21:00:00Z'));
+    try {
+      const touch = vi.fn().mockResolvedValue({ count: 1 });
+      const service = new GrowthService({
+        growthEvent: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        growthCampaignTouch: { createMany: touch },
+      } as never);
+      await service.record({
+        ...event,
+        campaign: {
+          utm_source: 'instagram',
+          utm_medium: 'dm',
+          utm_campaign: 'igdm_teacher_zehi',
+        },
+      });
+      expect(touch).toHaveBeenCalledWith({
+        data: [
+          {
+            visitorId: event.visitorId,
+            day: '2026-11-07',
+            source: 'instagram',
+            medium: 'dm',
+            campaign: 'igdm_teacher_zehi',
+          },
+        ],
+        skipDuplicates: true,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('returns only aggregate counts and labels the 30-day window', async () => {
     const query = vi
       .fn()

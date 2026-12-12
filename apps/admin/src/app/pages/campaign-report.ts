@@ -55,7 +55,7 @@ import { API_BASE_URL } from '@all-in-one/web/shared';
       </h2>
       <p class="text-sm leading-7 text-muted-foreground">
         {{
-          'اولین منبع ثبت‌شدهٔ هر مرورگر در بازهٔ انتخابی، بر اساس روزهای تهران. فیلترها با مقدار کامل و دقیق تطبیق داده می‌شوند؛ خالی یعنی همه. ثبت‌نام و فعالیت بعدی همان مرورگر هم در نتیجه حساب می‌شود.'
+          'اولین منبع ثبت‌شدهٔ هر مرورگر در بازهٔ انتخابی، بر اساس روزهای تهران. فیلترها با مقدار کامل و دقیق تطبیق داده می‌شوند؛ خالی یعنی همه. ثبت‌نام و فعالیت بعدی همان مرورگر هم در نتیجه حساب می‌شود. با فیلتر، بخش پایین ورود از خود همان لینک را جدا نشان می‌دهد.'
             | aioTranslate
         }}
       </p>
@@ -297,6 +297,119 @@ import { API_BASE_URL } from '@all-in-one/web/shared';
             "
           ></div>
         }
+        @if (report.value().linkOpens; as opens) {
+          <h3 class="text-lg font-semibold">
+            {{ 'ورود از همین لینک' | aioTranslate }}
+          </h3>
+          <p class="text-sm leading-7 text-muted-foreground">
+            {{
+              'مرورگرهایی که خود این لینک را باز کرده‌اند، حتی اگر قبلاً از جای دیگری آمده باشند. ورود یعنی باز شدن لینک؛ ثبت‌نام، فعالیت و مرور کارت کار بعدی همان مرورگر در همین بازه است.'
+                | aioTranslate
+            }}
+          </p>
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            @for (tile of linkTiles(opens.totals); track tile.label) {
+              <section aioCard size="sm">
+                <div
+                  aioCardHeading
+                  [title]="locale.number(tile.value)"
+                  [description]="tile.label | aioTranslate"
+                  [level]="3"
+                  titleClass="text-2xl"
+                ></div>
+              </section>
+            }
+            <section aioCard size="sm">
+              <div
+                aioCardHeading
+                [title]="firstWeekProgress(opens.totals)"
+                [description]="'فعالیت در سه روز از هفتهٔ اول' | aioTranslate"
+                [level]="3"
+                titleClass="text-2xl"
+              ></div>
+            </section>
+          </div>
+          @if (opens.rows.length) {
+            <div
+              aioTableContainer
+              class="max-w-full overflow-x-auto"
+              tabindex="0"
+              [attr.aria-label]="'ورود از لینک‌های فیلترشده' | aioTranslate"
+            >
+              <table aioTable>
+                <caption aioCaption>
+                  {{
+                    'هر ردیف یک لینک است. یک مرورگر که دو لینک را باز کرده در هر دو ردیف می‌آید و در جمع یک بار شمرده می‌شود.'
+                      | aioTranslate
+                  }}
+                </caption>
+                <thead aioTHead>
+                  <tr aioTr>
+                    <th aioTh scope="col">{{ 'منبع' | aioTranslate }}</th>
+                    <th aioTh scope="col">{{ 'رسانه' | aioTranslate }}</th>
+                    <th aioTh scope="col">{{ 'کمپین' | aioTranslate }}</th>
+                    <th aioTh scope="col">
+                      {{ 'ورود از لینک' | aioTranslate }}
+                    </th>
+                    <th aioTh scope="col">
+                      {{ 'شروع ثبت‌نام' | aioTranslate }}
+                    </th>
+                    <th aioTh scope="col">
+                      {{ 'حساب‌های ساخته‌شده' | aioTranslate }}
+                    </th>
+                    <th aioTh scope="col">
+                      {{ 'مرورگرهای دارای فعالیت' | aioTranslate }}
+                    </th>
+                    <th aioTh scope="col">
+                      {{ 'اولین مرور کارت در مرورگر' | aioTranslate }}
+                    </th>
+                    <th aioTh scope="col">
+                      {{ 'فعالیت در سه روز از هفتهٔ اول' | aioTranslate }}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody aioTBody>
+                  @for (row of opens.rows; track $index) {
+                    <tr aioTr>
+                      @for (
+                        value of [row.source, row.medium, row.campaign];
+                        track $index
+                      ) {
+                        <td aioTd>
+                          <bdi
+                            class="inline-block max-w-40 whitespace-normal break-words"
+                            >{{ value ?? ('ثبت‌نشده' | aioTranslate) }}</bdi
+                          >
+                        </td>
+                      }
+                      <td aioTd>{{ locale.number(row.landingVisitors) }}</td>
+                      <td aioTd>{{ locale.number(row.signupVisitors) }}</td>
+                      <td aioTd>
+                        {{ locale.number(row.completedSignupVisitors) }}
+                      </td>
+                      <td aioTd>{{ locale.number(row.activeVisitors) }}</td>
+                      <td aioTd>
+                        {{ locale.number(row.firstReviewVisitors) }}
+                      </td>
+                      <td aioTd>
+                        <bdi>{{ firstWeekProgress(row) }}</bdi>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div
+              aioEmptyState
+              [title]="'هنوز کسی این لینک را باز نکرده' | aioTranslate"
+              [description]="
+                'بعد از اولین ورود از لینک، عدد همین‌جا دیده می‌شود.'
+                  | aioTranslate
+              "
+            ></div>
+          }
+        }
       } @else if (report.error()) {
         <section aioCard size="sm">
           <div
@@ -413,6 +526,22 @@ export class CampaignReport {
         ]
       : [];
   });
+  protected linkTiles(data: GrowthCampaignMetrics) {
+    return [
+      { label: 'ورود از همین لینک', value: data.landingVisitors },
+      { label: 'شروع ثبت‌نام بعد از لینک', value: data.signupVisitors },
+      {
+        label: 'ساخت حساب بعد از لینک',
+        value: data.completedSignupVisitors,
+      },
+      { label: 'فعالیت بعد از لینک', value: data.activeVisitors },
+      {
+        label: 'اولین مرور کارت بعد از لینک',
+        value: data.firstReviewVisitors,
+      },
+    ];
+  }
+
   protected firstWeekProgress(metrics: GrowthCampaignMetrics): string {
     return metrics.eligibleSignupVisitors
       ? this.locale.text('{0} از {1}', [
@@ -425,7 +554,7 @@ export class CampaignReport {
   protected async downloadCsv(): Promise<void> {
     if (this.exporting() || this.report.isLoading() || !this.report.hasValue())
       return;
-    const { rows, totals, from, to } = this.report.value();
+    const { rows, totals, from, to, linkOpens } = this.report.value();
     const { source, medium, campaign } = this.filters();
 
     const header = [
@@ -449,6 +578,18 @@ export class CampaignReport {
     const exportRows = [
       ...rows.map((row) => ({ ...row, type: 'detail' })),
       { ...totals, source: null, medium: null, campaign: null, type: 'total' },
+      ...(linkOpens
+        ? [
+            ...linkOpens.rows.map((row) => ({ ...row, type: 'link_open' })),
+            {
+              ...linkOpens.totals,
+              source: null,
+              medium: null,
+              campaign: null,
+              type: 'link_open_total',
+            },
+          ]
+        : []),
     ];
     const records = exportRows.map((row) => [
       from,

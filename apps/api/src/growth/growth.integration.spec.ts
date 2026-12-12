@@ -27,6 +27,7 @@ describe.skipIf(process.env['GROWTH_DB_INTEGRATION'] !== '1')(
     afterAll(async () => {
       if (prisma) {
         await prisma.growthEvent.deleteMany({ where: { visitorId } });
+        await prisma.growthCampaignTouch.deleteMany({ where: { visitorId } });
         await prisma.user.deleteMany({
           where: { email: { in: [email, verificationEmail] } },
         });
