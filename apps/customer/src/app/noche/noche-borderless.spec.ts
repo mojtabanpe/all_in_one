@@ -1,0 +1,353 @@
+import {
+  type HttpInterceptorFn,
+  HttpResponse,
+  provideHttpClient,
+  withInterceptors,
+} from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
+import type {
+  NocheBorderlessResponse,
+  NocheStaysResult,
+  NocheSuggestionsResult,
+  NocheWeatherResult,
+} from '@all-in-one/shared/schemas';
+import {
+  API_BASE_URL,
+  AssistantStore,
+  AuthStore,
+} from '@all-in-one/web/shared';
+import { NochePage } from './noche';
+import { previewableUrl } from './noche-preview';
+import { NocheSession } from './noche-session';
+
+const EMPTY_SUGGESTIONS: NocheSuggestionsResult = {
+  suggestions: [],
+  historyCount: 0,
+  source: 'none',
+};
+
+const suggestionsStub: HttpInterceptorFn = (req, next) => {
+  if (req.url.endsWith('/noche/suggestions')) {
+    return of(new HttpResponse({ status: 200, body: EMPTY_SUGGESTIONS }));
+  }
+  return next(req);
+};
+
+describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', () => {
+  let httpMock: HttpTestingController;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [NochePage],
+      providers: [
+        provideHttpClient(withInterceptors([suggestionsStub])),
+        provideHttpClientTesting(),
+        { provide: API_BASE_URL, useValue: 'http://api.test' },
+        { provide: AssistantStore, useValue: { ask: vi.fn() } },
+        {
+          provide: AuthStore,
+          useValue: { user: () => ({ id: 'admin-pg063', role: 'ADMIN' }) },
+        },
+      ],
+    }).compileComponents();
+
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    TestBed.inject(NocheSession).for('reset-pg063');
+    httpMock.verify();
+    TestBed.resetTestingModule();
+  });
+
+  function mount() {
+    const fixture = TestBed.createComponent(NochePage);
+    fixture.detectChanges();
+    httpMock.expectOne('http://api.test/noche/watches').flush([]);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('shows «بدون مرز» and «اقامتگاه» tabs and runs an autonomous Borderless query with weather, flights & stays', async () => {
+    const fixture = mount();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const borderlessTab = el.querySelector(
+      '[data-testid="noche-tab-borderless"]',
+    ) as HTMLButtonElement;
+    const staysTab = el.querySelector(
+      '[data-testid="noche-tab-stays"]',
+    ) as HTMLButtonElement;
+    expect(borderlessTab).toBeTruthy();
+    expect(staysTab).toBeTruthy();
+    expect(borderlessTab.textContent).toContain('بدون مرز');
+    expect(staysTab.textContent).toContain('اقامتگاه');
+
+    borderlessTab.click();
+    fixture.detectChanges();
+
+    const textarea = el.querySelector(
+      '[data-testid="noche-borderless-input"]',
+    ) as HTMLTextAreaElement;
+    textarea.value =
+      'آخر هفته می‌خوام برم مسافرت پروازها و چند تا جا و آب‌وهوا رو بگو';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const submit = el.querySelector(
+      '[data-testid="noche-borderless-submit"]',
+    ) as HTMLButtonElement;
+    submit.click();
+    fixture.detectChanges();
+
+    const req = httpMock.expectOne('http://api.test/noche/borderless');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body.prompt).toContain('آخر هفته');
+
+    const mockReply: NocheBorderlessResponse = {
+      answer: 'کیش برای آخر هفته آفتابی است و پرواز و ویلا موجود است.',
+      calls: [
+        {
+          id: '0-0',
+          tool: 'search_travel',
+          source: 'travel',
+          label: 'پرواز تهران ← کیش (علی‌بابا)',
+          status: 'ok',
+          itemCount: 3,
+        },
+        {
+          id: '0-1',
+          tool: 'search_stays',
+          source: 'stays',
+          label: 'اقامتگاه کیش (جاباما و جاجیگا)',
+          status: 'ok',
+          itemCount: 2,
+        },
+        {
+          id: '0-2',
+          tool: 'search_weather',
+          source: 'weather',
+          label: 'آب‌وهوای کیش',
+          status: 'ok',
+          itemCount: 2,
+        },
+      ],
+      weather: [
+        {
+          query: { city: 'کیش' },
+          cityName: 'کیش',
+          days: [
+            {
+              date: '2026-12-17',
+              jalaliDate: 'پنجشنبه ۲۶ آذر',
+              tempMinC: 18,
+              tempMaxC: 25,
+              conditionFa: 'آفتابی و صاف',
+              conditionKind: 'sunny',
+              precipitationProbPercent: 0,
+            },
+          ],
+          cached: false,
+          warnings: [],
+          fetchedAt: '2026-12-12T10:00:00Z',
+        },
+      ],
+      travel: [
+        {
+          query: {
+            mode: 'flight',
+            origin: 'تهران',
+            destination: 'کیش',
+            date: '2026-12-17',
+          },
+          originName: 'تهران',
+          destinationName: 'کیش',
+          jalaliDate: '1405-09-26',
+          items: [
+            {
+              id: 'fl-1',
+              provider: 'alibaba',
+              mode: 'flight',
+              title: 'پرواز ماهان',
+              carrier: 'ماهان',
+              origin: 'تهران',
+              destination: 'کیش',
+              departureTime: '08:30',
+              priceToman: 3_200_000,
+              seatsLeft: 4,
+              url: 'https://www.alibaba.ir/flights/THR-KIH',
+            },
+          ],
+          lowestPriceToman: 3_200_000,
+          cached: false,
+          warnings: [],
+          fetchedAt: '2026-12-12T10:00:00Z',
+        },
+      ],
+      stays: [
+        {
+          query: { city: 'کیش' },
+          cityName: 'کیش',
+          items: [
+            {
+              id: 'jb-1',
+              source: 'jabama',
+              title: 'ویلای ساحلی صدف',
+              city: 'کیش',
+              pricePerNightToman: 2_500_000,
+              rating: 4.8,
+              url: 'https://www.jabama.com/stay/villa-100',
+            },
+          ],
+          lowestPriceToman: 2_500_000,
+          cached: false,
+          warnings: [],
+          fetchedAt: '2026-12-12T10:00:00Z',
+        },
+      ],
+      shopping: [],
+      divar: [],
+      warnings: [],
+      fetchedAt: '2026-12-12T10:00:00Z',
+    };
+
+    req.flush(mockReply);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(
+      el.querySelectorAll('[data-testid="noche-borderless-call"]').length,
+    ).toBe(3);
+    expect(
+      el.querySelector('[data-testid="noche-borderless-answer"]')?.textContent,
+    ).toContain('کیش برای آخر هفته');
+    expect(
+      el.querySelector('[data-testid="noche-borderless-weather"]')?.textContent,
+    ).toContain('آفتابی و صاف');
+    expect(
+      el.querySelector('[data-testid="noche-borderless-travel"]')?.textContent,
+    ).toContain('ماهان');
+    expect(
+      el.querySelector('[data-testid="noche-borderless-stays"]')?.textContent,
+    ).toContain('ویلای ساحلی صدف');
+  });
+
+  it('routes a borderless understanding from the main Noche prompt box straight into «بدون مرز»', async () => {
+    const fixture = mount();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const mainInput = el.querySelector('#noche-prompt') as HTMLTextAreaElement;
+    mainInput.value = 'آخر هفته می‌خوام برم مسافرت پرواز و ویلا و آب‌وهوا بگو';
+    mainInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (el.querySelector('[data-testid="noche-ask"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    httpMock.expectOne('http://api.test/noche/understand').flush({
+      kind: 'borderless',
+      summary: 'بررسی سفر آخر هفته در بدون مرز',
+      prompt: 'آخر هفته می‌خوام برم مسافرت پرواز و ویلا و آب‌وهوا بگو',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const borderlessReq = httpMock.expectOne('http://api.test/noche/borderless');
+    expect(borderlessReq.request.body.prompt).toContain('مسافرت');
+    borderlessReq.flush({
+      answer: 'پیشنهاد آماده است.',
+      calls: [],
+      stays: [],
+      weather: [],
+      travel: [],
+      shopping: [],
+      divar: [],
+      warnings: [],
+      fetchedAt: '2026-12-12T10:00:00Z',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(
+      el.querySelector('[data-testid="noche-borderless"]'),
+    ).toBeTruthy();
+  });
+
+  it('searches Jabama/Jajiga stays alongside city weather in the «اقامتگاه» tab', async () => {
+    const fixture = mount();
+    const el = fixture.nativeElement as HTMLElement;
+
+    (
+      el.querySelector('[data-testid="noche-tab-stays"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    (
+      el.querySelector(
+        '[data-testid="noche-stays-search-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const staysReq = httpMock.expectOne('http://api.test/noche/search/stays');
+    const weatherReq = httpMock.expectOne(
+      'http://api.test/noche/search/weather',
+    );
+    expect(staysReq.request.body.city).toBe('کیش');
+    expect(weatherReq.request.body.city).toBe('کیش');
+
+    const staysBody: NocheStaysResult = {
+      query: { city: 'کیش' },
+      cityName: 'کیش',
+      items: [
+        {
+          id: 'jj-55',
+          source: 'jajiga',
+          title: 'کلبه ساحلی کیش',
+          city: 'کیش',
+          pricePerNightToman: 2_100_000,
+          url: 'https://www.jajiga.com/room/55',
+        },
+      ],
+      lowestPriceToman: 2_100_000,
+      cached: false,
+      warnings: [],
+      fetchedAt: '2026-12-12T10:00:00Z',
+    };
+    const weatherBody: NocheWeatherResult = {
+      query: { city: 'کیش' },
+      cityName: 'کیش',
+      days: [
+        {
+          date: '2026-12-17',
+          jalaliDate: 'پنجشنبه ۲۶ آذر',
+          tempMinC: 19,
+          tempMaxC: 26,
+          conditionFa: 'آفتابی و صاف',
+          conditionKind: 'sunny',
+        },
+      ],
+      cached: false,
+      warnings: [],
+      fetchedAt: '2026-12-12T10:00:00Z',
+    };
+    staysReq.flush(staysBody);
+    weatherReq.flush(weatherBody);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(
+      el.querySelector('[data-testid="noche-stays-weather"]')?.textContent,
+    ).toContain('آفتابی و صاف');
+    expect(
+      el.querySelector('[data-testid="noche-stays-results"]')?.textContent,
+    ).toContain('کلبه ساحلی کیش');
+    expect(previewableUrl('https://www.jabama.com/stay/villa-1')).toBeTruthy();
+    expect(previewableUrl('https://www.jajiga.com/room/55')).toBeTruthy();
+  });
+});

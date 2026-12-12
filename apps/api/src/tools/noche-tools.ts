@@ -8,18 +8,23 @@ import {
   NOCHE_DIVAR_CATEGORIES,
   NOCHE_DOMAINS,
   NOCHE_SHOPPING_SOURCES,
+  NOCHE_STAY_SOURCES,
   NOCHE_TRAVEL_MODES,
   nocheDivarQuerySchema,
   nocheShoppingQuerySchema,
+  nocheStaysQuerySchema,
   nocheTravelQuerySchema,
+  nocheWeatherQuerySchema,
   updateNocheWatchSchema,
 } from '@all-in-one/shared/schemas';
 import type { NocheAccessService } from '../noche/noche-access';
 import type { NocheDivarClient } from '../noche/noche-divar.client';
 import type { NochePricesClient } from '../noche/noche-prices.client';
 import type { NocheShoppingClient } from '../noche/noche-shopping.client';
+import type { NocheStaysClient } from '../noche/noche-stays.client';
 import type { NocheTravelClient } from '../noche/noche-travel.client';
 import type { NocheWatchService } from '../noche/noche-watch.service';
+import type { NocheWeatherClient } from '../noche/noche-weather.client';
 import { parseWith, type ToolSink } from './tool-kit';
 
 export interface NocheToolDeps {
@@ -29,6 +34,8 @@ export interface NocheToolDeps {
   watches: NocheWatchService;
   divar: NocheDivarClient;
   prices: NochePricesClient;
+  stays?: NocheStaysClient;
+  weather?: NocheWeatherClient;
 }
 
 const divarQueryInput = {
@@ -150,6 +157,70 @@ export function nocheTools(sink: ToolSink, deps: NocheToolDeps): void {
       return deps.prices.latest();
     },
   );
+
+  if (deps.stays) {
+    const stays = deps.stays;
+    sink.tool(
+      'noche_search_stays',
+      {
+        description:
+          'Search Iranian tourism stays, villas, suites and eco-lodges on Jabama (جاباما) and Jajiga (جاجیگا) by city or region, with optional ISO check-in/check-out dates, guest count and nightly Toman budget.',
+        scope: 'noche:read',
+        kind: 'read',
+        input: {
+          city: z.string().min(2).max(60),
+          checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          guests: z.number().int().min(1).max(20).optional(),
+          minPriceToman: z
+            .number()
+            .int()
+            .min(0)
+            .max(MAX_NOCHE_PRICE_TOMAN)
+            .optional(),
+          maxPriceToman: z
+            .number()
+            .int()
+            .min(0)
+            .max(MAX_NOCHE_PRICE_TOMAN)
+            .optional(),
+          sources: z
+            .array(z.enum(NOCHE_STAY_SOURCES))
+            .min(1)
+            .max(NOCHE_STAY_SOURCES.length)
+            .optional(),
+          sort: z.enum(['relevance', 'cheapest', 'rating']).optional(),
+          limit: z.number().int().min(1).max(12).optional(),
+        },
+      },
+      async (args) => {
+        await deps.access.assertCanAccessUserId(sink.user);
+        return stays.search(parseWith(nocheStaysQuerySchema, args));
+      },
+    );
+  }
+
+  if (deps.weather) {
+    const weather = deps.weather;
+    sink.tool(
+      'noche_search_weather',
+      {
+        description:
+          'Get daily weather forecast for an Iranian city over a Gregorian ISO date window (up to 16 days ahead): min/max °C, Persian condition, rain probability and wind speed.',
+        scope: 'noche:read',
+        kind: 'read',
+        input: {
+          city: z.string().min(2).max(60),
+          dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        },
+      },
+      async (args) => {
+        await deps.access.assertCanAccessUserId(sink.user);
+        return weather.forecast(parseWith(nocheWeatherQuerySchema, args));
+      },
+    );
+  }
 
   sink.tool(
     'noche_list_watches',

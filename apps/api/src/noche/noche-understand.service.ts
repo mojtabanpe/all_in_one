@@ -7,12 +7,15 @@ import {
   MAX_NOCHE_TRAVEL_RANGE_DAYS,
   NOCHE_DIVAR_CATEGORIES,
   NOCHE_PRICE_IDS,
+  NOCHE_STAY_SOURCES,
   NOCHE_TABS,
   NOCHE_TRAVEL_MODES,
   type NocheDivarCategory,
   type NocheDivarQuery,
   type NochePriceId,
   type NocheShoppingQuery,
+  type NocheStaySource,
+  type NocheStaysQuery,
   type NocheTab,
   type NocheTravelMode,
   type NocheUnderstandInput,
@@ -29,16 +32,17 @@ const CALENDAR_DAYS = 45;
 const MAX_TRAVEL_DAYS = 365;
 
 export const NOCHE_ASK_WHAT =
-  'دنبال چه کالا، بلیط یا آگهی دیواری هستی؟ قیمت طلا و دلار را هم می‌توانم بگویم.';
+  'دنبال چه کالا، بلیط، اقامتگاه یا آگهی دیواری هستی؟ قیمت طلا و دلار و آب‌وهوا را هم می‌توانم بگویم.';
 const ASK_DIVAR_CITY = 'آگهی‌های دیوار کدام شهر را بگردم؟';
 const ASK_DIVAR_WHAT = 'در دیوار دنبال چه چیزی هستی؟';
+const ASK_STAY_CITY = 'برای کدام شهر یا منطقه دنبال اقامتگاه و ویلا هستی؟';
 const ASK_PRODUCT = 'دنبال چه کالایی هستی؟ اسم، برند یا مدلش رو بگو.';
 const ASK_ROUTE = 'از کدوم شهر به کدوم شهر؟';
 const ASK_DATE = 'برای چه روزی؟';
 const ASK_MODE = 'با هواپیما، قطار یا اتوبوس؟';
 const RANGE_CAPPED = `بازه بیشتر از ${MAX_NOCHE_TRAVEL_RANGE_DAYS.toLocaleString('fa-IR')} روز بود؛ فقط ${MAX_NOCHE_TRAVEL_RANGE_DAYS.toLocaleString('fa-IR')} روز اول را می‌گردم.`;
 const UNSUPPORTED =
-  'نوچه فعلاً در خرید کالا، بلیط سفر (هواپیما، قطار، اتوبوس)، آگهی‌های دیوار و قیمت طلا و ارز کمک می‌کند.';
+  'نوچه فعلاً در خرید کالا، بلیط سفر، اقامتگاه و ویلا (جاباما و جاجیگا)، آب‌وهوا، آگهی‌های دیوار و قیمت طلا و ارز کمک می‌کند.';
 
 const WEEKDAYS_FA = [
   'یکشنبه',
@@ -68,16 +72,18 @@ function systemPrompt(today: string): string {
   const calendar = Array.from({ length: CALENDAR_DAYS }, (_, i) =>
     calendarLine(addDays(today, i)),
   ).join('\n');
-  return `You are the query-understanding step of Noocheh (نوچه), an Iranian shopping, travel-ticket and classifieds finder.
+  return `You are the query-understanding step of Noocheh (نوچه), an Iranian shopping, travel-ticket, stays/tourism, weather and classifieds finder.
 Read the user's Persian or English message and reply with ONE JSON object only, no prose.
-Four domains exist: "shopping" (new products on Digikala/Torob), "travel" (domestic flight, train or bus tickets on Alibaba), "divar" (second-hand and classified ads on Divar: used goods, cars, homes for sale or rent, jobs, services, in one city) and "prices" (today's dollar, euro, gold coin and gold prices).
+Six kinds of requests exist: "shopping" (new products on Digikala/Torob), "travel" (domestic flight, train or bus tickets on Alibaba), "stays" (villas, suites, apartments or eco-lodges on Jabama/Jajiga in one city), "divar" (second-hand and classified ads on Divar: used goods, cars, homes for sale or rent, jobs, services, in one city), "prices" (today's dollar, euro, gold coin and gold prices), and "borderless" (open-ended or multi-source requests that combine several Iranian services or ask for weather / trip suggestions, e.g. «آخر هفته می‌خوام برم مسافرت پروازها و چند تا جا و آب‌وهوا رو بگو» or «آب‌وهوای کیش آخر هفته چطوره؟»).
 
 Shapes:
 {"kind":"shopping","summary":"<short Persian line of what you will search>","query":"<clean search phrase>","maxPriceToman":<int|null>,"minPriceToman":<int|null>,"sort":"cheapest"|"relevance"}
 {"kind":"travel","summary":"<short Persian line>","mode":"flight"|"train"|"bus","origin":"<city in Persian>","destination":"<city in Persian>","date":"YYYY-MM-DD","dateTo":"YYYY-MM-DD"|null,"passengers":<int 1-9>}
+{"kind":"stays","summary":"<short Persian line>","city":"<city or region in Persian>"|null,"checkIn":"YYYY-MM-DD"|null,"checkOut":"YYYY-MM-DD"|null,"guests":<int 1-20>|null,"maxPriceToman":<int|null>,"sources":["jabama","jajiga"]|null,"sort":"relevance"|"cheapest"|"rating","includeWeather":true|false}
 {"kind":"divar","summary":"<short Persian line>","query":"<clean search phrase>","city":"<city in Persian>"|null,"category":${JSON.stringify(NOCHE_DIVAR_CATEGORIES.join('|'))}|null,"maxPriceToman":<int|null>,"minPriceToman":<int|null>,"personalOnly":true|false}
 {"kind":"prices","summary":"<short Persian line>","ids":[<any of ${NOCHE_PRICE_IDS.map((id) => `"${id}"`).join(',')}>]}
-{"kind":"clarify","domain":"shopping"|"travel"|"divar"|"prices"|null,"question":"<ONE short friendly Persian question>"}
+{"kind":"borderless","summary":"<short Persian line of what Noocheh Borderless will research>"}
+{"kind":"clarify","domain":"shopping"|"travel"|"stays"|"divar"|"prices"|"borderless"|null,"question":"<ONE short friendly Persian question>"}
 {"kind":"unsupported"}
 
 Rules:
@@ -85,13 +91,15 @@ Rules:
 - Prices are Toman. "۲۰ میلیون" = 20000000, "۵۰۰ تومن" / "۵۰۰ هزار" = 500000 when clearly thousands. "تا X" / "زیر X" = maxPriceToman. "ارزون‌ترین" / "cheapest" = sort "cheapest".
 - Travel: "پرواز/هواپیما/بلیط هواپیما" = flight, "قطار" = train, "اتوبوس" = bus. Convert dates ONLY with the calendar below ("فردا" = the second line, "پس‌فردا" = the third, weekday names = the next such day). Passengers default 1.
 - Several days ("از امروز تا ۴ روز دیگه", "۳ تا ۵ روز دیگه", "هفته آینده", "آخر هفته", "از شنبه تا دوشنبه"): "date" = first day, "dateTo" = last day, both from the calendar. One day: "dateTo" null.
+- "stays": when the user asks specifically for a villa, suite, cottage, eco-lodge or stay (ویلا، سوئیت، کلبه، اقامتگاه، بوم‌گردی، جاباما، جاجیگا) in one city/region. If no city is given, set "city" to null.
+- "borderless": when the user wants trip recommendations without naming a single fixed route, combines multiple Iranian sources (e.g. flights + stays + weather, or shopping + Divar + dollar), or asks for weather forecasts. Prefer "borderless" instead of asking clarifying questions when the user asks for suggestions like «آخر هفته می‌خوام برم مسافرت»!
 - "divar" when the user says دیوار, دست دوم, کارکرده, آگهی, or wants a car, home/apartment (buy, rent, رهن), job or local service. Divar always needs a city: if none is given, set "city" to null (the app asks). "category" only when clearly one of the listed values, else null. Divar prices can be billions of Toman (homes, cars). "personalOnly" is true only when the user asks for private sellers (شخصی, بدون بنگاه/مشاور املاک, بدون نمایشگاه, بدون فروشگاه), else false.
 - "prices" for questions about the dollar/دلار, euro/یورو, coin/سکه, gold/طلا, مثقال or ounce/انس price today. "ids" lists what was asked; empty means all. Never give buy/sell advice.
-- Ask (kind "clarify") only when something essential is missing: no recognisable product at all, travel without origin or destination, travel without any date, or travel mode unclear. Budget, brand or colour are never essential. One question only, under 12 words.
-- A message with no shopping or travel request (chit-chat, complaints, nonsense like "ببین چی فرستاده") is "clarify" with question "${NOCHE_ASK_WHAT}".
-- A clear request outside these four domains (hotels, food delivery, news, coding) is "unsupported".
+- Ask (kind "clarify") only when something essential is missing for a single-source search: no recognisable product at all, single-route travel without origin or destination, travel without any date, or travel mode unclear. Budget, brand or colour are never essential. One question only, under 12 words.
+- A message with no shopping, travel, stay or weather request (chit-chat, complaints, nonsense like "ببین چی فرستاده") is "clarify" with question "${NOCHE_ASK_WHAT}".
+- A clear request outside these domains (food delivery, news, coding) is "unsupported".
 - The message may contain an earlier request followed by the user's answer to your question; combine both.
-- Any Iranian city or town is allowed (e.g. سیرجان, بافق), not only big cities. Write the city as the user gave it; keep a province the user adds (e.g. "سیرجان کرمان").
+- Any Iranian city or town is allowed (e.g. سیرجان, بافق, ماسال, رامسر), not only big cities. Write the city as the user gave it; keep a province the user adds (e.g. "سیرجان کرمان").
 - Never invent a product, city or date the user did not give.
 
 Calendar (Gregorian = Jalali weekday), first line is today in Tehran:
@@ -350,6 +358,80 @@ export function interpretUnderstanding(
         summary:
           cleanText(raw['summary'], 160) ?? `دیوار: «${query}» در ${city}`,
         divar,
+      };
+    }
+    case 'stays': {
+      const city = cleanText(raw['city'], 40);
+      if (!city)
+        return { kind: 'clarify', question: ASK_STAY_CITY, domain: 'stays' };
+      const fromText = text ? parseTravelDates(text, today) : null;
+      const iso = /^\d{4}-\d{2}-\d{2}$/;
+      const rawIn =
+        fromText?.date ??
+        (typeof raw['checkIn'] === 'string' && iso.test(raw['checkIn'])
+          ? raw['checkIn']
+          : undefined);
+      const rawOut =
+        fromText?.dateTo ??
+        (typeof raw['checkOut'] === 'string' && iso.test(raw['checkOut'])
+          ? raw['checkOut']
+          : undefined);
+      const checkIn = rawIn && rawIn >= today ? rawIn : undefined;
+      const checkOut =
+        rawOut && checkIn && rawOut > checkIn ? rawOut : undefined;
+      const guests =
+        typeof raw['guests'] === 'number' &&
+        Number.isInteger(raw['guests']) &&
+        raw['guests'] >= 1 &&
+        raw['guests'] <= 20
+          ? raw['guests']
+          : 2;
+      const maxPriceToman = price(raw['maxPriceToman']);
+      const sources = Array.isArray(raw['sources'])
+        ? [
+            ...new Set(
+              raw['sources'].filter((s): s is NocheStaySource =>
+                (NOCHE_STAY_SOURCES as readonly unknown[]).includes(s),
+              ),
+            ),
+          ]
+        : [];
+      const sort =
+        raw['sort'] === 'cheapest' || raw['sort'] === 'rating'
+          ? raw['sort']
+          : 'relevance';
+      const stays: NocheStaysQuery = {
+        city,
+        ...(checkIn ? { checkIn } : {}),
+        ...(checkOut ? { checkOut } : {}),
+        guests,
+        ...(maxPriceToman ? { maxPriceToman } : {}),
+        ...(sources.length ? { sources } : {}),
+        sort,
+      };
+      return {
+        kind: 'stays',
+        summary:
+          cleanText(raw['summary'], 160) ??
+          `اقامتگاه در ${city} (جاباما و جاجیگا)`,
+        stays,
+        ...(raw['includeWeather'] === true ? { includeWeather: true } : {}),
+      };
+    }
+    case 'borderless': {
+      const prompt = cleanText(text, 600);
+      if (!prompt)
+        return {
+          kind: 'clarify',
+          question: NOCHE_ASK_WHAT,
+          domain: 'borderless',
+        };
+      return {
+        kind: 'borderless',
+        summary:
+          cleanText(raw['summary'], 160) ??
+          'بررسی هوشمند در «بدون مرز» با سرویس‌های ایرانی',
+        prompt,
       };
     }
     case 'prices': {

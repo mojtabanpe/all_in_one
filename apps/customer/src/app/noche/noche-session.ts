@@ -5,11 +5,21 @@ import type {
   NocheTripResult,
 } from './noche-search';
 import type {
+  NocheBorderlessResponse,
   NocheDivarCategory,
   NochePriceId,
+  NocheStaySource,
+  NocheStaysResult,
   NocheTab,
   NocheTravelMode,
+  NocheWeatherResult,
 } from '@all-in-one/shared/schemas';
+
+export interface NocheBorderlessEntry {
+  id: string;
+  prompt: string;
+  response: NocheBorderlessResponse;
+}
 
 function tomorrowIso(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -51,6 +61,23 @@ export class NocheSessionState {
   readonly travelPassengers = signal('1');
   readonly travelResult = signal<NocheTripResult | null>(null);
   readonly travelDateTo = signal('');
+
+  // Iranian tourism stays (Jabama & Jajiga) + city weather (PG-063)
+  readonly stayCity = signal('کیش');
+  readonly stayCheckIn = signal('');
+  readonly stayCheckOut = signal('');
+  readonly stayGuests = signal('2');
+  readonly stayMaxBudget = signal('');
+  readonly staySources = signal<NocheStaySource[]>(['jabama', 'jajiga']);
+  readonly staySort = signal<'relevance' | 'cheapest' | 'rating'>('relevance');
+  readonly staysResult = signal<NocheStaysResult | null>(null);
+  readonly staysWeather = signal<NocheWeatherResult | null>(null);
+
+  // «بدون مرز» autonomous Iranian AI orchestrator state (PG-063)
+  readonly borderlessPrompt = signal('');
+  readonly pendingBorderlessPrompt = signal<string | null>(null);
+  readonly borderlessRunning = signal(false);
+  readonly borderlessTurns = signal<NocheBorderlessEntry[]>([]);
 
   readonly priceHighlight = signal<NochePriceId[] | null>(null);
 

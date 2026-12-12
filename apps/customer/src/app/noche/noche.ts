@@ -3,10 +3,12 @@ import { HttpClient, httpResource } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
+  lucideBedDouble,
   lucideBell,
   lucideBellOff,
   lucideChevronDown,
   lucideClock,
+  lucideCloudSun,
   lucideCoins,
   lucideCompass,
   lucideExternalLink,
@@ -21,7 +23,9 @@ import {
   lucideShoppingBag,
   lucideSlidersHorizontal,
   lucideSparkles,
+  lucideStar,
   lucideTrash2,
+  lucideWandSparkles,
   lucideX,
 } from '@ng-icons/lucide';
 import {
@@ -29,6 +33,7 @@ import {
   MAX_NOCHE_PRICE_TOMAN,
   MAX_NOCHE_REFRESH_MINUTES,
   MIN_NOCHE_REFRESH_MINUTES,
+  NOCHE_STAY_SOURCES,
   type CreateNocheWatchInput,
   type NocheDivarCategory,
   type NocheDivarQuery,
@@ -37,12 +42,16 @@ import {
   type NocheShoppingQuery,
   type NocheShoppingResult,
   type NocheShoppingSource,
+  type NocheStaySource,
+  type NocheStaysQuery,
+  type NocheStaysResult,
   type NocheSuggestionsResult,
   type NocheTravelQuery,
   type NocheTravelRangeResult,
   type NocheTravelResult,
   type NocheUnderstanding,
   type NocheWatchDto,
+  type NocheWeatherResult,
 } from '@all-in-one/shared/schemas';
 import {
   AioBadge,
@@ -78,6 +87,7 @@ import {
   type NocheSearchSource,
   type NocheTripResult,
 } from './noche-search';
+import { NocheBorderlessPanel } from './noche-borderless';
 import { NocheSession } from './noche-session';
 import { NochePricesPanel } from './noche-prices';
 import {
@@ -101,8 +111,15 @@ const DAY_LABEL = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
 const TABS = [
   { id: 'shopping', label: 'جست‌وجو', icon: 'lucideShoppingBag' },
   { id: 'travel', label: 'بلیط و سفر', icon: 'lucidePlane' },
+  { id: 'stays', label: 'اقامتگاه', icon: 'lucideBedDouble' },
   { id: 'prices', label: 'طلا و ارز', icon: 'lucideCoins' },
+  { id: 'borderless', label: 'بدون مرز', icon: 'lucideWandSparkles' },
 ] as const;
+
+const STAY_SOURCE_LABELS: Record<NocheStaySource, string> = {
+  jabama: 'جاباما',
+  jajiga: 'جاجیگا',
+};
 
 const WATCH_LABELS: Record<NocheDomain, string> = {
   shopping: 'خرید',
@@ -139,15 +156,18 @@ const SECONDARY_BTN =
     AioTextarea,
     AioTranslate,
     NgTemplateOutlet,
+    NocheBorderlessPanel,
     NochePreview,
     NochePricesPanel,
   ],
   providers: [
     provideIcons({
+      lucideBedDouble,
       lucideBell,
       lucideBellOff,
       lucideChevronDown,
       lucideClock,
+      lucideCloudSun,
       lucideCoins,
       lucideCompass,
       lucideExternalLink,
@@ -162,7 +182,9 @@ const SECONDARY_BTN =
       lucideShoppingBag,
       lucideSlidersHorizontal,
       lucideSparkles,
+      lucideStar,
       lucideTrash2,
+      lucideWandSparkles,
       lucideX,
     }),
   ],
@@ -222,7 +244,7 @@ const SECONDARY_BTN =
             [attr.maxlength]="maxPrompt"
             class="block max-h-40 min-h-20 w-full min-w-0 resize-none overflow-x-hidden overflow-y-auto leading-relaxed whitespace-pre-wrap wrap-anywhere [field-sizing:content]"
             [placeholder]="
-              'چه کالا، بلیط، آگهی دیوار یا قیمتی را برایت پیدا کنم؟'
+              'چه کالا، بلیط، اقامتگاه، آگهی دیوار، آب‌وهوا یا برنامهٔ سفری می‌خواهی؟'
                 | aioTranslate
             "
             [value]="prompt()"
@@ -467,7 +489,7 @@ const SECONDARY_BTN =
               </aio-popover>
             }
 
-            @if (activeTab() !== 'prices') {
+            @if (activeTab() !== 'prices' && activeTab() !== 'borderless') {
               <button
                 aioBtn
                 type="button"
@@ -929,6 +951,334 @@ const SECONDARY_BTN =
               [ngTemplateOutletContext]="{ $implicit: trip }"
             />
           }
+        } @else if (activeTab() === 'stays') {
+          @if (showDetails() || !staysResult()) {
+            <form
+              id="noche-details"
+              class="grid min-w-0 gap-3 rounded-2xl border border-border bg-muted/30 p-3.5 sm:grid-cols-12"
+              data-testid="noche-stays-form"
+              (submit)="runStaysSearch($event)"
+            >
+              <div class="min-w-0 space-y-1.5 sm:col-span-3">
+                <label aioLabel for="noche-stay-city">{{
+                  'شهر یا منطقه' | aioTranslate
+                }}</label>
+                <input
+                  aioInput
+                  id="noche-stay-city"
+                  type="text"
+                  maxlength="60"
+                  class="min-h-11 w-full min-w-0"
+                  [value]="stayCity()"
+                  (input)="stayCity.set($any($event.target).value)"
+                  placeholder="مثلاً: کیش، رامسر، ماسال"
+                />
+              </div>
+
+              <div class="min-w-0 space-y-1.5 sm:col-span-2">
+                <label aioLabel for="noche-stay-checkin">{{
+                  'ورود (اختیاری)' | aioTranslate
+                }}</label>
+                <aio-date-input
+                  inputId="noche-stay-checkin"
+                  [value]="stayCheckIn()"
+                  (valueChange)="stayCheckIn.set($event || '')"
+                />
+              </div>
+
+              <div class="min-w-0 space-y-1.5 sm:col-span-2">
+                <label aioLabel for="noche-stay-checkout">{{
+                  'خروج (اختیاری)' | aioTranslate
+                }}</label>
+                <aio-date-input
+                  inputId="noche-stay-checkout"
+                  [value]="stayCheckOut()"
+                  (valueChange)="stayCheckOut.set($event || '')"
+                />
+              </div>
+
+              <div class="min-w-0 space-y-1.5 sm:col-span-2">
+                <label aioLabel for="noche-stay-guests">{{
+                  'نفرات' | aioTranslate
+                }}</label>
+                <input
+                  aioInput
+                  id="noche-stay-guests"
+                  type="number"
+                  inputmode="numeric"
+                  min="1"
+                  max="20"
+                  class="min-h-11 w-full min-w-0"
+                  [value]="stayGuests()"
+                  (input)="stayGuests.set($any($event.target).value)"
+                />
+              </div>
+
+              <div class="min-w-0 space-y-1.5 sm:col-span-3">
+                <label aioLabel for="noche-stay-budget">{{
+                  'سقف هر شب (تومان)' | aioTranslate
+                }}</label>
+                <input
+                  aioInput
+                  id="noche-stay-budget"
+                  type="number"
+                  inputmode="numeric"
+                  min="0"
+                  class="min-h-11 w-full min-w-0"
+                  [value]="stayMaxBudget()"
+                  (input)="stayMaxBudget.set($any($event.target).value)"
+                  placeholder="مثلاً: 4000000"
+                />
+              </div>
+
+              <div class="min-w-0 space-y-1.5 sm:col-span-4">
+                <label aioLabel for="noche-stay-sort">{{
+                  'مرتب‌سازی' | aioTranslate
+                }}</label>
+                <aio-native-select
+                  inputId="noche-stay-sort"
+                  [value]="staySort()"
+                  (valueChange)="staySort.set($any($event))"
+                >
+                  <option aioNativeSelectOption value="relevance">
+                    {{ 'پیشنهادی' | aioTranslate }}
+                  </option>
+                  <option aioNativeSelectOption value="cheapest">
+                    {{ 'ارزان‌ترین' | aioTranslate }}
+                  </option>
+                  <option aioNativeSelectOption value="rating">
+                    {{ 'بیشترین امتیاز' | aioTranslate }}
+                  </option>
+                </aio-native-select>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-4 sm:col-span-8 sm:pt-6">
+                @for (src of staySourceOptions; track src) {
+                  <label
+                    aioLabel
+                    [attr.for]="'noche-stay-src-' + src"
+                    class="flex min-h-11 cursor-pointer items-center gap-2 text-sm"
+                  >
+                    <aio-checkbox
+                      [inputId]="'noche-stay-src-' + src"
+                      [checked]="staySources().includes(src)"
+                      (checkedChange)="toggleStaySource(src, $event)"
+                    />
+                    {{ staySourceLabels[src] | aioTranslate }}
+                  </label>
+                }
+              </div>
+
+              <div class="sm:col-span-12">
+                <button
+                  aioBtn
+                  type="submit"
+                  class="min-h-11 w-full gap-2 sm:w-auto"
+                  data-testid="noche-stays-search-btn"
+                  [disabled]="
+                    searching() ||
+                    stayCity().trim().length < 2 ||
+                    staySources().length === 0
+                  "
+                >
+                  @if (searching()) {
+                    <aio-spinner size="sm" />
+                  } @else {
+                    <aio-icon name="lucideSearch" size="sm" />
+                  }
+                  <span>{{ 'جست‌وجوی اقامتگاه و آب‌وهوا' | aioTranslate }}</span>
+                </button>
+              </div>
+            </form>
+          }
+
+          @if (searching() && !staysResult()) {
+            <div class="flex justify-center py-8"><aio-spinner /></div>
+          }
+
+          @if (staysWeather(); as weather) {
+            @if (weather.days.length > 0) {
+              <div
+                class="min-w-0 space-y-2 rounded-2xl border border-primary/20 bg-primary/5 p-3.5"
+                data-testid="noche-stays-weather"
+              >
+                <div class="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                  <aio-icon name="lucideCloudSun" size="sm" class="text-primary" />
+                  <span>{{ 'آب‌وهوای' | aioTranslate }} {{ weather.cityName }}</span>
+                </div>
+                <div class="grid min-w-0 gap-2 sm:grid-cols-3">
+                  @for (day of weather.days.slice(0, 6); track day.date) {
+                    <div
+                      class="flex items-center justify-between gap-2 rounded-xl bg-card/80 px-3 py-2 text-xs"
+                    >
+                      <div class="min-w-0">
+                        <p class="truncate font-medium">{{ day.jalaliDate }}</p>
+                        <p class="truncate text-muted-foreground">
+                          {{ day.conditionFa }}
+                          @if (
+                            day.precipitationProbPercent !== undefined &&
+                            day.precipitationProbPercent > 0
+                          ) {
+                            · {{ day.precipitationProbPercent.toLocaleString('fa-IR') }}٪ بارش
+                          }
+                        </p>
+                      </div>
+                      <span class="shrink-0 font-bold text-primary">
+                        {{ day.tempMinC.toLocaleString('fa-IR') }}° تا
+                        {{ day.tempMaxC.toLocaleString('fa-IR') }}°
+                      </span>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+          }
+
+          @if (staysResult(); as stays) {
+            <div class="min-w-0 space-y-3" data-testid="noche-stays-results">
+              <div class="flex flex-wrap items-center gap-2 text-sm">
+                <span class="font-semibold">
+                  {{ 'اقامتگاه‌های' | aioTranslate }} {{ stays.cityName }}
+                </span>
+                @if (stays.checkInJalali && stays.checkOutJalali) {
+                  <span class="text-xs text-muted-foreground">
+                    {{ stays.checkInJalali }} تا {{ stays.checkOutJalali }}
+                  </span>
+                }
+                <span class="text-muted-foreground">
+                  {{ stays.items.length.toLocaleString('fa-IR') }}
+                  {{ 'گزینه' | aioTranslate }}
+                </span>
+                @if (stays.lowestPriceToman) {
+                  <span aioBadge variant="secondary">
+                    {{ 'شروع از:' | aioTranslate }}
+                    {{ formatToman(stays.lowestPriceToman) }} / شب
+                  </span>
+                }
+              </div>
+
+              @for (warning of stays.warnings; track warning) {
+                <p
+                  class="rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground"
+                >
+                  {{ warning }}
+                </p>
+              }
+
+              @if (stays.items.length === 0) {
+                <p class="text-sm text-muted-foreground">
+                  {{ 'اقامتگاهی با این فیلتر پیدا نشد.' | aioTranslate }}
+                </p>
+              } @else {
+                <div
+                  class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+                >
+                  @for (item of stays.items; track item.id) {
+                    <article
+                      class="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
+                      data-testid="noche-stay-item"
+                      [attr.data-source]="item.source"
+                    >
+                      <div
+                        class="relative flex aspect-[4/3] items-center justify-center bg-muted/40"
+                      >
+                        @if (item.imageUrl && !brokenImages().has(item.id)) {
+                          <img
+                            class="size-full object-cover"
+                            [src]="item.imageUrl"
+                            [alt]="item.title"
+                            loading="lazy"
+                            decoding="async"
+                            referrerpolicy="no-referrer"
+                            (error)="markImageBroken(item.id)"
+                          />
+                        } @else {
+                          <aio-icon
+                            name="lucideImageOff"
+                            size="lg"
+                            class="text-muted-foreground/50"
+                          />
+                        }
+                        <span
+                          aioBadge
+                          variant="outline"
+                          class="absolute start-2 top-2 bg-card/90"
+                        >
+                          {{ staySourceLabels[item.source] | aioTranslate }}
+                        </span>
+                        @if (item.rating) {
+                          <span
+                            class="absolute end-2 top-2 inline-flex items-center gap-1 rounded-full bg-card/90 px-2 py-0.5 text-xs font-medium"
+                          >
+                            <aio-icon
+                              name="lucideStar"
+                              size="xs"
+                              class="text-amber-500"
+                            />
+                            {{ item.rating.toLocaleString('fa-IR') }}
+                          </span>
+                        }
+                      </div>
+
+                      <div class="flex min-w-0 flex-1 flex-col gap-2 p-3">
+                        <h3
+                          class="line-clamp-2 min-h-12 text-sm leading-6 font-medium break-words"
+                          [title]="item.title"
+                        >
+                          {{ item.title }}
+                        </h3>
+                        <p class="truncate text-xs text-muted-foreground">
+                          {{ item.city }}
+                          @if (item.guestsMax) {
+                            · تا {{ item.guestsMax.toLocaleString('fa-IR') }} نفر
+                          }
+                          @if (item.bedrooms) {
+                            · {{ item.bedrooms.toLocaleString('fa-IR') }} خواب
+                          }
+                        </p>
+                        <div class="mt-auto space-y-0.5">
+                          <p class="text-base font-bold text-primary">
+                            {{ formatToman(item.pricePerNightToman) }}
+                            <span class="text-xs font-normal text-muted-foreground">
+                              / شب
+                            </span>
+                          </p>
+                          @if (item.totalPriceText) {
+                            <p class="truncate text-xs text-muted-foreground">
+                              {{ item.totalPriceText }}
+                            </p>
+                          }
+                        </div>
+                        <button
+                          aioBtn
+                          type="button"
+                          class="min-h-11 w-full gap-2 text-xs"
+                          (click)="openItem(item.title, item.url)"
+                        >
+                          <aio-icon
+                            [name]="
+                              canPreview(item.url)
+                                ? 'lucideEye'
+                                : 'lucideExternalLink'
+                            "
+                            size="sm"
+                          />
+                          <span>
+                            {{ 'مشاهده در' | aioTranslate }}
+                            {{ staySourceLabels[item.source] | aioTranslate }}
+                          </span>
+                        </button>
+                      </div>
+                    </article>
+                  }
+                </div>
+              }
+            </div>
+          }
+        } @else if (activeTab() === 'borderless') {
+          <customer-noche-borderless
+            (preview)="openPreview($event.title, $event.url)"
+          />
         } @else {
           <customer-noche-prices
             [highlight]="priceHighlight()"
@@ -1614,6 +1964,20 @@ export class NochePage {
   protected readonly travelPassengers = this.session.travelPassengers;
   protected readonly travelResult = this.session.travelResult;
   protected readonly travelDateTo = this.session.travelDateTo;
+
+  // Iranian tourism stays (Jabama & Jajiga) + city weather (PG-063)
+  protected readonly staySourceOptions = NOCHE_STAY_SOURCES;
+  protected readonly staySourceLabels = STAY_SOURCE_LABELS;
+  protected readonly stayCity = this.session.stayCity;
+  protected readonly stayCheckIn = this.session.stayCheckIn;
+  protected readonly stayCheckOut = this.session.stayCheckOut;
+  protected readonly stayGuests = this.session.stayGuests;
+  protected readonly stayMaxBudget = this.session.stayMaxBudget;
+  protected readonly staySources = this.session.staySources;
+  protected readonly staySort = this.session.staySort;
+  protected readonly staysResult = this.session.staysResult;
+  protected readonly staysWeather = this.session.staysWeather;
+
   protected readonly priceHighlight = this.session.priceHighlight;
   protected readonly pricesReloadKey = signal(0);
 
@@ -1697,6 +2061,10 @@ export class NochePage {
     event?.preventDefault();
     const text = this.prompt().trim();
     if (!text || this.thinking() || this.searching()) return;
+    if (this.activeTab() === 'borderless') {
+      this.session.pendingBorderlessPrompt.set(text);
+      return;
+    }
     this.conversation.set(text);
     await this.understand(text);
   }
@@ -1816,6 +2184,31 @@ export class NochePage {
         this.priceHighlight.set(null);
         this.activeTab.set('shopping');
         await this.searchCatalog();
+        return;
+      case 'stays':
+        this.question.set(null);
+        this.answer.set('');
+        this.understood.set(result.summary);
+        this.stayCity.set(result.stays.city);
+        this.stayCheckIn.set(result.stays.checkIn ?? '');
+        this.stayCheckOut.set(result.stays.checkOut ?? '');
+        this.stayGuests.set(String(result.stays.guests ?? 2));
+        this.stayMaxBudget.set(
+          result.stays.maxPriceToman ? String(result.stays.maxPriceToman) : '',
+        );
+        if (result.stays.sources?.length) {
+          this.staySources.set([...result.stays.sources]);
+        }
+        this.staySort.set(result.stays.sort ?? 'relevance');
+        this.activeTab.set('stays');
+        await this.searchStays();
+        return;
+      case 'borderless':
+        this.question.set(null);
+        this.answer.set('');
+        this.understood.set(result.summary);
+        this.activeTab.set('borderless');
+        this.session.pendingBorderlessPrompt.set(result.prompt);
         return;
       case 'prices':
         this.question.set(null);
@@ -2016,6 +2409,81 @@ export class NochePage {
             ],
           },
       );
+    }
+  }
+
+  protected toggleStaySource(source: NocheStaySource, selected: boolean): void {
+    this.staySources.update((current) =>
+      this.staySourceOptions.filter((opt) =>
+        opt === source ? selected : current.includes(opt),
+      ),
+    );
+  }
+
+  protected async runStaysSearch(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.searching() || this.thinking()) return;
+    this.understood.set(null);
+    await this.searchStays();
+  }
+
+  private async searchStays(): Promise<void> {
+    const city = this.stayCity().trim();
+    const sources = this.staySources();
+    if (city.length < 2 || !sources.length || this.searching()) return;
+    const checkIn = this.stayCheckIn() || undefined;
+    const rawOut = this.stayCheckOut() || undefined;
+    const checkOut = rawOut && (!checkIn || rawOut > checkIn) ? rawOut : undefined;
+    const body: NocheStaysQuery = {
+      city,
+      ...(checkIn ? { checkIn } : {}),
+      ...(checkOut ? { checkOut } : {}),
+      guests: Math.min(Math.max(Number(this.stayGuests()) || 2, 1), 20),
+      maxPriceToman: this.priceFilter(
+        this.stayMaxBudget(),
+        MAX_NOCHE_PRICE_TOMAN,
+      ),
+      sources,
+      sort: this.staySort(),
+    };
+    this.searching.set(true);
+    try {
+      const [staysRes, weatherRes] = await Promise.allSettled([
+        firstValueFrom(
+          this.http.post<NocheStaysResult>(
+            `${this.api}/noche/search/stays`,
+            body,
+          ),
+        ),
+        firstValueFrom(
+          this.http.post<NocheWeatherResult>(
+            `${this.api}/noche/search/weather`,
+            {
+              city,
+              ...(checkIn ? { dateFrom: checkIn } : {}),
+              ...(checkOut ? { dateTo: checkOut } : {}),
+            },
+          ),
+        ),
+      ]);
+      if (staysRes.status === 'fulfilled') {
+        this.staysResult.set(staysRes.value);
+        this.refreshSuggestions();
+      } else {
+        aioToast.error(
+          apiErrorMessage(
+            staysRes.reason,
+            'جست‌وجوی اقامتگاه با خطا مواجه شد.',
+          ),
+        );
+      }
+      if (weatherRes.status === 'fulfilled') {
+        this.staysWeather.set(weatherRes.value);
+      } else {
+        this.staysWeather.set(null);
+      }
+    } finally {
+      this.searching.set(false);
     }
   }
 

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PushModule } from '../push/push.module';
 import { NocheAccessGuard, NocheAccessService } from './noche-access';
+import { NocheBorderlessService } from './noche-borderless.service';
 import { NocheCache } from './noche-cache';
 import { NocheDivarClient } from './noche-divar.client';
 import { NocheHistoryService } from './noche-history.service';
@@ -10,9 +11,11 @@ import { NocheLocationsService } from './noche-locations';
 import { NochePreviewService } from './noche-preview.service';
 import { NocheController } from './noche.controller';
 import { NocheShoppingClient } from './noche-shopping.client';
+import { NocheStaysClient } from './noche-stays.client';
 import { NocheTravelClient } from './noche-travel.client';
 import { NocheUnderstandService } from './noche-understand.service';
 import { NocheWatchService } from './noche-watch.service';
+import { NocheWeatherClient } from './noche-weather.client';
 
 @Module({
   imports: [PushModule],
@@ -24,11 +27,14 @@ import { NocheWatchService } from './noche-watch.service';
     NocheLocationsService,
     NocheShoppingClient,
     NocheTravelClient,
+    NocheStaysClient,
+    NocheWeatherClient,
     NocheDivarClient,
     NochePricesClient,
     NochePricePrefsService,
     NocheWatchService,
     NocheUnderstandService,
+    NocheBorderlessService,
     NocheHistoryService,
     NochePreviewService,
   ],
@@ -36,6 +42,8 @@ import { NocheWatchService } from './noche-watch.service';
     NocheAccessService,
     NocheShoppingClient,
     NocheTravelClient,
+    NocheStaysClient,
+    NocheWeatherClient,
     NocheWatchService,
     NocheDivarClient,
     NochePricesClient,
