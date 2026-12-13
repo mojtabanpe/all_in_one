@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PLATFORM_ID } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { TestBed } from '@angular/core/testing';
 import {
+  ADTRACE_SDK_LOADER,
+  AdtraceEvents,
   initAdtraceOnce,
   parseAdtraceEnvironment,
   parseAdtraceToken,
   resetAdtraceForTest,
+  resolveAdtraceEventToken,
   resolveAdtraceWebConfig,
   type AdtraceSdk,
 } from './adtrace';
@@ -11,8 +17,13 @@ import {
 function createMockDocument(opts?: {
   tokenMeta?: string;
   envMeta?: string;
+  eventMetas?: Record<string, string | undefined>;
   hostname?: string;
-  windowOverride?: { appToken?: string; environment?: string };
+  windowOverride?: {
+    appToken?: string;
+    environment?: string;
+    events?: Record<string, string | undefined>;
+  };
 }): Document {
   return {
     querySelector: (selector: string) => {
@@ -27,6 +38,11 @@ function createMockDocument(opts?: {
         opts?.envMeta !== undefined
       ) {
         return { getAttribute: () => opts.envMeta } as unknown as Element;
+      }
+      const eventMatch = /meta\[name="(.+)"\]/.exec(selector);
+      if (eventMatch && opts?.eventMetas && eventMatch[1] in opts.eventMetas) {
+        const value = opts.eventMetas[eventMatch[1]];
+        return { getAttribute: () => value } as unknown as Element;
       }
       return null;
     },
@@ -167,5 +183,114 @@ describe('AdTrace Web/PWA SDK helper', () => {
 
     expect(ran).toBe(false);
     expect(loadSdk).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AdTrace event tracking (PG-069)', () => {
+  it('resolves event tokens from config, meta tags or the window override', () => {
+    expect(
+      resolveAdtraceEventToken('signup', {
+        config: { eventTokens: { signup: ' lam3ej ' } },
+      }),
+    ).toBe('lam3ej');
+    expect(
+      resolveAdtraceEventToken('purchase', {
+        document: createMockDocument({
+          eventMetas: { 'adtrace-event-purchase': 'amta45' },
+        }),
+      }),
+    ).toBe('amta45');
+    expect(
+      resolveAdtraceEventToken('checkout', {
+        document: createMockDocument({
+          windowOverride: { events: { checkout: 'gf4a0y' } },
+        }),
+      }),
+    ).toBe('gf4a0y');
+    // Blank or invalid sources fall back to the panel defaults, which ship in the bundle.
+    expect(resolveAdtraceEventToken('checkout', {})).toBe('gf4a0y');
+    expect(
+      resolveAdtraceEventToken('checkout', {
+        config: { eventTokens: { checkout: 'not valid!' } },
+      }),
+    ).toBe('gf4a0y');
+    // A valid explicit token always wins over the default.
+    expect(
+      resolveAdtraceEventToken('checkout', {
+        config: { eventTokens: { checkout: 'custom1' } },
+      }),
+    ).toBe('custom1');
+  });
+
+  /** Builds `AdtraceEvents` with test doubles for the document and the SDK loader. */
+  function eventsTestBed(options: {
+    document?: Document;
+    platformId?: string;
+    loadSdk?: () => Promise<AdtraceSdk>;
+  }): AdtraceEvents {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: PLATFORM_ID, useValue: options.platformId ?? 'browser' },
+        { provide: DOCUMENT, useValue: options.document ?? null },
+        {
+          provide: ADTRACE_SDK_LOADER,
+          useValue:
+            options.loadSdk ?? (() => Promise.reject(new Error('offline'))),
+        },
+      ],
+    });
+    return TestBed.inject(AdtraceEvents);
+  }
+
+  it('tracks an event through the SDK service with IRR revenue', async () => {
+    const trackEvent = vi.fn<NonNullable<AdtraceSdk['trackEvent']>>();
+    const loadSdk = vi
+      .fn<() => Promise<AdtraceSdk>>()
+      .mockResolvedValue({ initSdk: () => undefined, trackEvent });
+    const events = eventsTestBed({
+      document: createMockDocument({
+        eventMetas: { 'adtrace-event-purchase': 'amta45' },
+      }),
+      loadSdk,
+    });
+
+    events.track('purchase', {
+      revenueRial: 2490000,
+      deduplicationId: 'order-1',
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(trackEvent).toHaveBeenCalledWith({
+      eventToken: 'amta45',
+      revenue: 2490000,
+      currency: 'IRR',
+      deduplicationId: 'order-1',
+    });
+    expect(loadSdk).toHaveBeenCalledTimes(1);
+  });
+
+  it('never sends events on the server (SSR)', () => {
+    const loadSdk = vi.fn<() => Promise<AdtraceSdk>>();
+    const events = eventsTestBed({
+      platformId: 'server',
+      document: createMockDocument({
+        eventMetas: { 'adtrace-event-signup': 'lam3ej' },
+      }),
+      loadSdk,
+    });
+    events.track('signup');
+    expect(loadSdk).not.toHaveBeenCalled();
+  });
+
+  it('never throws on SDK errors', async () => {
+    const events = eventsTestBed({
+      document: createMockDocument({
+        eventMetas: { 'adtrace-event-signup': 'lam3ej' },
+      }),
+      loadSdk: vi.fn().mockRejectedValue(new Error('offline')),
+    });
+    expect(() => events.track('signup')).not.toThrow();
+    await Promise.resolve();
+    await Promise.resolve();
   });
 });

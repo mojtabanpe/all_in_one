@@ -44,6 +44,7 @@ import {
   type OnboardingState,
 } from '@all-in-one/shared/schemas';
 import { API_BASE_URL } from '../api/api-base-url';
+import { AdtraceEvents } from '../adtrace';
 import { iranDigits, localMobile } from './phone-settings';
 import { apiErrorMessage } from './auth.guards';
 import { AuthStore } from './auth.store';
@@ -367,6 +368,7 @@ export class LoginPage implements OnInit {
   protected readonly canRegister = computed(() => this.allowRegister() ?? true);
 
   private readonly auth = inject(AuthStore);
+  private readonly adtrace = inject(AdtraceEvents);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(API_BASE_URL);
@@ -466,7 +468,9 @@ export class LoginPage implements OnInit {
     }
     this.busy.set(true);
     try {
-      await this.auth.smsLogin(phone, code, this.entryGoal());
+      const result = await this.auth.smsLogin(phone, code, this.entryGoal());
+      // `created` marks a brand-new account (a phone alone is enough, directive 119).
+      if (result.created) this.adtrace.track('signup');
       await this.goNext();
     } catch (error) {
       this.notifications.error(apiErrorMessage(error));
@@ -536,6 +540,8 @@ export class LoginPage implements OnInit {
             goal: this.entryGoal(),
             redirect: this.sampleRedirect(),
           });
+          // The account exists from now on, whether it still waits for its email link or not.
+          this.adtrace.track('signup');
           if (result.status === 'verify-email') {
             this.pendingEmail.set(result.email);
             this.mode.set('login');

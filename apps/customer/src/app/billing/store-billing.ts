@@ -6,7 +6,7 @@ import type {
   BillingStore,
   BillingStoreIntent,
 } from '@all-in-one/shared/schemas';
-import { API_BASE_URL } from '@all-in-one/web/shared';
+import { API_BASE_URL, AdtraceEvents } from '@all-in-one/web/shared';
 
 /** A purchase the store finished: verified by our server before it is consumed. */
 interface StorePurchase {
@@ -49,6 +49,7 @@ export class StorePurchaseCanceled extends Error {}
 export class StoreBilling {
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
+  private readonly adtrace = inject(AdtraceEvents);
   readonly store: BillingStore | null =
     typeof navigator === 'undefined'
       ? null
@@ -97,7 +98,10 @@ export class StoreBilling {
   }
 
   /** Checks the plan with our server, opens the store's purchase sheet, then has the purchase verified. */
-  async buy(plan: string): Promise<BillingReturnStatus> {
+  async buy(
+    plan: string,
+    options: { priceRial?: number } = {},
+  ): Promise<BillingReturnStatus> {
     const store = this.store;
     if (!store) throw new Error('Not a store build');
     const intent = await firstValueFrom(
@@ -111,7 +115,7 @@ export class StoreBilling {
       payload: intent.payload,
     });
     if (!purchase) throw new StorePurchaseCanceled();
-    return this.settle(store, purchase);
+    return this.settle(store, purchase, options);
   }
 
   /**
@@ -139,6 +143,7 @@ export class StoreBilling {
   private async settle(
     store: BillingStore,
     purchase: StorePurchase,
+    options: { priceRial?: number } = {},
   ): Promise<BillingReturnStatus> {
     const { status } = await firstValueFrom(
       this.http.post<{ status: BillingReturnStatus }>(
@@ -147,10 +152,15 @@ export class StoreBilling {
       ),
     );
     // Consumed only once the time is ours to give; a failed consume is retried by restore().
-    if (status === 'paid')
+    if (status === 'paid') {
+      this.adtrace.track('purchase', {
+        revenueRial: options.priceRial,
+        deduplicationId: purchase.purchaseToken,
+      });
       await this.request('consume', {
         purchaseToken: purchase.purchaseToken,
       }).catch(() => undefined);
+    }
     return status;
   }
 }

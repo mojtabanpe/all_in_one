@@ -78,6 +78,9 @@ jobs:
         env:
           ADTRACE_APP_TOKEN: ${{ vars.ADTRACE_APP_TOKEN || secrets.ADTRACE_APP_TOKEN }}
           ADTRACE_ENVIRONMENT: ${{ vars.ADTRACE_ENVIRONMENT || '' }}
+          ADTRACE_EVENT_SIGNUP: ${{ vars.ADTRACE_EVENT_SIGNUP || '' }}
+          ADTRACE_EVENT_CHECKOUT: ${{ vars.ADTRACE_EVENT_CHECKOUT || '' }}
+          ADTRACE_EVENT_PURCHASE: ${{ vars.ADTRACE_EVENT_PURCHASE || '' }}
         run: node tools/scripts/write-adtrace-web-config.mjs
 
       - uses: docker/setup-buildx-action@v3

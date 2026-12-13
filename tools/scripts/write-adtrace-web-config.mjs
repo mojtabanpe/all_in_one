@@ -10,6 +10,12 @@ const TARGET_HTML_FILES = [
 const root = new URL('../../', import.meta.url);
 const rawToken = (process.env.ADTRACE_APP_TOKEN ?? '').trim();
 const rawEnv = (process.env.ADTRACE_ENVIRONMENT ?? '').trim().toLowerCase();
+// Event tokens are not secret (Ads creates them in the panel; PG-069).
+const EVENT_TOKENS = {
+  'adtrace-event-signup': (process.env.ADTRACE_EVENT_SIGNUP ?? '').trim(),
+  'adtrace-event-checkout': (process.env.ADTRACE_EVENT_CHECKOUT ?? '').trim(),
+  'adtrace-event-purchase': (process.env.ADTRACE_EVENT_PURCHASE ?? '').trim(),
+};
 
 if (!rawToken) {
   console.log(
@@ -26,6 +32,12 @@ if (rawEnv && !VALID_ENVIRONMENTS.has(rawEnv)) {
   throw new Error(
     'ADTRACE_ENVIRONMENT must be "production", "sandbox", or empty.',
   );
+}
+
+for (const [name, value] of Object.entries(EVENT_TOKENS)) {
+  if (value && !TOKEN_PATTERN.test(value)) {
+    throw new Error(`${name} contains invalid characters.`);
+  }
 }
 
 function replaceMeta(html, name, value) {
@@ -45,9 +57,18 @@ for (const relPath of TARGET_HTML_FILES) {
   if (rawEnv) {
     updated = replaceMeta(updated, 'adtrace-environment', rawEnv);
   }
+  for (const [name, value] of Object.entries(EVENT_TOKENS)) {
+    if (value) updated = replaceMeta(updated, name, value);
+  }
   await writeFile(fileUrl, updated, 'utf8');
 }
 
+const stampedEvents = Object.entries(EVENT_TOKENS)
+  .filter(([, value]) => value)
+  .map(([name]) => name)
+  .join(', ');
 console.log(
-  `Stamped AdTrace Web/PWA config (environment=${rawEnv || 'auto'}) into ${TARGET_HTML_FILES.length} HTML files.`,
+  `Stamped AdTrace Web/PWA config (environment=${rawEnv || 'auto'}${
+    stampedEvents ? `, events=${stampedEvents}` : ''
+  }) into ${TARGET_HTML_FILES.length} HTML files.`,
 );
