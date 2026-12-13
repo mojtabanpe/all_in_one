@@ -43,7 +43,11 @@ import {
   provideIcons,
   verbatim,
 } from '@all-in-one/ui';
-import { API_BASE_URL, apiErrorMessage } from '@all-in-one/web/shared';
+import {
+  AdtraceEvents,
+  API_BASE_URL,
+  apiErrorMessage,
+} from '@all-in-one/web/shared';
 import {
   lucideCircleAlert,
   lucideCircleCheck,
@@ -466,6 +470,7 @@ export class Billing {
   private readonly api = inject(API_BASE_URL);
   private readonly http = inject(HttpClient);
   private readonly notifications = inject(AioNotifications);
+  private readonly adtrace = inject(AdtraceEvents);
   private readonly window = inject(DOCUMENT).defaultView;
   private readonly storeBilling = inject(StoreBilling);
   /** Set in the Android store builds: purchases go through the store, never the web gateway. */
@@ -474,6 +479,18 @@ export class Billing {
   private readonly storeSkus = signal<Set<string> | null>(null);
 
   constructor() {
+    // Returning from the gateway (`?payment=paid`): the server has settled the order, so its amount is known.
+    effect(() => {
+      if (this.payment() !== 'paid') return;
+      const order = (this.orders.value() ?? []).find(
+        (candidate) => candidate.status === 'PAID',
+      );
+      if (order)
+        this.adtrace.track('purchase', {
+          revenueRial: order.amountRial,
+          deduplicationId: order.id,
+        });
+    });
     if (!this.store) return;
     // A purchase that never reached the server (closed app, outage) is activated on the next visit.
     void this.storeBilling
@@ -609,6 +626,8 @@ export class Billing {
           plan,
         }),
       );
+      // The order exists and the page is about to leave for the gateway.
+      this.adtrace.track('checkout');
       if (!paymentUrl.startsWith(GATEWAY)) throw new Error('Unexpected url');
       // Stays busy: the page is leaving for the gateway.
       this.window?.location.assign(paymentUrl);
@@ -625,7 +644,10 @@ export class Billing {
   private async buyInStore(plan: string): Promise<void> {
     this.paying.set(plan);
     try {
-      this.checked.set(await this.storeBilling.buy(plan));
+      const priceRial = (this.plans.value() ?? []).find(
+        (candidate) => candidate.code === plan,
+      )?.priceRial;
+      this.checked.set(await this.storeBilling.buy(plan, { priceRial }));
       this.refresh();
     } catch (error) {
       if (!(error instanceof StorePurchaseCanceled))
@@ -651,6 +673,16 @@ export class Billing {
         ),
       );
       this.checked.set(status);
+      if (status === 'paid') {
+        const order = (this.orders.value() ?? []).find(
+          (candidate) => candidate.id === id,
+        );
+        if (order)
+          this.adtrace.track('purchase', {
+            revenueRial: order.amountRial,
+            deduplicationId: order.id,
+          });
+      }
       this.orders.reload();
       this.access.reload();
     } catch (error) {
