@@ -629,7 +629,8 @@ export class Billing {
       // The order exists and the page is about to leave for the gateway.
       this.adtrace.track('checkout');
       if (!paymentUrl.startsWith(GATEWAY)) throw new Error('Unexpected url');
-      // Stays busy: the page is leaving for the gateway.
+      // A short window so the async event leaves before the page unloads.
+      await new Promise((resolve) => setTimeout(resolve, 250));
       this.window?.location.assign(paymentUrl);
     } catch (error) {
       this.paying.set(null);
