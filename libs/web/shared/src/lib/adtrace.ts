@@ -54,6 +54,17 @@ const EVENT_META_NAMES: Record<AdtraceEventKind, string> = {
   purchase: 'adtrace-event-purchase',
 };
 
+/**
+ * Panel event tokens are not secrets (they ship inside the web bundle and the APKs anyway), so they
+ * also live here as defaults. GitHub variables (`ADTRACE_EVENT_*`, stamped into the `<meta>` tags)
+ * override them at build time; these defaults cover builds without CI variables.
+ */
+const DEFAULT_EVENT_TOKENS: Record<AdtraceEventKind, string> = {
+  signup: 'lam3ej',
+  checkout: 'gf4a0y',
+  purchase: 'amta45',
+};
+
 const ADTRACE_TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -176,8 +187,8 @@ export function resetAdtraceForTest(): void {
 }
 
 /**
- * Resolves one event token from the provider config, its `<meta>` tag, or `window.__AIO_ADTRACE__`.
- * Returns null when the event is not configured so tracking stays a silent no-op.
+ * Resolves one event token from the provider config, its `<meta>` tag, or `window.__AIO_ADTRACE__`,
+ * falling back to the panel default. Returns null only when every source is explicitly invalid.
  */
 export function resolveAdtraceEventToken(
   kind: AdtraceEventKind,
@@ -189,7 +200,8 @@ export function resolveAdtraceEventToken(
     parseAdtraceToken(
       readMetaContent(params.document, EVENT_META_NAMES[kind]),
     ) ??
-    parseAdtraceToken(winOverride?.events?.[kind])
+    parseAdtraceToken(winOverride?.events?.[kind]) ??
+    parseAdtraceToken(DEFAULT_EVENT_TOKENS[kind])
   );
 }
 

@@ -207,13 +207,19 @@ describe('AdTrace event tracking (PG-069)', () => {
         }),
       }),
     ).toBe('gf4a0y');
-    // Missing, blank, or invalid tokens keep the event a silent no-op.
-    expect(resolveAdtraceEventToken('checkout', {})).toBeNull();
+    // Blank or invalid sources fall back to the panel defaults, which ship in the bundle.
+    expect(resolveAdtraceEventToken('checkout', {})).toBe('gf4a0y');
     expect(
       resolveAdtraceEventToken('checkout', {
         config: { eventTokens: { checkout: 'not valid!' } },
       }),
-    ).toBeNull();
+    ).toBe('gf4a0y');
+    // A valid explicit token always wins over the default.
+    expect(
+      resolveAdtraceEventToken('checkout', {
+        config: { eventTokens: { checkout: 'custom1' } },
+      }),
+    ).toBe('custom1');
   });
 
   /** Builds `AdtraceEvents` with test doubles for the document and the SDK loader. */
@@ -261,17 +267,6 @@ describe('AdTrace event tracking (PG-069)', () => {
       deduplicationId: 'order-1',
     });
     expect(loadSdk).toHaveBeenCalledTimes(1);
-  });
-
-  it('stays silent without a configured token', async () => {
-    const loadSdk = vi.fn<() => Promise<AdtraceSdk>>();
-    const events = eventsTestBed({
-      document: createMockDocument(),
-      loadSdk,
-    });
-    events.track('signup');
-    await Promise.resolve();
-    expect(loadSdk).not.toHaveBeenCalled();
   });
 
   it('never sends events on the server (SSR)', () => {
