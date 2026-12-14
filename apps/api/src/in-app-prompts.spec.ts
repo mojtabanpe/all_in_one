@@ -15,6 +15,7 @@ function setup(
     goal?: string | null;
     completed?: boolean;
     localDevice?: boolean;
+    telegramCount?: number;
   } = {},
 ) {
   const db = {
@@ -23,6 +24,7 @@ function setup(
       findMany: vi
         .fn()
         .mockResolvedValue((over.used ?? []).map((key) => ({ key }))),
+      count: vi.fn().mockResolvedValue(over.telegramCount ?? 0),
       upsert: vi.fn().mockResolvedValue({}),
     },
     user: {
@@ -86,13 +88,13 @@ describe('in-app prompts (hard steps done in a bottom sheet)', () => {
   it('never asks again after a prompt of that kind, and moves to the next step', async () => {
     const { prompts, created } = setup({ used: ['prompt:push'] });
     await prompts.offer('u', now, active(3));
-    expect(created().map((c) => c.key)).toEqual(['prompt:telegram']);
+    expect(created().map((c) => c.key)[0]).toMatch(/^prompt:telegram:\d{8}$/);
   });
 
   it('does not offer reminders to an Android app that already has them on', async () => {
     const { prompts, created } = setup({ localDevice: true });
     await prompts.offer('u', now, active(3));
-    expect(created().map((c) => c.key)).toEqual(['prompt:telegram']);
+    expect(created().map((c) => c.key)[0]).toMatch(/^prompt:telegram:\d{8}$/);
   });
 
   it('waits while another notice is open or a prompt was shown recently', async () => {
@@ -113,8 +115,12 @@ describe('in-app prompts (hard steps done in a bottom sheet)', () => {
     await young.prompts.offer('u', now, active(1));
     const oneDay = setup();
     await oneDay.prompts.offer('u', now, active(1));
-    expect(young.created().map((c) => c.key)).toEqual(['prompt:telegram']);
-    expect(oneDay.created().map((c) => c.key)).toEqual(['prompt:telegram']);
+    expect(young.created().map((c) => c.key)[0]).toMatch(
+      /^prompt:telegram:\d{8}$/,
+    );
+    expect(oneDay.created().map((c) => c.key)[0]).toMatch(
+      /^prompt:telegram:\d{8}$/,
+    );
     const linked = setup({ age: 0.5 });
     linked.db.telegramLink.findUnique.mockResolvedValue({ userId: 'u' });
     await linked.prompts.offer('u', now, active(1));
@@ -164,14 +170,14 @@ describe('in-app prompts (hard steps done in a bottom sheet)', () => {
     });
     copiedAndroid.db.englishCard.count.mockResolvedValue(12);
     await copiedAndroid.prompts.offer('u', now, active(0));
-    expect(copiedAndroid.created().map((c) => c.key)).toEqual([
-      'prompt:telegram',
-    ]);
+    expect(copiedAndroid.created().map((c) => c.key)[0]).toMatch(
+      /^prompt:telegram:\d{8}$/,
+    );
   });
 
   it('suggests a daily repeat for a one-off task added on several days, with its title', async () => {
     const { db, prompts, created } = setup({
-      used: ['prompt:push', 'prompt:telegram', 'prompt:phone'],
+      used: ['prompt:push', 'prompt:telegram:20261114', 'prompt:phone'],
     });
     db.$queryRaw.mockResolvedValueOnce([{ title: ' ورزش صبح ' }]);
     await prompts.offer('u', now, active(3));
@@ -184,7 +190,7 @@ describe('in-app prompts (hard steps done in a bottom sheet)', () => {
   });
 
   it('offers five quick cards only when cards wait and nothing was reviewed for days', async () => {
-    const used = ['prompt:push', 'prompt:telegram', 'prompt:phone'];
+    const used = ['prompt:push', 'prompt:telegram:20261114', 'prompt:phone'];
     const { db, prompts, created } = setup({ used });
     db.englishCard.count.mockResolvedValue(12);
     await prompts.offer('u', now, active(3));
@@ -195,6 +201,20 @@ describe('in-app prompts (hard steps done in a bottom sheet)', () => {
     fresh.db.englishReviewDay.findFirst.mockResolvedValue({ userId: 'u' });
     await fresh.prompts.offer('u', now, active(3));
     expect(fresh.db.inAppNotification.upsert).not.toHaveBeenCalled();
+  });
+
+  it('re-offers the Telegram prompt in a new week, but at most 3 times per account (PG-070)', async () => {
+    const { prompts, created } = setup({
+      used: ['prompt:push', 'prompt:telegram:20261107'],
+    });
+    await prompts.offer('u', now, active(3));
+    expect(created().map((c) => c.key)[0]).toMatch(
+      /^prompt:telegram:20261114$/,
+    );
+
+    const capped = setup({ telegramCount: 3, used: ['prompt:push'] });
+    await capped.prompts.offer('u', now, active(3));
+    expect(capped.created().map((c) => c.key)).toEqual(['prompt:phone']);
   });
 
   it('sends the Telegram prompt and trial TELEGRAM_JOIN notice to Myket on parity with Bazaar (209)', async () => {
@@ -223,7 +243,8 @@ describe('in-app prompts (hard steps done in a bottom sheet)', () => {
       return created().map((c) => c.key);
     };
 
-    expect(await promptKeysFor(myket)).toEqual(['prompt:telegram']);
+    expect(await promptKeysFor(myket)).toHaveLength(1);
+    expect((await promptKeysFor(myket))[0]).toMatch(/^prompt:telegram:\d{8}$/);
     expect(await promptKeysFor(myket)).toEqual(await promptKeysFor(bazaar));
 
     const trialActionsFor = async (ua: string) => {
