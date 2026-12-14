@@ -22,6 +22,7 @@ describe('informational account SMS', () => {
     localDevices = [] as { lastAt: Date }[],
     established = false,
     returnedAfterSignup = false,
+    returnedAfterDay1 = false,
     tasks = [] as { kind: string }[],
     cards = 0,
     access = { tier: 'trial', trialUntil: daysAgo(-5).toISOString() } as Record<
@@ -58,14 +59,18 @@ describe('informational account SMS', () => {
       },
       plannerTask: {
         findFirst: vi.fn(
-          async ({ where }: { where: Record<string, unknown> }) =>
-            where.createdAt
-              ? returnedAfterSignup
-                ? { userId: 'u1' }
-                : null
-              : established
-                ? { userId: 'u1' }
-                : null,
+          async ({ where }: { where: Record<string, unknown> }) => {
+            if (!where.createdAt) return established ? { userId: 'u1' } : null;
+            // returnedAfter(signup) queries from the start of signup+1; returnedAfter(signup+1) from signup+2.
+            const gte = where.createdAt as { gte?: Date };
+            const afterDay1 =
+              gte.gte &&
+              gte.gte.getTime() > createdAt.getTime() + 1.5 * 86_400_000;
+            const returned = afterDay1
+              ? returnedAfterDay1
+              : returnedAfterSignup;
+            return returned ? { userId: 'u1' } : null;
+          },
         ),
       },
       englishCard: {
@@ -142,11 +147,24 @@ describe('informational account SMS', () => {
     const returnedByActionDay3 = setup({
       createdAt: daysAgo(3),
       localDevices: [{ lastAt: daysAgo(3) }],
-      returnedAfterSignup: true,
+      returnedAfterDay1: true,
       tasks: [{ kind: 'TASK' }],
     });
     await returnedByActionDay3.sweep.tick(now);
     expect(returnedByActionDay3.send).not.toHaveBeenCalled();
+
+    // PG-070: work done on day one alone does not suppress the day-three summary.
+    const activeDay1Only = setup({
+      createdAt: daysAgo(3),
+      localDevices: [{ lastAt: daysAgo(3) }],
+      returnedAfterSignup: true,
+      returnedAfterDay1: false,
+      tasks: [{ kind: 'TASK' }],
+    });
+    await activeDay1Only.sweep.tick(now);
+    expect(sent(activeDay1Only.send)).toEqual([
+      ['DAILY_SUMMARY', { count: '1' }],
+    ]);
 
     // Day 1 ACCOUNT_READY and TRIAL_ENDING stay off for Android local-reminder users.
     const day1Android = setup({
@@ -191,9 +209,22 @@ describe('informational account SMS', () => {
     await sweep.tick(new Date(now.getTime() + 86_400_000));
     expect(sent(send)).toEqual([['FIRST_STEP', {}]]);
 
-    const active = setup({ createdAt: daysAgo(2), established: true });
-    await active.sweep.tick(now);
-    expect(active.send).not.toHaveBeenCalled();
+    const returned = setup({
+      createdAt: daysAgo(2),
+      returnedAfterSignup: true,
+      notices: [{ kind: 'ACCOUNT_READY', createdAt: daysAgo(1) }],
+    });
+    await returned.sweep.tick(now);
+    expect(returned.send).not.toHaveBeenCalled();
+
+    // PG-070: an account that took its first step on day zero but never returned still gets the day-two SMS.
+    const firstStepDay0 = setup({
+      createdAt: daysAgo(2),
+      established: true,
+      notices: [{ kind: 'ACCOUNT_READY', createdAt: daysAgo(1) }],
+    });
+    await firstStepDay0.sweep.tick(now);
+    expect(sent(firstStepDay0.send)).toEqual([['FIRST_STEP', {}]]);
     templates.firstStep = false;
   });
 

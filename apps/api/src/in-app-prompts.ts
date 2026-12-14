@@ -19,6 +19,8 @@ export const PROMPT_TTL_MS = 7 * 86_400_000;
 export const PROMPT_ACTIVE_DAYS = 2;
 /** Due cards needed before the quick-review prompt is worth a sheet. */
 export const REVIEW_PROMPT_DUE = 5;
+/** The Telegram link prompt is offered at most this many times per account. */
+export const TELEGRAM_PROMPT_MAX = 3;
 
 interface Prompt {
   key: string;
@@ -122,11 +124,11 @@ export class InAppPrompts {
           ...(user.onboardingGoal === 'english'
             ? [() => this.push(userId, { review: '20:00' })]
             : []),
-          () => this.telegramLink(userId),
+          () => this.telegramLink(userId, now),
         ]
       : [
           () => this.push(userId),
-          () => this.telegramLink(userId),
+          () => this.telegramLink(userId, now),
           async () =>
             user.email &&
             user.emailVerifiedAt &&
@@ -234,7 +236,10 @@ export class InAppPrompts {
         );
   }
 
-  private async telegramLink(userId: string): Promise<Prompt | null> {
+  private async telegramLink(
+    userId: string,
+    now: Date,
+  ): Promise<Prompt | null> {
     if (!this.telegram.enabled) return null;
     if (
       await this.db.telegramLink.findUnique({
@@ -243,9 +248,19 @@ export class InAppPrompts {
       })
     )
       return null;
+    // Re-offer at most once a week (Saturday-start weeks) and at most 3 times per account (PG-070), so an
+    // unlinked Android account sees the sheet again instead of only on day one.
+    const past = await this.db.inAppNotification.count({
+      where: {
+        userId,
+        source: 'prompt',
+        key: { startsWith: 'prompt:telegram' },
+      },
+    });
+    if (past >= TELEGRAM_PROMPT_MAX) return null;
     return prompt(
       'telegram',
-      'prompt:telegram',
+      `prompt:telegram:${tehranWeek(now)}`,
       { fa: 'پشتت گرم در تلگرام', en: 'Poshtetgarm in Telegram' },
       {
         fa: 'کار، وعده یا خرج را با یک پیام ثبت کن و ساعت ۱۰ صبح کارهای امروز را بگیر.',
@@ -391,6 +406,28 @@ export class InAppPrompts {
       },
     );
   }
+}
+
+/** Tehran calendar week label (Saturday-start weeks, directive 52): the week's Saturday as YYYYMMDD. */
+function tehranWeek(now: Date): string {
+  const day = new Date(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Tehran',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now),
+  );
+  const dow = (day.getUTCDay() + 1) % 7; // Saturday = 0 in the Persian week
+  const saturday = new Date(day.getTime() - dow * 86_400_000);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'UTC',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+    .format(saturday)
+    .replaceAll('-', '');
 }
 
 function tehranDay(now: Date): string {

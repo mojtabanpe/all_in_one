@@ -124,26 +124,25 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
             );
             continue;
           }
-          // Day two and still nothing of its own: also reach Android users with local reminders who never returned
-          // after signup day (PG-042).
+          // Day two: reach every account that has not returned after its signup day, including Android users with
+          // local reminders and accounts that took their first step on day zero but never came back (PG-070).
           if (
             smsTemplateReady('FIRST_STEP') &&
             !sent.has('FIRST_STEP') &&
             addDays(signup, 2) === today &&
-            (!hasLocalDevice ||
-              !(await this.returnedAfterSignup(id, signup, localDevices))) &&
-            !(await this.established(id))
+            !(await this.returnedAfter(id, signup, localDevices))
           ) {
             await this.deliver(id, 'FIRST_STEP', () =>
               this.sms.send('FIRST_STEP', phone, {}),
             );
             continue;
           }
+          // Day three: activity on day one still counts as "not returned yet", so the summary sees day-one
+          // work and is sent unless the account came back after day one (PG-070).
           if (
             !sent.has('DAILY_SUMMARY') &&
             addDays(signup, 3) === today &&
-            (!hasLocalDevice ||
-              !(await this.returnedAfterSignup(id, signup, localDevices)))
+            !(await this.returnedAfter(id, addDays(signup, 1), localDevices))
           ) {
             const count = await this.planned(id, today, now);
             if (count) {
@@ -269,22 +268,23 @@ export class SmsNotices implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * True if an Android account with local reminders opened the app or recorded an action on any Tehran calendar
-   * day after its signup day. Used to let unreturned Android accounts still receive day 2-3 SMS notices (PG-042).
+   * True if the account opened the app on a local-reminder device or recorded an action on any Tehran calendar
+   * day after `sinceDay`. Used to let unreturned accounts still receive day 2-3 SMS notices (PG-042, PG-070):
+   * day two passes the signup day, day three passes day one, so day-one work does not suppress the day-three SMS.
    */
-  private async returnedAfterSignup(
+  private async returnedAfter(
     userId: string,
-    signup: string,
+    sinceDay: string,
     localDevices: { lastAt: Date }[],
   ): Promise<boolean> {
     if (
       localDevices.some(
-        (device) => isoDateIn(device.lastAt, 'Asia/Tehran') > signup,
+        (device) => isoDateIn(device.lastAt, 'Asia/Tehran') > sinceDay,
       )
     )
       return true;
     const nextDayStart = zonedInstant(
-      addDays(signup, 1),
+      addDays(sinceDay, 1),
       '00:00',
       'Asia/Tehran',
     );
