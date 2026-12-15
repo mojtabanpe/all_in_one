@@ -55,8 +55,8 @@ describe('Myket install attribution across the authGuard redirect', () => {
           { path: 'login', component: DummyComponent },
         ]),
         { provide: AioLocale, useValue: { language: () => 'en' } },
-        { provide: NativePush, useValue: { setUser: () => {} } },
-        { provide: PushSettings, useValue: { setUser: () => {} } },
+        { provide: NativePush, useValue: { setUser: () => undefined } },
+        { provide: PushSettings, useValue: { setUser: () => undefined } },
       ],
     });
     document = TestBed.inject(DOCUMENT);
