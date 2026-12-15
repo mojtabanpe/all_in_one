@@ -352,12 +352,13 @@ export interface GrowthRetentionCohort {
 /** Sources that mark QA traffic in every growth report (case-insensitive). */
 export const GROWTH_QA_SOURCES = ['qa', 'test', 'roadmap_check'] as const;
 
-/** Acquisition sources used by the growth links (directives 129, 183): kept as they are. */
+/** Acquisition sources used by the growth links (directives 129, 183) and store installs (PG-073): kept as they are. */
 export const GROWTH_KNOWN_SOURCES = [
   'instagram',
   'telegram',
   'linkedin',
   'youtube',
+  'myket',
   GROWTH_REFERRAL_SOURCE,
 ] as const;
 /**

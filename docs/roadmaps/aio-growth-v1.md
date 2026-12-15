@@ -629,6 +629,18 @@ Bazaar or Myket, installs, and signs up in the app (separate cookie jar). That i
 - `TODO` publish the 1.0.5 Myket APK, then install from a tagged landing link on a real phone
   and check the signup's campaign in the admin report.
 - `TODO` (owner) ask Cafe Bazaar support how a link passes the install referrer to `ReferrerSDK`.
+- `IN_PROGRESS` (PG-073, 2026-12-15, Full Stack, PR only — no merge/deploy/store upload without owner): the Myket
+  flavor now tags every install, not only landing-page ones. `install_referrer.dart` maps the raw referrer on the
+  definite first answer: a valid `vid=<uuid>` keeps `?aio_vid=` unchanged; any other value opens `/app/` with
+  `utm_source=myket&utm_medium=store` plus a cleaned `utm_campaign` (a `utm_*` string contributes only its
+  `utm_campaign`; 1..200 chars, no control chars, else dropped); a definite empty/unsupported answer adds the two
+  store params without a campaign; a temporary error adds nothing and the native bridge (`answered`/`final` in
+  `InstallReferrer.kt` + `MainActivity.kt`) retries on the next launch; later launches of the same install add
+  nothing. Bazaar and direct flavors are unchanged. `myket` joined `GROWTH_KNOWN_SOURCES`, so a signup from a
+  Myket install reports `source=myket` instead of `other` (the campaign report already groups `utm_source`).
+  The web path was verified in code: `/app/` reads `utm_*` via `extractGrowthCampaign`, keeps them through the
+  login redirect, and sends them as `acquisition.campaign` at signup (`auth.store.ts`, `login-page.ts`).
+  Acceptance after release (outside the PR): one real signup with `source=myket` from a real-phone install.
 
 ## Reel idea 6 «با یه جمله» — script draft (2026-11-18)
 

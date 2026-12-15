@@ -16,7 +16,9 @@ class MainActivity : FlutterFragmentActivity() {
         billing = createStoreBilling(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ir.poshtetgarm.hybrid/install")
             .setMethodCallHandler { call, result ->
-                if (call.method == "referrer") InstallReferrer.read(this) { result.success(it) }
+                if (call.method == "referrer") InstallReferrer.read(this) { answered, referrer, final ->
+                    result.success(mapOf("answered" to answered, "referrer" to referrer, "final" to final))
+                }
                 else result.notImplemented()
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ir.poshtetgarm.hybrid/store")
