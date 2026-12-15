@@ -629,6 +629,30 @@ Bazaar or Myket, installs, and signs up in the app (separate cookie jar). That i
 - `TODO` publish the 1.0.5 Myket APK, then install from a tagged landing link on a real phone
   and check the signup's campaign in the admin report.
 - `TODO` (owner) ask Cafe Bazaar support how a link passes the install referrer to `ReferrerSDK`.
+- `IN_PROGRESS` (PG-073, 2026-12-15, Full Stack, PR only — no merge/deploy/store upload without owner): the Myket
+  flavor now tags every install, not only landing-page ones. `install_referrer.dart` maps the raw referrer on the
+  definite first answer: a valid `vid=<uuid>` keeps `?aio_vid=` unchanged; any other value opens `/app/` with
+  `utm_source=myket&utm_medium=store` plus a cleaned `utm_campaign` (a `utm_*` string contributes only its
+  `utm_campaign`; 1..200 chars, no control chars, else dropped); a definite empty/unsupported answer adds the two
+  store params without a campaign; a temporary error adds nothing and the native bridge (`answered`/`final` in
+  `InstallReferrer.kt` + `MainActivity.kt`) retries on the next launch; later launches of the same install add
+  nothing. Bazaar and direct flavors are unchanged. `myket` joined `GROWTH_KNOWN_SOURCES`, so a signup from a
+  Myket install reports `source=myket` instead of `other` (the campaign report already groups `utm_source`).
+  The web path was verified in code: `/app/` reads `utm_*` via `extractGrowthCampaign`, keeps them through the
+  login redirect, and sends them as `acquisition.campaign` at signup (`auth.store.ts`, `login-page.ts`).
+  Review fix `94999d5` (same PR): the install is marked done only when Dart acks after applying a definite answer
+  (`ack` on the install channel), so a Dart timeout no longer loses the Myket label and the next launch retries;
+  a query-structured referrer (`=`/`&`) contributes only its `utm_campaign` wherever it sits (`vid=x` and
+  `adtrace_reftag=…` add no campaign); percent parsing is pair-by-pair, so a malformed escape drops only the
+  campaign and keeps `utm_source=myket&utm_medium=store`. Acceptance after release (outside the PR): one real
+  signup with `source=myket` from a real-phone install. Web fix after the QA FAIL (update 3 of the PG-073 brief):
+  `GrowthAnalytics` (`libs/web/shared`) now persists only the Myket install tag (`utm_source=myket` +
+  `utm_medium=store` + a valid `utm_campaign`, cookie `aio_growth_install`, max 90 days) on first load, before
+  `authGuard` can redirect to `/login` and drop the query; `campaign()` returns the URL campaign when one is
+  present and otherwise falls back to that stored tag, re-validated with `growthCampaignSchema`. With analytics
+  denied nothing is stored and the previous value is cleared; `aio_vid` and other campaign links are unchanged.
+  Covered by a real-router + real-`authGuard` spec (`auth-attribution.spec.ts`, fails on `e179149`, passes after)
+  plus unit tests in `growth-analytics.spec.ts`.
 
 ## Reel idea 6 «با یه جمله» — script draft (2026-11-18)
 

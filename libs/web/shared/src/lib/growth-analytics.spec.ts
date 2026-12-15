@@ -25,6 +25,7 @@ describe('Optional acquisition analytics', () => {
       'aio_growth_consent',
       'aio_growth_preference',
       'aio_growth_visitor',
+      'aio_growth_install',
     ])
       document.cookie = `${key}=; Path=/; Max-Age=0`;
     service = TestBed.inject(GrowthAnalytics);
@@ -126,6 +127,84 @@ describe('Optional acquisition analytics', () => {
       expect(service.campaign()).toEqual(campaign);
     } finally {
       agent.mockRestore();
+    }
+  });
+
+  it('persists only the Myket install tag from the URL and serves it when the URL has no campaign', () => {
+    const path = document.location.pathname;
+    try {
+      history.replaceState(
+        null,
+        '',
+        `${path}?utm_source=myket&utm_medium=store&utm_campaign=launch`,
+      );
+      expect(service.campaign()).toEqual({
+        utm_source: 'myket',
+        utm_medium: 'store',
+        utm_campaign: 'launch',
+      });
+      // The authGuard redirect drops the query from the address bar.
+      history.replaceState(null, '', `${path}?redirect=%2F`);
+      expect(service.campaign()).toEqual({
+        utm_source: 'myket',
+        utm_medium: 'store',
+        utm_campaign: 'launch',
+      });
+    } finally {
+      history.replaceState(null, '', path);
+    }
+  });
+
+  it('does not persist a campaign link that is not the Myket install tag', () => {
+    const path = document.location.pathname;
+    try {
+      history.replaceState(
+        null,
+        '',
+        `${path}?utm_source=newsletter&utm_medium=email`,
+      );
+      expect(service.campaign()?.utm_source).toBe('newsletter');
+      expect(document.cookie).not.toContain('aio_growth_install=');
+      history.replaceState(null, '', path);
+      expect(service.campaign()).toBeUndefined();
+    } finally {
+      history.replaceState(null, '', path);
+    }
+  });
+
+  it('stores nothing and clears the previous tag when analytics is denied', () => {
+    document.cookie = `aio_growth_install=${encodeURIComponent(
+      JSON.stringify({ utm_source: 'myket', utm_medium: 'store' }),
+    )}; Path=/`;
+    const path = document.location.pathname;
+    try {
+      document.cookie = 'aio_growth_preference=denied; Path=/';
+      history.replaceState(
+        null,
+        '',
+        `${path}?utm_source=myket&utm_medium=store`,
+      );
+      expect(service.campaign()?.utm_source).toBe('myket'); // URL campaign still reads
+      expect(document.cookie).not.toContain('aio_growth_install=');
+      history.replaceState(null, '', path);
+      expect(service.campaign()).toBeUndefined(); // stored tag was cleared
+    } finally {
+      document.cookie = 'aio_growth_preference=; Path=/; Max-Age=0';
+      history.replaceState(null, '', path);
+    }
+  });
+
+  it('ignores a corrupt stored install tag (re-validated with growthCampaignSchema)', () => {
+    const path = document.location.pathname;
+    try {
+      document.cookie = 'aio_growth_install=not-json; Path=/';
+      expect(service.campaign()).toBeUndefined();
+      document.cookie = `aio_growth_install=${encodeURIComponent(
+        JSON.stringify({ utm_source: 'other', utm_medium: 'email' }),
+      )}; Path=/`;
+      expect(service.campaign()).toBeUndefined();
+    } finally {
+      history.replaceState(null, '', path);
     }
   });
 

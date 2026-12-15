@@ -67,6 +67,9 @@ describe('Account activation contract', () => {
     expect(signupSourceOf(' Instagram ')).toBe('instagram');
     expect(signupSourceOf('referral')).toBe('referral');
     expect(signupSourceOf('QA')).toBe('qa');
+    // Store installs: the Myket flavor tags /app/ with utm_source=myket (PG-073).
+    expect(signupSourceOf('myket')).toBe('myket');
+    expect(signupSourceOf(' Myket ')).toBe('myket');
     // Look-alikes of a phone number, an ID or a reserved value never come back as typed.
     for (const value of [
       '09120000000',
