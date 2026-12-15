@@ -640,7 +640,12 @@ Bazaar or Myket, installs, and signs up in the app (separate cookie jar). That i
   Myket install reports `source=myket` instead of `other` (the campaign report already groups `utm_source`).
   The web path was verified in code: `/app/` reads `utm_*` via `extractGrowthCampaign`, keeps them through the
   login redirect, and sends them as `acquisition.campaign` at signup (`auth.store.ts`, `login-page.ts`).
-  Acceptance after release (outside the PR): one real signup with `source=myket` from a real-phone install.
+  Review fix `94999d5` (same PR): the install is marked done only when Dart acks after applying a definite answer
+  (`ack` on the install channel), so a Dart timeout no longer loses the Myket label and the next launch retries;
+  a query-structured referrer (`=`/`&`) contributes only its `utm_campaign` wherever it sits (`vid=x` and
+  `adtrace_reftag=…` add no campaign); percent parsing is pair-by-pair, so a malformed escape drops only the
+  campaign and keeps `utm_source=myket&utm_medium=store`. Acceptance after release (outside the PR): one real
+  signup with `source=myket` from a real-phone install.
 
 ## Reel idea 6 «با یه جمله» — script draft (2026-11-18)
 
