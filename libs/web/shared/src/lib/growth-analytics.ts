@@ -1,19 +1,22 @@
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import {
   afterNextRender,
   DestroyRef,
   inject,
   Injectable,
+  PLATFORM_ID,
   signal,
 } from '@angular/core';
 import { AioLocale } from '@all-in-one/ui';
 import {
   extractGrowthCampaign,
   growthAttributionSchema,
+  growthCampaignSchema,
   STORE_VISITOR_PARAM,
   storeVisitorId,
   type GrowthAttribution,
+  type GrowthCampaign,
   type GrowthClient,
   type GrowthEventInput,
 } from '@all-in-one/shared/schemas';
@@ -23,6 +26,7 @@ import { detectGrowthClient } from './growth-client';
 
 const CONSENT = 'aio_growth_preference';
 const VISITOR = 'aio_growth_visitor';
+const INSTALL = 'aio_growth_install';
 const MAX_AGE = 90 * 86_400;
 type Choice = 'unknown' | 'granted' | 'denied';
 
@@ -32,6 +36,7 @@ export class GrowthAnalytics {
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
   private readonly locale = inject(AioLocale);
+  private readonly platform = inject(PLATFORM_ID);
   private readonly sent = new Set<string>();
   private readonly clientSent = new Set<string>();
   private trackClients = false;
@@ -40,6 +45,9 @@ export class GrowthAnalytics {
 
   constructor() {
     const destroy = inject(DestroyRef);
+    // The app root injects this before the first navigation, so a Myket install tag still in the URL is
+    // persisted here, before authGuard can redirect to /login and drop it from the address bar.
+    if (isPlatformBrowser(this.platform)) this.captureInstallTag();
     afterNextRender(() => {
       this.refresh();
       this.ready.set(true);
@@ -96,7 +104,50 @@ export class GrowthAnalytics {
   private refresh(): void {
     const value = this.read(CONSENT) ?? this.read('aio_growth_consent');
     this.choice.set(value === 'denied' ? 'denied' : 'granted');
-    if (value === 'denied') this.write(VISITOR, '', 0);
+    if (value === 'denied') {
+      this.write(VISITOR, '', 0);
+      this.write(INSTALL, '', 0);
+    }
+  }
+
+  /** Only the Myket install tag (`utm_source=myket` + `utm_medium=store`, plus a valid campaign) is kept. */
+  private installTagOf(campaign: GrowthCampaign): GrowthCampaign | undefined {
+    if (campaign.utm_source !== 'myket' || campaign.utm_medium !== 'store') {
+      return undefined;
+    }
+    const tag: GrowthCampaign = { utm_source: 'myket', utm_medium: 'store' };
+    if (campaign.utm_campaign) tag.utm_campaign = campaign.utm_campaign;
+    return tag;
+  }
+
+  /** Persists the install tag from the current URL (max 90 days); with analytics off nothing is stored and the old value is cleared. */
+  private captureInstallTag(): void {
+    const consent = this.read(CONSENT) ?? this.read('aio_growth_consent');
+    if (consent === 'denied') {
+      this.write(INSTALL, '', 0);
+      return;
+    }
+    const tag = this.installTagOf(
+      extractGrowthCampaign(
+        new URLSearchParams(this.document.location?.search ?? ''),
+      ),
+    );
+    if (tag) this.write(INSTALL, encodeURIComponent(JSON.stringify(tag)));
+  }
+
+  /** The stored install tag, re-validated with growthCampaignSchema; a corrupt value yields nothing. */
+  private storedInstallTag(): GrowthCampaign | undefined {
+    const raw = this.read(INSTALL);
+    if (!raw) return undefined;
+    try {
+      const parsed = growthCampaignSchema.safeParse(
+        JSON.parse(decodeURIComponent(raw)),
+      );
+      if (!parsed.success || !this.installTagOf(parsed.data)) return undefined;
+      return parsed.data;
+    } catch {
+      return undefined;
+    }
   }
 
   choose(choice: 'granted' | 'denied'): void {
@@ -150,9 +201,17 @@ export class GrowthAnalytics {
   }
 
   campaign() {
-    return extractGrowthCampaign(
+    const fromUrl = extractGrowthCampaign(
       new URLSearchParams(this.document.location.search),
     );
+    if (Object.keys(fromUrl).length > 0) {
+      // While the tagged URL is still in the address bar, keep the install tag for later loads
+      // (the authGuard redirect to /login drops the query; a returning user has no utm left).
+      this.captureInstallTag();
+      return fromUrl;
+    }
+    // No campaign in the URL: fall back to the persisted Myket install tag only.
+    return this.storedInstallTag();
   }
 
   context(): GrowthAttribution | undefined {

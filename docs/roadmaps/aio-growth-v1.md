@@ -645,7 +645,14 @@ Bazaar or Myket, installs, and signs up in the app (separate cookie jar). That i
   a query-structured referrer (`=`/`&`) contributes only its `utm_campaign` wherever it sits (`vid=x` and
   `adtrace_reftag=…` add no campaign); percent parsing is pair-by-pair, so a malformed escape drops only the
   campaign and keeps `utm_source=myket&utm_medium=store`. Acceptance after release (outside the PR): one real
-  signup with `source=myket` from a real-phone install.
+  signup with `source=myket` from a real-phone install. Web fix after the QA FAIL (update 3 of the PG-073 brief):
+  `GrowthAnalytics` (`libs/web/shared`) now persists only the Myket install tag (`utm_source=myket` +
+  `utm_medium=store` + a valid `utm_campaign`, cookie `aio_growth_install`, max 90 days) on first load, before
+  `authGuard` can redirect to `/login` and drop the query; `campaign()` returns the URL campaign when one is
+  present and otherwise falls back to that stored tag, re-validated with `growthCampaignSchema`. With analytics
+  denied nothing is stored and the previous value is cleared; `aio_vid` and other campaign links are unchanged.
+  Covered by a real-router + real-`authGuard` spec (`auth-attribution.spec.ts`, fails on `e179149`, passes after)
+  plus unit tests in `growth-analytics.spec.ts`.
 
 ## Reel idea 6 «با یه جمله» — script draft (2026-11-18)
 
