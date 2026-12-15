@@ -205,8 +205,9 @@ void main() {
           .setMockMethodCallHandler(channel, (call) async {
             if (call.method == 'referrer') {
               referrerCalls++;
-              if (done)
+              if (done) {
                 return {'answered': false, 'referrer': null, 'final': true};
+              }
               if (referrerCalls == 1) {
                 // The native answer arrives only after the Dart-side timeout.
                 await Future.delayed(const Duration(milliseconds: 300));
