@@ -19,6 +19,10 @@ class MainActivity : FlutterFragmentActivity() {
                 if (call.method == "referrer") InstallReferrer.read(this) { answered, referrer, final ->
                     result.success(mapOf("answered" to answered, "referrer" to referrer, "final" to final))
                 }
+                else if (call.method == "ack") {
+                    InstallReferrer.ack(this)
+                    result.success(null)
+                }
                 else result.notImplemented()
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ir.poshtetgarm.hybrid/store")

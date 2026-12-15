@@ -24,12 +24,34 @@ String? visitorFromReferrer(String? referrer) {
   return _uuid.hasMatch(id) ? id.toLowerCase() : null;
 }
 
-/// The campaign name a Myket referrer carries: a `utm_*` string contributes only its `utm_campaign`, any other
-/// value is the campaign name itself. Null when it does not fit `campaignValue` (1..200 chars, no control chars).
+/// The `key` parameter of a query-structured value, parsed pair by pair: one malformed percent escape drops
+/// only its own pair, and an undecodable campaign value drops only the campaign (never the whole value).
+String? _queryParam(String query, String key) {
+  for (final pair in query.split('&')) {
+    final eq = pair.indexOf('=');
+    final String name;
+    try {
+      name = Uri.decodeQueryComponent(eq < 0 ? pair : pair.substring(0, eq));
+    } catch (_) {
+      continue;
+    }
+    if (name != key) continue;
+    try {
+      return Uri.decodeQueryComponent(eq < 0 ? '' : pair.substring(eq + 1));
+    } catch (_) {
+      return null;
+    }
+  }
+  return null;
+}
+
+/// The campaign name a Myket referrer carries: a value with query structure (`=` or `&`) contributes only its
+/// `utm_campaign`, wherever it sits; a plain name (no `=` or `&`) is the campaign itself. Null when it does
+/// not fit `campaignValue` (1..200 chars, no control chars).
 String? campaignFromReferrer(String referrer) {
   var value = referrer;
-  if (value.startsWith('utm_')) {
-    value = Uri.splitQueryString(value)['utm_campaign'] ?? '';
+  if (value.contains('=') || value.contains('&')) {
+    value = _queryParam(value, 'utm_campaign') ?? '';
   }
   if (value.isEmpty || value.length > 200) return null;
   if (value.codeUnits.any((code) => code < 32 || code == 127)) return null;
@@ -67,15 +89,34 @@ Uri applyInstallAnswer(Uri url, String? store, Map<dynamic, dynamic>? result) {
   return withInstallParams(url, installReferrerParams(store, referrer));
 }
 
+/// Whether the native answer is definite and was applied, so the install can be marked done ([_ackMethod]).
+bool _isDefiniteAnswer(Map<dynamic, dynamic>? result) =>
+    result?['answered'] == true && result?['final'] == true;
+
+const _ackMethod = 'ack';
+
 /// The first page to open. A missing or failed channel answer opens [url] as is, so attribution never delays
-/// or blocks opening the app.
-Future<Uri> installStartUrl(Uri url) async {
-  if (buildStore == null) return url;
+/// or blocks opening the app. A definite answer is acknowledged ([_ackMethod]) only after it was applied, so the
+/// native side marks the install done exactly then; a timeout therefore leaves it undone and the next launch
+/// retries.
+Future<Uri> installStartUrl(
+  Uri url, {
+  String? store,
+  MethodChannel? channel,
+  Duration timeout = const Duration(seconds: 3),
+}) async {
+  final flavor = store ?? buildStore;
+  if (flavor == null) return url;
+  final ch = channel ?? _channel;
   try {
-    final result = await _channel
+    final result = await ch
         .invokeMethod<Map<dynamic, dynamic>>('referrer')
-        .timeout(const Duration(seconds: 3));
-    return applyInstallAnswer(url, buildStore, result);
+        .timeout(timeout);
+    final start = applyInstallAnswer(url, flavor, result);
+    if (_isDefiniteAnswer(result)) {
+      ch.invokeMethod(_ackMethod).ignore();
+    }
+    return start;
   } catch (_) {
     return url; // Attribution never delays or blocks opening the app.
   }
