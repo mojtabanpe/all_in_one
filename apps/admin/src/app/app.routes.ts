@@ -71,6 +71,12 @@ export const appRoutes: Route[] = [
         loadComponent: () =>
           import('./pages/design-system').then((m) => m.DesignSystem),
       },
+      {
+        path: 'notebooks',
+        title: 'درایو صوت و ویدیو',
+        loadComponent: () =>
+          import('./pages/notebooks').then((m) => m.NotebooksPage),
+      },
     ],
   },
   { path: '**', redirectTo: '' },
