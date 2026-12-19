@@ -60,7 +60,7 @@ import { NOTEBOOKS } from '../data/notebooks';
                     class="mb-1 text-xs font-semibold text-[#e88329]"
                     dir="ltr"
                   >
-                    {{ typeLabel(m) | aioTranslate }}
+                    {{ m.label ? m.label : (typeLabel(m) | aioTranslate) }}
                   </figcaption>
 
                   @if (m.type === 'video') {
