@@ -242,7 +242,7 @@ export const NOTEBOOKS: NotebookEntry[] = [
         'جلسه ۳ - ساختارهای داده Redis',
       ),
       video(
-        '1thyD7ATI_VTUuqgqejOkiANc26zqccj',
+        '1thyD7ATI_VTUuqkgqejOkiANc26zqccj',
         'جلسه ۳ - بخش ۲ - ساختارهای داده Redis، مثال عملی',
       ),
       video('17EMyCrd14rrskPBJ5i0tjpsXE2LpKUff', 'جلسه ۴ - مشکلات رایج کش'),

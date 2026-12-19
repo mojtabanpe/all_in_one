@@ -36,9 +36,10 @@ import { NOTEBOOKS, type MediaItem } from '@all-in-one/shared/schemas';
                 <iframe
                   class="w-full rounded-lg border border-border"
                   [class.aspect-video]="m.type === 'video'"
-                  [class.h-16]="m.type === 'audio'"
+                  [class.h-32]="m.type === 'audio'"
                   [src]="embedUrl(m.url)"
                   [title]="m.label ?? typeLabel(m)"
+                  loading="lazy"
                   allow="autoplay; encrypted-media; picture-in-picture"
                   allowfullscreen
                 ></iframe>

@@ -71,21 +71,12 @@ import { AuthStore } from '@all-in-one/web/shared';
                   <iframe
                     class="w-full rounded-md border-0"
                     [class.aspect-video]="m.type === 'video'"
-                    [class.h-16]="m.type === 'audio'"
+                    [class.h-32]="m.type === 'audio'"
                     [src]="embedUrl(displayUrl(entry, m.type))"
                     [title]="m.label ?? typeLabel(m)"
                     allow="autoplay; encrypted-media; picture-in-picture"
                     allowfullscreen
                   ></iframe>
-
-                  @if (isPlaceholder(displayUrl(entry, m.type))) {
-                    <p class="mt-1 text-xs">
-                      {{
-                        'Drive ID still a placeholder: real file IDs are not yet supplied.'
-                          | aioTranslate
-                      }}
-                    </p>
-                  }
                 </figure>
               }
 
@@ -114,7 +105,7 @@ import { AuthStore } from '@all-in-one/web/shared';
                     <input
                       aioInput
                       type="url"
-                      placeholder="drive.google.com/file/v/..."
+                      placeholder="drive.google.com/file/d/..."
                       (input)="
                         setDraft(entry.id, 'audio', $any($event.target).value)
                       "
@@ -152,7 +143,7 @@ import { AuthStore } from '@all-in-one/web/shared';
                     <input
                       aioInput
                       type="url"
-                      placeholder="drive.google.com/file/v/..."
+                      placeholder="drive.google.com/file/d/..."
                       (input)="
                         setDraft(entry.id, 'video', $any($event.target).value)
                       "
@@ -211,7 +202,13 @@ export class NotebooksPage implements OnInit {
       const canOpen = Boolean(user && user.email === 'memnpe@gmail.com');
       this.canOpen.set(canOpen);
       if (canOpen) {
-        this.entries.set(NOTEBOOKS.map((entry) => ({ ...entry })));
+        // Deep copy: the shared NOTEBOOKS must stay untouched by in-memory edits.
+        this.entries.set(
+          NOTEBOOKS.map((entry) => ({
+            ...entry,
+            media: entry.media.map((m) => ({ ...m })),
+          })),
+        );
       }
     });
   }
@@ -238,11 +235,6 @@ export class NotebooksPage implements OnInit {
     return entry.media.find((m) => m.type === type)?.url ?? '';
   }
 
-  /** True for a still-unresolved Drive ID in the source data. */
-  protected isPlaceholder(url: string): boolean {
-    return url.includes('PLACEHOLDER');
-  }
-
   /** Is this entry's edit form open? */
   protected showEdit(entryId: string): boolean {
     return this.openEntries.has(entryId);
@@ -264,15 +256,16 @@ export class NotebooksPage implements OnInit {
     if (!draft) return;
 
     // A just-pasted draft is the source of truth: replace the item's matching
-    // media URL with it, or add a new media entry when that type is missing.
-    const media = [...notebook.media];
-    const existing = media.find((m) => m.type === type);
-    if (existing) existing.url = draft;
-    else media.push({ type, url: draft });
-    notebook.media = media;
+    // media entry immutably, or add a new one when that type is missing.
+    const media = notebook.media.map((m) =>
+      m.type === type ? { ...m, url: draft } : m,
+    );
+    if (!notebook.media.some((m) => m.type === type)) {
+      media.push({ type, url: draft });
+    }
 
     this.entries.update((list) =>
-      list.map((n) => (n.id === entryId ? { ...n } : n)),
+      list.map((n) => (n.id === entryId ? { ...n, media } : n)),
     );
     this.drafts.update((drafts) => {
       const next = { ...drafts };
