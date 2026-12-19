@@ -1,9 +1,9 @@
 /**
- * Hidden "Notebooks" media data for the admin panel.
+ * Public "Notebooks" media data (Backend Roadmap Drive folder), shared by the public site and the admin panel.
  *
  * Shape: { id, title, media: [{ type: "audio" | "video", url, label? }] }
  * `url` is a Google Drive preview link
- * (https://drive.google.com/file/v/<FILE_ID>/preview?hl=en).
+ * (https://drive.google.com/file/d/<FILE_ID>/preview).
  *
  * Real file IDs from the owner's Drive folder
  * 1mTmpKSODezx4LzoKb_JpDkmzZdc9zMo1 ("Backend Roadmap"): 8 chapter folders,
@@ -28,9 +28,9 @@ export interface MediaItem {
 /** Drive folder the files live in. */
 const DRIVE_FOLDER = '1mTmpKSODezx4LzoKb_JpDkmzZdc9zMo1';
 
-/** Build a standard Drive preview URL from a file ID. */
+/** Drive preview URL of a file; works as an iframe embed and as a plain link once the file is shared publicly. */
 export function driveUrl(fileId: string): string {
-  return `https://drive.google.com/file/v/${fileId}/preview?hl=en`;
+  return `https://drive.google.com/file/d/${fileId}/preview`;
 }
 
 function audio(fileId: string, label: string): MediaItem {

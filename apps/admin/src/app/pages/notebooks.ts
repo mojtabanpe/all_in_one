@@ -1,14 +1,20 @@
-import { Component, inject, type OnInit, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  inject,
+  type OnInit,
+  signal,
+} from '@angular/core';
+import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import {
   AioButton,
   AioFormField,
   AioInput,
   AioTranslate,
 } from '@all-in-one/ui';
+import type { MediaItem, NotebookEntry } from '@all-in-one/shared/schemas';
+import { NOTEBOOKS } from '@all-in-one/shared/schemas';
 import { AuthStore } from '@all-in-one/web/shared';
-
-import type { MediaItem, NotebookEntry } from '../data/notebooks';
-import { NOTEBOOKS } from '../data/notebooks';
 
 /**
  * Hidden admin media section: audio/video files from Google Drive folder
@@ -18,11 +24,10 @@ import { NOTEBOOKS } from '../data/notebooks';
  * every other account renders nothing and no nav link exists, so the section
  * stays off both the admin navigation and the public site.
  *
- * The page itself does not call any API. The file list is static in
- * `../data/notebooks.ts`, currently placeholder Drive IDs until the owner
- * supplies real file IDs; each item renders a standard `<audio>`/`<video>`
- * player plus a minimal "edit link" form that keeps pasted links in memory
- * only and discards them when the page unloads.
+ * The page itself does not call any API. The file list is static in the shared
+ * `notebooks` data; each item renders Drive's own preview embed (an iframe on
+ * the `/file/d/<id>/preview` URL) plus a minimal "edit link" form that keeps
+ * pasted links in memory only and discards them when the page unloads.
  */
 @Component({
   selector: 'admin-notebooks',
@@ -30,7 +35,7 @@ import { NOTEBOOKS } from '../data/notebooks';
   template: `
     @if (canOpen()) {
       <div class="grid gap-4 sm:grid-cols-2 sm:gap-5">
-        <!-- One media player per Drive file: standard HTML audio/video elements. -->
+        <!-- One Drive preview embed per file: the /file/d/.../preview URL plays in an iframe. -->
         @for (entry of entries(); track entry.id) {
           <article class="glass flex flex-col gap-3 rounded-xl border p-4">
             <div class="flex items-center justify-between">
@@ -58,22 +63,20 @@ import { NOTEBOOKS } from '../data/notebooks';
                 <figure class="rounded-lg bg-black/60 p-2">
                   <figcaption
                     class="mb-1 text-xs font-semibold text-[#e88329]"
-                    dir="ltr"
+                    dir="auto"
                   >
                     {{ m.label ? m.label : (typeLabel(m) | aioTranslate) }}
                   </figcaption>
 
-                  @if (m.type === 'video') {
-                    <video
-                      controls
-                      playsinline
-                      class="w-full"
-                      [src]="displayUrl(entry, m.type)"
-                    ></video>
-                  }
-                  @if (m.type === 'audio') {
-                    <audio controls [src]="displayUrl(entry, m.type)"></audio>
-                  }
+                  <iframe
+                    class="w-full rounded-md border-0"
+                    [class.aspect-video]="m.type === 'video'"
+                    [class.h-16]="m.type === 'audio'"
+                    [src]="embedUrl(displayUrl(entry, m.type))"
+                    [title]="m.label ?? typeLabel(m)"
+                    allow="autoplay; encrypted-media; picture-in-picture"
+                    allowfullscreen
+                  ></iframe>
 
                   @if (isPlaceholder(displayUrl(entry, m.type))) {
                     <p class="mt-1 text-xs">
@@ -178,6 +181,8 @@ import { NOTEBOOKS } from '../data/notebooks';
 })
 export class NotebooksPage implements OnInit {
   private readonly auth = inject(AuthStore);
+  private readonly sanitizer = inject(DomSanitizer);
+  private readonly destroyRef = inject(DestroyRef);
 
   /** True only when the signed-in user is memnpe@gmail.com. */
   readonly canOpen = signal(false);
@@ -191,6 +196,15 @@ export class NotebooksPage implements OnInit {
   /** Set of entries whose edit form is currently open. */
   private readonly openEntries = new Set<string>();
 
+  constructor() {
+    // Leaving the page discards every in-memory edit.
+    this.destroyRef.onDestroy(() => {
+      this.entries.set([]);
+      this.drafts.set({});
+      this.openEntries.clear();
+    });
+  }
+
   ngOnInit(): void {
     void this.auth.load().then(() => {
       const user = this.auth.user();
@@ -200,6 +214,11 @@ export class NotebooksPage implements OnInit {
         this.entries.set(NOTEBOOKS.map((entry) => ({ ...entry })));
       }
     });
+  }
+
+  /** Sanitized Drive preview URL for the embed iframe. */
+  protected embedUrl(url: string): SafeResourceUrl {
+    return this.sanitizer.bypassSecurityTrustResourceUrl(url);
   }
 
   /** Key used to look up an item's draft link. */

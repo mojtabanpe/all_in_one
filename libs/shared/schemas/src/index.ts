@@ -15,4 +15,5 @@ export * from './lib/telegram';
 export * from './lib/monitor';
 export * from './lib/release-version';
 export * from './lib/app-version';
+export * from './lib/notebooks';
 export * from './lib/noche';

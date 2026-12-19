@@ -752,4 +752,10 @@ export const MARKETING_MESSAGES: readonly (readonly [string, string])[] = [
     'Add this exercise to your workout plan',
   ],
   ['آموزش حرکات ورزشی با ویدیو', 'Exercise guides with videos'],
+  // Public notebooks media page (PG-079).
+  ['مسیر یادگیری بک‌اند', 'Backend learning path'],
+  ['مسیر بک‌اند', 'Backend path'],
+  ['صوتی', 'Audio'],
+  ['ویدیو', 'Video'],
+  ['باز کردن در درایو', 'Open in Drive'],
 ];
