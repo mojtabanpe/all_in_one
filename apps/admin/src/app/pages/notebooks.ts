@@ -20,9 +20,8 @@ import { AuthStore } from '@all-in-one/web/shared';
  * Hidden admin media section: audio/video files from Google Drive folder
  * 1mTmpKSODezx4LzoKb_JpDkmzZdc9zMo1.
  *
- * Visible only to the signed-in user whose email is exactly `memnpe@gmail.com`;
- * every other account renders nothing and no nav link exists, so the section
- * stays off both the admin navigation and the public site.
+ * Private to the admin panel: the route sits behind `authGuard('ADMIN')`, so
+ * only signed-in admins reach it and it stays off the public site.
  *
  * The page itself does not call any API. The file list is static in the shared
  * `notebooks` data; each item renders Drive's own preview embed (an iframe on
@@ -175,7 +174,7 @@ export class NotebooksPage implements OnInit {
   private readonly sanitizer = inject(DomSanitizer);
   private readonly destroyRef = inject(DestroyRef);
 
-  /** True only when the signed-in user is memnpe@gmail.com. */
+  /** True once a signed-in admin session is loaded (the route is ADMIN-guarded). */
   readonly canOpen = signal(false);
 
   /** In-memory copy of the media list, mutated by "edit link" saves. */
@@ -199,7 +198,7 @@ export class NotebooksPage implements OnInit {
   ngOnInit(): void {
     void this.auth.load().then(() => {
       const user = this.auth.user();
-      const canOpen = Boolean(user && user.email === 'memnpe@gmail.com');
+      const canOpen = Boolean(user);
       this.canOpen.set(canOpen);
       if (canOpen) {
         // Deep copy: the shared NOTEBOOKS must stay untouched by in-memory edits.

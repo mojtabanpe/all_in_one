@@ -84,6 +84,7 @@ export class Layout {
     { label: 'اشتراک', icon: 'lucideReceipt', link: '/billing' },
     { label: 'هوش مصنوعی', icon: 'lucideSparkles', link: '/ai' },
     { label: 'طراحی', icon: 'lucidePalette', link: '/design' },
+    { label: 'درایو صوت و ویدیو', icon: 'lucidePlay', link: '/notebooks' },
   ];
 
   protected async logout() {
