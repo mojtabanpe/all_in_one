@@ -1,15 +1,26 @@
-import type { Route } from '@angular/router';
+import { inject } from '@angular/core';
+import type { CanActivateFn, Route } from '@angular/router';
 import {
   AccountPage,
   appletGuard,
   authGuard,
+  AuthStore,
   ForgotPasswordPage,
   guestGuard,
   LoginPage,
   ResetPasswordPage,
   VerifyEmailPage,
 } from '@all-in-one/web/shared';
+import { Router } from '@angular/router';
 import { welcomeGuard } from './welcome/welcome-gate';
+
+/** Hidden test page: only admins see it; everyone else goes home (no logout). */
+const adminOnlyGuard: CanActivateFn = async () => {
+  const auth = inject(AuthStore);
+  const router = inject(Router);
+  const user = await auth.load();
+  return user?.role === 'ADMIN' ? true : router.createUrlTree(['/']);
+};
 import { nocheGuard } from './noche/noche.guard';
 
 export const appRoutes: Route[] = [
@@ -76,6 +87,12 @@ export const appRoutes: Route[] = [
         path: 'billing',
         loadComponent: () => import('./billing/billing').then((m) => m.Billing),
         title: 'اشتراک',
+      },
+      {
+        path: 'notebooks',
+        canActivate: [adminOnlyGuard],
+        loadComponent: () => import('./notebooks').then((m) => m.Notebooks),
+        title: 'درایو صوت و ویدیو',
       },
       {
         path: '',

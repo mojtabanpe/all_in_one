@@ -105,18 +105,6 @@ export const appRoutes: Route[] = [
     loadComponent: () => import('./pages/about').then((m) => m.About),
   },
   {
-    path: 'notebooks',
-    title: 'مسیر یادگیری بک‌اند | Poshtetgarm',
-    resolve: {
-      seo: pageSeo(
-        '/notebooks',
-        'مسیر یادگیری بک‌اند | Poshtetgarm',
-        'هشت فصل صوتی و ویدیویی برای یادگیری بک‌اند، از مبانی تا استقرار در پروداکشن؛ رایگان و قابل پخش مستقیم در صفحه.',
-      ),
-    },
-    loadComponent: () => import('./pages/notebooks').then((m) => m.Notebooks),
-  },
-  {
     path: 'privacy',
     title: 'حریم خصوصی و داده‌ها | Poshtetgarm',
     resolve: {

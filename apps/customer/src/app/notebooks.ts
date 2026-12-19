@@ -1,7 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import {
-  AioButton,
   AioCardDirectives,
   AioCardHeading,
   AioTranslate,
@@ -9,18 +8,18 @@ import {
 import { NOTEBOOKS, type MediaItem } from '@all-in-one/shared/schemas';
 
 /**
- * Public media gallery: the Backend Roadmap Drive folder (8 chapters,
- * 48 audio/video files). Each file plays in Drive's own preview embed,
- * which works for anyone once the folder is shared publicly.
+ * Private media gallery inside the customer app, for the owner's test
+ * (route is ADMIN-guarded). After the owner approves it, this page is
+ * opened to everyone. Each Drive file plays in Drive's own preview embed.
  */
 @Component({
-  selector: 'public-notebooks',
-  imports: [AioButton, AioCardDirectives, AioCardHeading, AioTranslate],
+  selector: 'customer-notebooks',
+  imports: [AioCardDirectives, AioCardHeading, AioTranslate],
   template: `
     <section aioCard class="max-w-3xl">
       <div
         aioCardHeading
-        [title]="'مسیر یادگیری بک‌اند' | aioTranslate"
+        [title]="'درایو صوت و ویدیو' | aioTranslate"
         [level]="1"
         titleClass="text-2xl"
       ></div>
@@ -43,16 +42,6 @@ import { NOTEBOOKS, type MediaItem } from '@all-in-one/shared/schemas';
                   allow="autoplay; encrypted-media; picture-in-picture"
                   allowfullscreen
                 ></iframe>
-                <a
-                  aioBtn
-                  variant="link"
-                  size="sm"
-                  class="self-start px-0"
-                  [href]="m.url"
-                  target="_blank"
-                  rel="noopener"
-                  >{{ 'باز کردن در درایو' | aioTranslate }}</a
-                >
               </figure>
             }
           </article>
