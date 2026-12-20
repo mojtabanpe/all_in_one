@@ -155,7 +155,47 @@ describe('Optional acquisition analytics', () => {
     }
   });
 
-  it('does not persist a campaign link that is not the Myket install tag', () => {
+  it('persists the Bazaar install tag too and serves it when the URL has no campaign', () => {
+    const path = document.location.pathname;
+    try {
+      history.replaceState(
+        null,
+        '',
+        `${path}?utm_source=bazaar&utm_medium=store&utm_campaign=bazaar-cpi`,
+      );
+      expect(service.campaign()).toEqual({
+        utm_source: 'bazaar',
+        utm_medium: 'store',
+        utm_campaign: 'bazaar-cpi',
+      });
+      // The authGuard redirect drops the query from the address bar.
+      history.replaceState(null, '', `${path}?redirect=%2F`);
+      expect(service.campaign()).toEqual({
+        utm_source: 'bazaar',
+        utm_medium: 'store',
+        utm_campaign: 'bazaar-cpi',
+      });
+    } finally {
+      history.replaceState(null, '', path);
+    }
+  });
+
+  it('does not persist a bazaar tag that is not the store install tag', () => {
+    const path = document.location.pathname;
+    try {
+      history.replaceState(
+        null,
+        '',
+        `${path}?utm_source=bazaar&utm_medium=email`,
+      );
+      expect(service.campaign()?.utm_source).toBe('bazaar');
+      expect(document.cookie).not.toContain('aio_growth_install=');
+    } finally {
+      history.replaceState(null, '', path);
+    }
+  });
+
+  it('does not persist a campaign link that is not a store install tag', () => {
     const path = document.location.pathname;
     try {
       history.replaceState(
