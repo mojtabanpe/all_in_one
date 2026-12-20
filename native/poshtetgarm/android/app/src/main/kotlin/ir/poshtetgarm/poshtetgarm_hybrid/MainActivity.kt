@@ -3,6 +3,7 @@ package ir.poshtetgarm.poshtetgarm_hybrid
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 
 /**
  * A FragmentActivity so store billing SDKs can use the activity result registry. The store channel answers the
@@ -17,7 +18,12 @@ class MainActivity : FlutterFragmentActivity() {
         // The install channel runs on a background task queue: the store referrer SDKs are blocking and the
         // Bazaar one refuses to be called on the main thread, where a default channel handler would run.
         val messenger = flutterEngine.dartExecutor.binaryMessenger
-        MethodChannel(messenger, "ir.poshtetgarm.hybrid/install", messenger.makeBackgroundTaskQueue())
+        MethodChannel(
+            messenger,
+            "ir.poshtetgarm.hybrid/install",
+            StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue(),
+        )
             .setMethodCallHandler { call, result ->
                 if (call.method == "referrer") InstallReferrer.read(this) { answered, referrer, final ->
                     result.success(mapOf("answered" to answered, "referrer" to referrer, "final" to final))

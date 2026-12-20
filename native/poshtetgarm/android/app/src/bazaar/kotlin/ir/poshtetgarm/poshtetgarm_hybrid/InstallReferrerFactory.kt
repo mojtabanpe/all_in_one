@@ -30,7 +30,7 @@ internal fun dispatchOffMainThread(
     executor: Executor = offMain,
     block: () -> Unit,
 ) {
-    if (isMainThread) executor.execute(block) else block.run()
+    if (isMainThread) executor.execute(block) else block.invoke()
 }
 
 fun queryInstallReferrer(context: Context, done: (referrer: String?, final: Boolean) -> Unit) {
