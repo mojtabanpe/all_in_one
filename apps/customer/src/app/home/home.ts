@@ -420,6 +420,19 @@ import {
         </div>
       }
 
+      @if (isAdmin()) {
+        <div
+          class="glass flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4"
+        >
+          <p class="text-muted-foreground text-sm">
+            {{ 'درایو صوت و ویدیو' | aioTranslate }}
+          </p>
+          <a aioBtn variant="outline" class="min-h-11" routerLink="/notebooks">
+            {{ 'باز کردن' | aioTranslate }}
+          </a>
+        </div>
+      }
+
       <customer-referral-card />
     </div>
   `,
@@ -535,6 +548,9 @@ export class Home {
     }),
   );
   protected readonly name = computed(() => this.auth.user()?.name ?? '');
+  protected readonly isAdmin = computed(
+    () => this.auth.user()?.role === 'ADMIN',
+  );
 
   protected readonly fa = (value: number, options?: Intl.NumberFormatOptions) =>
     this.locale.number(value, options);
