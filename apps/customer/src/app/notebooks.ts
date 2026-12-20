@@ -48,7 +48,7 @@ import {
                 <video
                   controls
                   playsinline
-                  preload="metadata"
+                  preload="none"
                   class="aspect-video w-full rounded-lg bg-black"
                   [src]="streamUrl(m)"
                   [title]="m.label"
@@ -56,7 +56,7 @@ import {
               } @else {
                 <audio
                   controls
-                  preload="metadata"
+                  preload="none"
                   class="w-full"
                   [src]="streamUrl(m)"
                 ></audio>

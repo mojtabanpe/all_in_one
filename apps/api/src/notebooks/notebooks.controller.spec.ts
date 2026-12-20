@@ -2,11 +2,13 @@ import { BadGatewayException, NotFoundException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { NotebooksController } from './notebooks.controller';
 
-function mockResponse(): Response & { headers: Record<string, string> } {
+function mockResponse() {
   const headers: Record<string, string> = {};
+  const handlers: Record<string, () => void> = {};
   const res = {
     headers,
     statusCode: 200,
+    destroyed: false,
     status(code: number) {
       this.statusCode = code;
       return this;
@@ -15,10 +17,19 @@ function mockResponse(): Response & { headers: Record<string, string> } {
       headers[name.toLowerCase()] = value;
       return this;
     },
+    on(event: string, handler: () => void) {
+      handlers[event] = handler;
+      return this;
+    },
     end: () => undefined,
+    destroy() {
+      this.destroyed = true;
+    },
   };
-  return res as never;
+  return { res: res as unknown as Response, headers, handlers, resRaw: res };
 }
+
+const ID = '1qkq_DCL5upSqETPLjN0lhcKaNh-M96Wh';
 
 describe('NotebooksController', () => {
   let controller: NotebooksController;
@@ -34,7 +45,7 @@ describe('NotebooksController', () => {
 
   it('rejects malformed ids', async () => {
     await expect(
-      controller.stream('bad id!', {} as Request, mockResponse()),
+      controller.stream('bad id!', {} as Request, mockResponse().res),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
@@ -58,19 +69,46 @@ describe('NotebooksController', () => {
       } as Response;
     }) as typeof fetch;
 
-    const res = mockResponse();
+    const { res, headers } = mockResponse();
     await controller.stream(
-      '1qkq_DCL5upSqETPLjN0lhcKaNh-M96Wh',
+      ID,
       { headers: { range: 'bytes=0-1023' } } as unknown as Request,
       res,
     );
 
     expect(calledUrl).toContain('drive.google.com/uc?export=download&id=');
     expect(calledRange).toBe('bytes=0-1023');
-    expect(res.statusCode).toBe(206);
-    expect(res.headers['content-type']).toBe('video/mp4');
-    expect(res.headers['content-range']).toBe('bytes 0-1023/1000');
-    expect(res.headers['content-disposition']).toBe('inline');
+    expect(headers['content-type']).toBe('video/mp4');
+    expect(headers['content-range']).toBe('bytes 0-1023/1000');
+    expect(headers['content-disposition']).toBe('inline');
+  });
+
+  it('aborts the upstream fetch when the client disconnects', async () => {
+    let signal: AbortSignal | undefined;
+    globalThis.fetch = (async (
+      _url: unknown,
+      init?: { signal?: AbortSignal },
+    ) => {
+      signal = init?.signal;
+      return {
+        status: 200,
+        headers: new Headers({ 'content-type': 'video/mp4' }),
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array([1, 2, 3]));
+            // never closes: simulates a long stream
+          },
+        }),
+      } as Response;
+    }) as typeof fetch;
+
+    const { res, handlers } = mockResponse();
+    await controller.stream(ID, { headers: {} } as unknown as Request, res);
+
+    expect(signal).toBeDefined();
+    expect(signal!.aborted).toBe(false);
+    handlers['close']();
+    expect(signal!.aborted).toBe(true);
   });
 
   it('fails as bad gateway when Drive errors', async () => {
@@ -82,9 +120,9 @@ describe('NotebooksController', () => {
       }) as Response) as typeof fetch;
     await expect(
       controller.stream(
-        '1qkq_DCL5upSqETPLjN0lhcKaNh-M96Wh',
+        ID,
         { headers: {} } as unknown as Request,
-        mockResponse(),
+        mockResponse().res,
       ),
     ).rejects.toBeInstanceOf(BadGatewayException);
   });

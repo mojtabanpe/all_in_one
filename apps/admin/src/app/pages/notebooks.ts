@@ -71,7 +71,7 @@ import { AuthStore } from '@all-in-one/web/shared';
                     <video
                       controls
                       playsinline
-                      preload="metadata"
+                      preload="none"
                       class="aspect-video w-full rounded-md bg-black"
                       [src]="streamUrl(displayUrl(entry, m.type))"
                       [title]="m.label ?? typeLabel(m)"
@@ -79,7 +79,7 @@ import { AuthStore } from '@all-in-one/web/shared';
                   } @else {
                     <audio
                       controls
-                      preload="metadata"
+                      preload="none"
                       class="w-full"
                       [src]="streamUrl(displayUrl(entry, m.type))"
                     ></audio>

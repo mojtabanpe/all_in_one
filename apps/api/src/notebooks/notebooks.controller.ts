@@ -7,12 +7,12 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { Readable } from 'node:stream';
 import { Roles } from '@all-in-one/api/auth';
 
 const DRIVE_ID = /^[A-Za-z0-9_-]{20,}$/;
-// Bytes media elements may need for one seek; passed straight to Drive.
 const PASSTHROUGH_HEADERS = [
   'content-type',
   'content-length',
@@ -32,6 +32,9 @@ const PASSTHROUGH_HEADERS = [
 @Roles('ADMIN')
 @Controller('notebooks')
 export class NotebooksController {
+  // Media players legitimately open many ranged requests per page (metadata +
+  // seeks), so this path gets a higher limit than the global default.
+  @Throttle({ default: { limit: 600, ttl: 60_000 } })
   @Get('stream')
   async stream(
     @Query('id') id: string,
@@ -41,14 +44,21 @@ export class NotebooksController {
     if (!id || !DRIVE_ID.test(id)) {
       throw new NotFoundException();
     }
+    const abort = new AbortController();
     const range = request.headers.range;
     let upstream: globalThis.Response;
     try {
       upstream = await fetch(
         `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`,
-        { redirect: 'follow', headers: range ? { Range: range } : {} },
+        {
+          redirect: 'follow',
+          headers: range ? { Range: range } : {},
+          signal: abort.signal,
+        },
       );
-    } catch {
+    } catch (error) {
+      // Client went away while we were still connecting: nothing to report.
+      if (abort.signal.aborted) return;
       throw new BadGatewayException();
     }
     if (upstream.status !== 200 && upstream.status !== 206) {
@@ -63,10 +73,23 @@ export class NotebooksController {
     response.setHeader('Content-Disposition', 'inline');
     response.setHeader('Cache-Control', 'private, max-age=3600');
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    if (upstream.body) {
-      Readable.fromWeb(upstream.body as never).pipe(response);
-    } else {
+    if (!upstream.body) {
       response.end();
+      return;
     }
+    const upstreamStream = Readable.fromWeb(upstream.body as never);
+    // Client disconnect (aborted media request) or an upstream failure must
+    // cancel the Drive fetch and release its socket: never leak, never crash.
+    const cancel = () => {
+      if (!abort.signal.aborted) abort.abort();
+      upstreamStream.destroy();
+    };
+    response.on('close', cancel);
+    response.on('error', cancel);
+    upstreamStream.on('error', () => {
+      cancel();
+      response.destroy();
+    });
+    upstreamStream.pipe(response);
   }
 }
