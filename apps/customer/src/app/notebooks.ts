@@ -4,7 +4,7 @@ import { lucideAudioLines, lucidePlay } from '@ng-icons/lucide';
 import { AioButton, AioIcon, AioTranslate, provideIcons } from '@all-in-one/ui';
 import {
   NOTEBOOKS,
-  driveStreamUrl,
+  notebookStreamUrl,
   type MediaItem,
 } from '@all-in-one/shared/schemas';
 
@@ -82,6 +82,6 @@ export class Notebooks {
   protected readonly entries = NOTEBOOKS;
 
   protected streamUrl(m: MediaItem): string {
-    return driveStreamUrl(m.url);
+    return notebookStreamUrl(m.url);
   }
 }

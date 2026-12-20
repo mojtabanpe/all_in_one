@@ -34,15 +34,15 @@ export function driveUrl(fileId: string): string {
 }
 
 /**
- * Direct download URL of a public Drive file: streams the raw bytes with
- * range support, so native <video>/<audio> controls get seeking and
- * fullscreen. Falls back to the preview URL when no file id is found.
+ * Server-side stream URL for a Drive file: the API proxies the bytes with
+ * range support (browsers refuse Drive's direct-download responses inside
+ * media elements), admin-only, so native <video>/<audio> controls get
+ * seeking and fullscreen. Falls back to the preview URL when no file id
+ * is found.
  */
-export function driveStreamUrl(previewUrl: string): string {
+export function notebookStreamUrl(previewUrl: string): string {
   const match = previewUrl.match(/\/file\/d\/([^/]+)\//);
-  return match
-    ? `https://drive.google.com/uc?export=download&id=${match[1]}`
-    : previewUrl;
+  return match ? `/api/notebooks/stream?id=${match[1]}` : previewUrl;
 }
 
 function audio(fileId: string, label: string): MediaItem {

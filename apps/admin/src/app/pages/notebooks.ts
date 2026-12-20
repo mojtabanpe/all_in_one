@@ -12,7 +12,7 @@ import {
   AioTranslate,
 } from '@all-in-one/ui';
 import type { MediaItem, NotebookEntry } from '@all-in-one/shared/schemas';
-import { NOTEBOOKS, driveStreamUrl } from '@all-in-one/shared/schemas';
+import { NOTEBOOKS, notebookStreamUrl } from '@all-in-one/shared/schemas';
 import { AuthStore } from '@all-in-one/web/shared';
 
 /**
@@ -23,9 +23,10 @@ import { AuthStore } from '@all-in-one/web/shared';
  * only signed-in admins reach it and it stays off the public site.
  *
  * The page itself does not call any API. The file list is static in the shared
- * `notebooks` data; each item renders Drive's own preview embed (an iframe on
- * the `/file/d/<id>/preview` URL) plus a minimal "edit link" form that keeps
- * pasted links in memory only and discards them when the page unloads.
+ * `notebooks` data; each item renders a native <video>/<audio> player fed by
+ * the admin-only `/api/notebooks/stream` proxy plus a minimal "edit link"
+ * form that keeps pasted links in memory only and discards them when the
+ * page unloads.
  */
 @Component({
   selector: 'admin-notebooks',
@@ -33,7 +34,7 @@ import { AuthStore } from '@all-in-one/web/shared';
   template: `
     @if (canOpen()) {
       <div class="grid gap-4 sm:grid-cols-2 sm:gap-5">
-        <!-- One Drive preview embed per file: the /file/d/.../preview URL plays in an iframe. -->
+        <!-- One native player per file, streamed by the admin-only API proxy. -->
         @for (entry of entries(); track entry.id) {
           <article class="glass flex flex-col gap-3 rounded-xl border p-4">
             <div class="flex items-center justify-between">
@@ -220,7 +221,7 @@ export class NotebooksPage implements OnInit {
 
   /** Direct stream URL for native player controls (seeking, fullscreen). */
   protected streamUrl(url: string): string {
-    return driveStreamUrl(url);
+    return notebookStreamUrl(url);
   }
 
   /** Key used to look up an item's draft link. */

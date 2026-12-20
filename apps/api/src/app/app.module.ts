@@ -18,6 +18,7 @@ import { PlannerApiModule } from '@all-in-one/applets/planner/api';
 import { envSchema } from '../config/env';
 import { AdminController } from '../admin/admin.controller';
 import { HealthController } from '../health/health.controller';
+import { NotebooksController } from '../notebooks/notebooks.controller';
 import { PrivateVpnModule } from '../vpn/private-vpn.module';
 import { TelegramModule } from '../telegram/telegram.module';
 import { MonitorModule } from '../monitor/monitor.module';
@@ -64,6 +65,7 @@ import { BillingModule } from '../billing/billing.module';
     InAppNotificationsController,
     AppController,
     HealthController,
+    NotebooksController,
     AdminController,
     GrowthController,
     OnboardingController,

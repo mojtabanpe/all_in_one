@@ -20,6 +20,7 @@ import {
   lucideUsers,
   lucideSparkles,
   lucideWallet,
+  lucidePlay,
 } from '@ng-icons/lucide';
 
 @Component({
@@ -44,6 +45,7 @@ import {
       lucideUsers,
       lucideSparkles,
       lucideWallet,
+      lucidePlay,
     }),
   ],
   template: `
