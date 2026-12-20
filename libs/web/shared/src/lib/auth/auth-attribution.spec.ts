@@ -159,3 +159,121 @@ describe('Myket install attribution across the authGuard redirect', () => {
     expect(growth.campaign()?.utm_source).toBe('newsletter');
   });
 });
+
+const BAZAAR_TAG =
+  '/?utm_source=bazaar&utm_medium=store&utm_campaign=bazaar-cpi';
+
+/**
+ * PG-082: same path for the Bazaar build — `/app/?utm_source=bazaar…` must survive the authGuard redirect
+ * via the persisted install tag and reach both signup methods.
+ */
+describe('Bazaar install attribution across the authGuard redirect', () => {
+  let http: HttpTestingController;
+  let router: Router;
+  let auth: AuthStore;
+  let growth: GrowthAnalytics;
+  let document: Document;
+  let path: string;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([
+          { path: '', canActivate: [authGuard()], component: DummyComponent },
+          { path: 'login', component: DummyComponent },
+        ]),
+        { provide: AioLocale, useValue: { language: () => 'en' } },
+        { provide: NativePush, useValue: { setUser: () => undefined } },
+        { provide: PushSettings, useValue: { setUser: () => undefined } },
+      ],
+    });
+    document = TestBed.inject(DOCUMENT);
+    clearCookies(document);
+    path = document.location.pathname;
+    history.replaceState(null, '', BAZAAR_TAG);
+    growth = TestBed.inject(GrowthAnalytics);
+    growth.ready.set(true);
+    router = TestBed.inject(Router);
+    auth = TestBed.inject(AuthStore);
+    http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(HostComponent);
+    fixture.detectChanges();
+  });
+
+  afterEach(() => {
+    http.verify();
+    clearCookies(document);
+    history.replaceState(null, '', path);
+  });
+
+  it('redirects to /login and sends utm_source=bazaar with both email and SMS signups', async () => {
+    const navigating = router.navigateByUrl(BAZAAR_TAG);
+    for (let i = 0; i < 5; i++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    http
+      .expectOne('/api/auth/me')
+      .flush(null, { status: 401, statusText: 'Unauthorized' });
+    await navigating;
+    expect(router.url).toMatch(/^\/login\?redirect=/);
+    history.replaceState(null, '', router.url);
+    expect(
+      new URLSearchParams(document.location.search).get('utm_source'),
+    ).toBeNull();
+    expect(growth.campaign()?.utm_source).toBe('bazaar');
+
+    const registering = auth.register({
+      email: 'bazaar@example.com',
+      password: 'password123',
+    });
+    const registerReq = http.expectOne('/api/auth/register');
+    expect(registerReq.request.body.acquisition?.campaign?.utm_source).toBe(
+      'bazaar',
+    );
+    expect(registerReq.request.body.acquisition?.campaign?.utm_medium).toBe(
+      'store',
+    );
+    expect(registerReq.request.body.acquisition?.campaign?.utm_campaign).toBe(
+      'bazaar-cpi',
+    );
+    registerReq.flush({ status: 'verify-email', email: 'bazaar@example.com' });
+    await registering;
+
+    const sms = auth.smsLogin('09121234568', '123456');
+    const smsReq = http.expectOne('/api/auth/sms-login');
+    expect(smsReq.request.body.acquisition?.campaign?.utm_source).toBe(
+      'bazaar',
+    );
+    smsReq.flush({
+      user: {
+        id: '0f8fad5b-d9cb-469f-a165-70867728950e',
+        email: null,
+        phone: '+989121234568',
+        hasPassword: false,
+        name: null,
+        role: 'CUSTOMER',
+        createdAt: '2026-12-15T00:00:00.000Z',
+      },
+      created: true,
+    });
+    await sms;
+  });
+
+  it('keeps the bazaar tag on a later load with no utm in the URL', async () => {
+    const navigating = router.navigateByUrl(BAZAAR_TAG);
+    for (let i = 0; i < 5; i++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    http
+      .expectOne('/api/auth/me')
+      .flush(null, { status: 401, statusText: 'Unauthorized' });
+    await navigating;
+    history.replaceState(null, '', '/login');
+    expect(growth.campaign()).toEqual({
+      utm_source: 'bazaar',
+      utm_medium: 'store',
+      utm_campaign: 'bazaar-cpi',
+    });
+    expect(growth.context()?.campaign?.utm_source).toBe('bazaar');
+  });
+});

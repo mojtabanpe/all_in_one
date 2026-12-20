@@ -112,7 +112,7 @@ export const STORE_LINKS = {
               variant="outline"
               size="sm"
               class="min-h-11"
-              [href]="stores.bazaar"
+              [href]="bazaarLink()"
               >{{ 'کافه‌بازار' | aioTranslate }}</a
             >
             <a
@@ -234,7 +234,7 @@ export const STORE_LINKS = {
           {{ 'نصب روی گوشی' | aioTranslate }}
         </h2>
         <div class="flex flex-wrap gap-3">
-          <a aioBtn size="lg" class="min-h-12" [href]="stores.bazaar">{{
+          <a aioBtn size="lg" class="min-h-12" [href]="bazaarLink()">{{
             'دریافت از کافه‌بازار' | aioTranslate
           }}</a>
           <a
@@ -327,15 +327,19 @@ export class Home {
       if (!this.analytics.ready()) return;
       const id = untracked(() => this.analytics.context()?.visitorId);
       const referrer = id ? storeReferrer(id) : null;
-      if (referrer)
+      if (referrer) {
+        this.bazaarLink.set(
+          `${STORE_LINKS.bazaar}?referrer=${encodeURIComponent(referrer)}`,
+        );
         this.myketLink.set(
           `${STORE_LINKS.myket}?referrer=${encodeURIComponent(referrer)}`,
         );
+      }
     });
   }
   protected readonly customerLinks = injectCustomerLinks();
-  protected readonly stores = STORE_LINKS;
-  /** Myket hands this to the app on first launch, so an in-app signup keeps this visit's source. */
+  /** The stores hand this to the app on first launch, so an in-app signup keeps this visit's source. */
+  protected readonly bazaarLink = signal<string>(STORE_LINKS.bazaar);
   protected readonly myketLink = signal<string>(STORE_LINKS.myket);
   protected readonly android = ANDROID_RELEASE;
   private readonly lang = computed(() => (this.locale.english() ? 'en' : 'fa'));

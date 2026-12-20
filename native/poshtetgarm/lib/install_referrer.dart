@@ -5,13 +5,21 @@ import 'package:flutter/services.dart';
 import 'store_billing.dart';
 
 /// Store install handoff (growth roadmap, «Store install attribution»): the landing page puts only the random
-/// growth visitor ID into the Myket link (`referrer=vid=<id>`). On the first launch the store build reads the raw
+/// growth visitor ID into the store links (`referrer=vid=<id>`). On the first launch the store build reads the raw
 /// referrer once and opens the app with `?aio_vid=<id>` (so an in-app signup inherits the web visit's source) or,
-/// in the Myket flavor, with `utm_source=myket&utm_medium=store` plus a cleaned `utm_campaign` when the referrer
-/// carries one (so a store install is no longer reported as «no source»). The raw referrer is never logged or
-/// forwarded, only the cleaned campaign name crosses (directive 78).
+/// in the bazaar/myket flavors, with `utm_source=<store>&utm_medium=store` plus a cleaned `utm_campaign` when the
+/// referrer carries one (so a store install is no longer reported as «no source»). The raw referrer is never
+/// logged or forwarded, only the cleaned campaign name crosses (directive 78).
 const _channel = MethodChannel('ir.poshtetgarm.hybrid/install');
-const _myketInstall = {'utm_source': 'myket', 'utm_medium': 'store'};
+
+/// The store flavors whose installs are tagged: `utm_source=<store>&utm_medium=store`.
+const _storeFlavors = {'bazaar', 'myket'};
+
+/// The install tag of a store flavor: `utm_source=<store>&utm_medium=store`.
+Map<String, String> _storeInstall(String store) => {
+      'utm_source': store,
+      'utm_medium': 'store',
+    };
 final _uuid = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
   caseSensitive: false,
@@ -59,15 +67,15 @@ String? campaignFromReferrer(String referrer) {
 }
 
 /// The query parameters the first launch of a store install adds. A valid `vid=` keeps the web handoff in every
-/// store flavor; only the Myket flavor tags the store itself (`utm_source=myket&utm_medium=store`).
+/// store flavor; the bazaar and myket flavors also tag the store itself
+/// (`utm_source=bazaar|myket&utm_medium=store`).
 Map<String, String> installReferrerParams(String? store, String? referrer) {
   final id = visitorFromReferrer(referrer);
   if (id != null) return {'aio_vid': id};
-  if (store != 'myket') return const {};
+  if (store == null || !_storeFlavors.contains(store)) return const {};
+  final install = _storeInstall(store);
   final campaign = referrer == null ? null : campaignFromReferrer(referrer);
-  return campaign == null
-      ? _myketInstall
-      : {..._myketInstall, 'utm_campaign': campaign};
+  return campaign == null ? install : {...install, 'utm_campaign': campaign};
 }
 
 Uri withVisitor(Uri url, String? visitorId) => visitorId == null
