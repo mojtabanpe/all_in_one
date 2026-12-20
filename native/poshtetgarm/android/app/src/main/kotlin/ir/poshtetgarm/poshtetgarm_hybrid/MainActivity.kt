@@ -14,7 +14,10 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         billing = createStoreBilling(this)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ir.poshtetgarm.hybrid/install")
+        // The install channel runs on a background task queue: the store referrer SDKs are blocking and the
+        // Bazaar one refuses to be called on the main thread, where a default channel handler would run.
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "ir.poshtetgarm.hybrid/install", messenger.makeBackgroundTaskQueue())
             .setMethodCallHandler { call, result ->
                 if (call.method == "referrer") InstallReferrer.read(this) { answered, referrer, final ->
                     result.success(mapOf("answered" to answered, "referrer" to referrer, "final" to final))

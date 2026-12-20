@@ -127,4 +127,5 @@ dependencies {
     "bazaarImplementation"("com.github.cafebazaar:referrersdk:1.2.0")
     "bazaarImplementation"("io.adtrace:android-sdk-plugin-cafebazaar:3.0.1")
     "myketImplementation"("io.adtrace:android-sdk-plugin-myket:3.0.1")
+    testImplementation("junit:junit:4.13.2")
 }
