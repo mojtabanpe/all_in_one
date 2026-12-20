@@ -36,9 +36,25 @@ void main() {
         'utm_source': 'myket',
         'utm_medium': 'store',
       });
-      // Other flavors keep the old behavior: nothing but a valid vid.
-      expect(installReferrerParams('bazaar', 'vid=x'), isEmpty);
+      // The direct flavor is not a store install: nothing but a valid vid.
+      expect(installReferrerParams('direct', 'vid=x'), isEmpty);
       expect(installReferrerParams(null, 'vid=x'), isEmpty);
+    });
+
+    test('the bazaar flavor tags the store itself like myket', () {
+      expect(installReferrerParams('bazaar', 'vid=x'), {
+        'utm_source': 'bazaar',
+        'utm_medium': 'store',
+      });
+      expect(installReferrerParams('bazaar', null), {
+        'utm_source': 'bazaar',
+        'utm_medium': 'store',
+      });
+      expect(installReferrerParams('bazaar', 'utm_campaign=spring%20sale'), {
+        'utm_source': 'bazaar',
+        'utm_medium': 'store',
+        'utm_campaign': 'spring sale',
+      });
     });
 
     test('a query-structured value contributes only its utm_campaign, wherever it sits', () {

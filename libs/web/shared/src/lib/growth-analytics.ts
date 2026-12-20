@@ -11,6 +11,7 @@ import {
 import { AioLocale } from '@all-in-one/ui';
 import {
   extractGrowthCampaign,
+  GROWTH_STORE_SOURCES,
   growthAttributionSchema,
   growthCampaignSchema,
   STORE_VISITOR_PARAM,
@@ -45,7 +46,7 @@ export class GrowthAnalytics {
 
   constructor() {
     const destroy = inject(DestroyRef);
-    // The app root injects this before the first navigation, so a Myket install tag still in the URL is
+    // The app root injects this before the first navigation, so a store install tag still in the URL is
     // persisted here, before authGuard can redirect to /login and drop it from the address bar.
     if (isPlatformBrowser(this.platform)) this.captureInstallTag();
     afterNextRender(() => {
@@ -110,12 +111,20 @@ export class GrowthAnalytics {
     }
   }
 
-  /** Only the Myket install tag (`utm_source=myket` + `utm_medium=store`, plus a valid campaign) is kept. */
+  /** Only a store install tag (`utm_source=bazaar|myket` + `utm_medium=store`, plus a valid campaign) is kept. */
   private installTagOf(campaign: GrowthCampaign): GrowthCampaign | undefined {
-    if (campaign.utm_source !== 'myket' || campaign.utm_medium !== 'store') {
+    if (
+      !(GROWTH_STORE_SOURCES as readonly string[]).includes(
+        campaign.utm_source,
+      ) ||
+      campaign.utm_medium !== 'store'
+    ) {
       return undefined;
     }
-    const tag: GrowthCampaign = { utm_source: 'myket', utm_medium: 'store' };
+    const tag: GrowthCampaign = {
+      utm_source: campaign.utm_source,
+      utm_medium: 'store',
+    };
     if (campaign.utm_campaign) tag.utm_campaign = campaign.utm_campaign;
     return tag;
   }
@@ -210,7 +219,7 @@ export class GrowthAnalytics {
       this.captureInstallTag();
       return fromUrl;
     }
-    // No campaign in the URL: fall back to the persisted Myket install tag only.
+    // No campaign in the URL: fall back to the persisted store install tag only.
     return this.storedInstallTag();
   }
 
@@ -221,7 +230,7 @@ export class GrowthAnalytics {
     // Cookies may be blocked: do not send an event without a persisted random ID.
     let visitorId = this.read(VISITOR);
     if (!visitorId || !/^[0-9a-f-]{36}$/i.test(visitorId)) {
-      // A store build opened after a Myket install passes the landing visit's ID (storeVisitorId), so the
+      // A store build opened after a store install passes the landing visit's ID (storeVisitorId), so the
       // signup inherits that visit's first touch; otherwise a fresh random ID.
       visitorId =
         storeVisitorId(

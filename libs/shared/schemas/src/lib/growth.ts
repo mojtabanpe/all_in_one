@@ -1,6 +1,9 @@
 import type { OnboardingGoal } from './onboarding';
 import * as z from 'zod/mini';
 
+/** Store flavors whose installs the native shell tags (`utm_source=<store>&utm_medium=store`, PG-073/PG-082). */
+export const GROWTH_STORE_SOURCES = ['bazaar', 'myket'] as const;
+
 export const GROWTH_CLIENTS = [
   'bazaar',
   'myket',
@@ -352,13 +355,13 @@ export interface GrowthRetentionCohort {
 /** Sources that mark QA traffic in every growth report (case-insensitive). */
 export const GROWTH_QA_SOURCES = ['qa', 'test', 'roadmap_check'] as const;
 
-/** Acquisition sources used by the growth links (directives 129, 183) and store installs (PG-073): kept as they are. */
+/** Acquisition sources used by the growth links (directives 129, 183) and store installs (PG-073/PG-082): kept as they are. */
 export const GROWTH_KNOWN_SOURCES = [
   'instagram',
   'telegram',
   'linkedin',
   'youtube',
-  'myket',
+  ...GROWTH_STORE_SOURCES,
   GROWTH_REFERRAL_SOURCE,
 ] as const;
 /**
