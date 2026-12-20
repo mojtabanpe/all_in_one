@@ -28,7 +28,7 @@ fun queryInstallReferrer(context: Context, done: (referrer: String?, final: Bool
     try {
         client.startConnection(object : ClientStateListener {
             override fun onReady() {
-                val value = runCatching { client.getReferrerDetails()?.getReferrer() }.getOrNull()
+                val value = runCatching { client.referrerDetails?.referrer }.getOrNull()
                 answer(value?.takeIf { it.isNotEmpty() }, true)
             }
 

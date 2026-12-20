@@ -114,6 +114,7 @@ export class GrowthAnalytics {
   /** Only a store install tag (`utm_source=bazaar|myket` + `utm_medium=store`, plus a valid campaign) is kept. */
   private installTagOf(campaign: GrowthCampaign): GrowthCampaign | undefined {
     if (
+      !campaign.utm_source ||
       !(GROWTH_STORE_SOURCES as readonly string[]).includes(
         campaign.utm_source,
       ) ||
