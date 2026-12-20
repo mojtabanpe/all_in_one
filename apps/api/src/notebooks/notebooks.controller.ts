@@ -45,6 +45,8 @@ export class NotebooksController {
       throw new NotFoundException();
     }
     const abort = new AbortController();
+    // Hear the client leave from the first moment, not only once Drive has answered.
+    response.on('close', () => abort.abort());
     const range = request.headers.range;
     let upstream: globalThis.Response;
     try {
@@ -63,6 +65,11 @@ export class NotebooksController {
     }
     if (upstream.status !== 200 && upstream.status !== 206) {
       throw new BadGatewayException();
+    }
+    if (abort.signal.aborted || response.destroyed) {
+      // Client left while Drive was answering: drop the body so its socket is released.
+      await upstream.body?.cancel().catch(() => undefined);
+      return;
     }
     response.status(upstream.status);
     for (const header of PASSTHROUGH_HEADERS) {
