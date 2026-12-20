@@ -140,8 +140,12 @@ void main() {
           'utm_source': 'myket',
           'utm_medium': 'store',
         });
-        // Other flavors: no label at all.
-        expect(installReferrerParams('bazaar', null), isEmpty);
+        expect(installReferrerParams('bazaar', null), {
+          'utm_source': 'bazaar',
+          'utm_medium': 'store',
+        });
+        // The direct flavor: no label at all.
+        expect(installReferrerParams('direct', null), isEmpty);
       },
     );
   });
@@ -167,6 +171,10 @@ void main() {
           answered('utm_campaign=launch'),
         ).toString(),
         '$_app?utm_source=myket&utm_medium=store&utm_campaign=launch',
+      );
+      expect(
+        applyInstallAnswer(Uri.parse(_app), 'bazaar', answered(null)).toString(),
+        '$_app?utm_source=bazaar&utm_medium=store',
       );
     });
 
