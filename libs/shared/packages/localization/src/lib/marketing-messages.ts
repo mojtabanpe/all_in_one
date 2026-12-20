@@ -754,4 +754,6 @@ export const MARKETING_MESSAGES: readonly (readonly [string, string])[] = [
   ['آموزش حرکات ورزشی با ویدیو', 'Exercise guides with videos'],
   ['صوتی', 'Audio'],
   ['ویدیو', 'Video'],
+  ['درایو صوت و ویدیو', 'Audio & video drive'],
+  ['باز کردن', 'Open'],
 ];
