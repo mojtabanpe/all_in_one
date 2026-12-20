@@ -15,7 +15,7 @@ function mockResponse(): Response & { headers: Record<string, string> } {
       headers[name.toLowerCase()] = value;
       return this;
     },
-    end() {},
+    end: () => undefined,
   };
   return res as never;
 }
