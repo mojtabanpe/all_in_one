@@ -5,7 +5,6 @@ import {
   type OnInit,
   signal,
 } from '@angular/core';
-import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import {
   AioButton,
   AioFormField,
@@ -13,7 +12,7 @@ import {
   AioTranslate,
 } from '@all-in-one/ui';
 import type { MediaItem, NotebookEntry } from '@all-in-one/shared/schemas';
-import { NOTEBOOKS } from '@all-in-one/shared/schemas';
+import { NOTEBOOKS, driveStreamUrl } from '@all-in-one/shared/schemas';
 import { AuthStore } from '@all-in-one/web/shared';
 
 /**
@@ -67,15 +66,23 @@ import { AuthStore } from '@all-in-one/web/shared';
                     {{ m.label ? m.label : (typeLabel(m) | aioTranslate) }}
                   </figcaption>
 
-                  <iframe
-                    class="w-full rounded-md border-0"
-                    [class.aspect-video]="m.type === 'video'"
-                    [class.h-32]="m.type === 'audio'"
-                    [src]="embedUrl(displayUrl(entry, m.type))"
-                    [title]="m.label ?? typeLabel(m)"
-                    allow="autoplay; encrypted-media; picture-in-picture"
-                    allowfullscreen
-                  ></iframe>
+                  @if (m.type === 'video') {
+                    <video
+                      controls
+                      playsinline
+                      preload="metadata"
+                      class="aspect-video w-full rounded-md bg-black"
+                      [src]="streamUrl(displayUrl(entry, m.type))"
+                      [title]="m.label ?? typeLabel(m)"
+                    ></video>
+                  } @else {
+                    <audio
+                      controls
+                      preload="metadata"
+                      class="w-full"
+                      [src]="streamUrl(displayUrl(entry, m.type))"
+                    ></audio>
+                  }
                 </figure>
               }
 
@@ -171,7 +178,6 @@ import { AuthStore } from '@all-in-one/web/shared';
 })
 export class NotebooksPage implements OnInit {
   private readonly auth = inject(AuthStore);
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly destroyRef = inject(DestroyRef);
 
   /** True once a signed-in admin session is loaded (the route is ADMIN-guarded). */
@@ -212,9 +218,9 @@ export class NotebooksPage implements OnInit {
     });
   }
 
-  /** Sanitized Drive preview URL for the embed iframe. */
-  protected embedUrl(url: string): SafeResourceUrl {
-    return this.sanitizer.bypassSecurityTrustResourceUrl(url);
+  /** Direct stream URL for native player controls (seeking, fullscreen). */
+  protected streamUrl(url: string): string {
+    return driveStreamUrl(url);
   }
 
   /** Key used to look up an item's draft link. */

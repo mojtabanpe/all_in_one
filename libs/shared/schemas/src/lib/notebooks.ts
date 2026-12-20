@@ -33,6 +33,18 @@ export function driveUrl(fileId: string): string {
   return `https://drive.google.com/file/d/${fileId}/preview`;
 }
 
+/**
+ * Direct download URL of a public Drive file: streams the raw bytes with
+ * range support, so native <video>/<audio> controls get seeking and
+ * fullscreen. Falls back to the preview URL when no file id is found.
+ */
+export function driveStreamUrl(previewUrl: string): string {
+  const match = previewUrl.match(/\/file\/d\/([^/]+)\//);
+  return match
+    ? `https://drive.google.com/uc?export=download&id=${match[1]}`
+    : previewUrl;
+}
+
 function audio(fileId: string, label: string): MediaItem {
   return { type: 'audio', url: driveUrl(fileId), label };
 }
