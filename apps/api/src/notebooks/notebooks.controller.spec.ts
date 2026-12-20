@@ -1,11 +1,12 @@
 import { BadGatewayException, NotFoundException } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { EventEmitter } from 'node:events';
 import { NotebooksController } from './notebooks.controller';
 
 function mockResponse() {
   const headers: Record<string, string> = {};
-  const handlers: Record<string, () => void> = {};
-  const res = {
+  const emitter = new EventEmitter();
+  const res = Object.assign(emitter, {
     headers,
     statusCode: 200,
     destroyed: false,
@@ -17,16 +18,12 @@ function mockResponse() {
       headers[name.toLowerCase()] = value;
       return this;
     },
-    on(event: string, handler: () => void) {
-      handlers[event] = handler;
-      return this;
-    },
     end: () => undefined,
     destroy() {
       this.destroyed = true;
     },
-  };
-  return { res: res as unknown as Response, headers, handlers, resRaw: res };
+  });
+  return { res: res as unknown as Response, headers, emitter };
 }
 
 const ID = '1qkq_DCL5upSqETPLjN0lhcKaNh-M96Wh';
@@ -102,12 +99,12 @@ describe('NotebooksController', () => {
       } as Response;
     }) as typeof fetch;
 
-    const { res, handlers } = mockResponse();
+    const { res, emitter } = mockResponse();
     await controller.stream(ID, { headers: {} } as unknown as Request, res);
 
     expect(signal).toBeDefined();
     expect(signal!.aborted).toBe(false);
-    handlers['close']();
+    emitter.emit('close');
     expect(signal!.aborted).toBe(true);
   });
 
