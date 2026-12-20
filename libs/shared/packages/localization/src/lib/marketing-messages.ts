@@ -755,5 +755,6 @@ export const MARKETING_MESSAGES: readonly (readonly [string, string])[] = [
   ['صوتی', 'Audio'],
   ['ویدیو', 'Video'],
   ['درایو صوت و ویدیو', 'Audio & video drive'],
+  ['باز کردن در درایو', 'Open in Drive'],
   ['باز کردن', 'Open'],
 ];

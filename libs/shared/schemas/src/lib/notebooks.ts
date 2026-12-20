@@ -33,6 +33,18 @@ export function driveUrl(fileId: string): string {
   return `https://drive.google.com/file/d/${fileId}/preview`;
 }
 
+/**
+ * Server-side stream URL for a Drive file: the API proxies the bytes with
+ * range support (browsers refuse Drive's direct-download responses inside
+ * media elements), admin-only, so native <video>/<audio> controls get
+ * seeking and fullscreen. Falls back to the preview URL when no file id
+ * is found.
+ */
+export function notebookStreamUrl(previewUrl: string): string {
+  const match = previewUrl.match(/\/file\/d\/([^/]+)\//);
+  return match ? `/api/notebooks/stream?id=${match[1]}` : previewUrl;
+}
+
 function audio(fileId: string, label: string): MediaItem {
   return { type: 'audio', url: driveUrl(fileId), label };
 }
