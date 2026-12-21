@@ -761,7 +761,10 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     let access;
     try {
       access = await this.vpn?.forChat(userId, chatId);
-    } catch {
+    } catch (error) {
+      this.logger.warn(
+        `VPN lookup failed for ${userId}: ${error instanceof Error ? error.message : error}`,
+      );
       return this.reply(
         chatId,
         language === 'en'

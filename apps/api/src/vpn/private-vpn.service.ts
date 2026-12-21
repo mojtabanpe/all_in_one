@@ -109,17 +109,33 @@ export class PrivateVpnService implements OnModuleInit, OnModuleDestroy {
           .getOrThrow<string>('VPN_SERVICE_URL')
           .replace(/\/$/, '');
         const token = this.config.getOrThrow<string>('VPN_SERVICE_TOKEN');
-        const response = await fetch(`${url}/v1/accounts/${userId}`, {
-          method: 'PUT',
-          redirect: 'error',
-          signal: AbortSignal.timeout(22_000),
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ entitlement }),
-        });
-        if (!response.ok) throw new Error('VPN service unavailable');
+        // The VPN service may make up to four sequential panel calls (10 s
+        // each) plus a proxy fallback, so the API must wait longer than the
+        // service's own worst case instead of reporting it as unavailable.
+        let response: globalThis.Response;
+        try {
+          response = await fetch(`${url}/v1/accounts/${userId}`, {
+            method: 'PUT',
+            redirect: 'error',
+            signal: AbortSignal.timeout(60_000),
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ entitlement }),
+          });
+        } catch (error) {
+          this.logger.warn(
+            `VPN service call failed for ${userId}: ${error instanceof Error ? error.message : error}`,
+          );
+          throw error;
+        }
+        if (!response.ok) {
+          this.logger.warn(
+            `VPN service answered ${response.status} for ${userId}`,
+          );
+          throw new Error('VPN service unavailable');
+        }
         const { access }: { access: VpnAccess | null } = await response.json();
         await tx.user.update({
           where: { id: userId },
@@ -129,7 +145,7 @@ export class PrivateVpnService implements OnModuleInit, OnModuleDestroy {
         });
         return access;
       },
-      { timeout: 26_000 },
+      { timeout: 70_000 },
     );
   }
 

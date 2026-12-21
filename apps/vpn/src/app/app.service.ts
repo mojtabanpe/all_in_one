@@ -1,5 +1,6 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { Agent, ProxyAgent, fetch as undiciFetch } from 'undici';
 import type { Entitlement } from './app.controller';
 
 interface PanelClient {
@@ -52,6 +53,12 @@ export class AppService {
     'VPN_CLIENT_ENDPOINT',
   );
   private readonly pending = new Map<string, Promise<unknown>>();
+  // The panel is reached through the local proxy; if the proxy is down,
+  // fall back to a direct connection (slower TLS handshake, but reachable).
+  private readonly direct = new Agent({ connect: { timeout: 10_000 } });
+  private readonly proxied = process.env['HTTPS_PROXY']
+    ? new ProxyAgent(process.env['HTTPS_PROXY'])
+    : undefined;
 
   constructor() {
     if (!Number.isSafeInteger(this.inboundId) || this.inboundId < 1) {
@@ -181,7 +188,8 @@ export class AppService {
     allowMissing = false,
   ): Promise<T | null> {
     const base = this.panel.href.replace(/\/$/, '');
-    const response = await fetch(`${base}/panel/api/clients/${path}`, {
+    const url = `${base}/panel/api/clients/${path}`;
+    const init = {
       method: body ? 'POST' : 'GET',
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),
@@ -190,8 +198,25 @@ export class AppService {
         'Content-Type': 'application/json',
       },
       body: body && JSON.stringify(body),
-    });
-    if (!response.ok) throw new Error('VPN panel HTTP failure');
+    } as const;
+    // Only a network-level failure (proxy down, timeout) triggers the
+    // fallback; an HTTP answer from the panel is definitive.
+    const dispatchers = [this.proxied, this.direct].filter(
+      (d): d is ProxyAgent | Agent => !!d,
+    );
+    let response: Awaited<ReturnType<typeof undiciFetch>>;
+    let lastError: unknown;
+    for (const dispatcher of dispatchers) {
+      try {
+        response = await undiciFetch(url, { ...init, dispatcher });
+        lastError = undefined;
+        break;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (lastError !== undefined) throw lastError;
+    if (!response!.ok) throw new Error('VPN panel HTTP failure');
     const payload: { success: boolean; msg?: string; obj: T } =
       await response.json();
     if (
