@@ -204,21 +204,23 @@ export class AppService {
     const dispatchers = [this.proxied, this.direct].filter(
       (d): d is ProxyAgent | Agent => !!d,
     );
-    let response: Awaited<ReturnType<typeof undiciFetch>>;
+    let response: Awaited<ReturnType<typeof undiciFetch>> | undefined;
     let lastError: unknown;
     for (const dispatcher of dispatchers) {
       try {
         response = await undiciFetch(url, { ...init, dispatcher });
-        lastError = undefined;
         break;
       } catch (error) {
         lastError = error;
       }
     }
-    if (lastError !== undefined) throw lastError;
-    if (!response!.ok) throw new Error('VPN panel HTTP failure');
-    const payload: { success: boolean; msg?: string; obj: T } =
-      await response.json();
+    if (!response) throw lastError ?? new Error('VPN panel unreachable');
+    if (!response.ok) throw new Error('VPN panel HTTP failure');
+    const payload = (await response.json()) as {
+      success: boolean;
+      msg?: string;
+      obj: T;
+    };
     if (
       allowMissing &&
       !payload.success &&
