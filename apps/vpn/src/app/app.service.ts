@@ -1,4 +1,8 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Agent, ProxyAgent, fetch as undiciFetch } from 'undici';
 import type { Entitlement } from './app.controller';
@@ -39,6 +43,7 @@ function readSecret(name: string) {
 
 @Injectable()
 export class AppService {
+  private readonly logger = new Logger(AppService.name);
   readonly authorization = createHash('sha256')
     .update(`Bearer ${readSecret('VPN_SERVICE_TOKEN')}`)
     .digest();
@@ -55,10 +60,28 @@ export class AppService {
   private readonly pending = new Map<string, Promise<unknown>>();
   // The panel is reached through the local proxy; if the proxy is down,
   // fall back to a direct connection (slower TLS handshake, but reachable).
+  // The proxy attempt gets a shorter timeout so a hanging proxy cannot eat
+  // the budget of the direct attempt; each attempt gets its own signal.
   private readonly direct = new Agent({ connect: { timeout: 10_000 } });
   private readonly proxied = process.env['HTTPS_PROXY']
     ? new ProxyAgent(process.env['HTTPS_PROXY'])
     : undefined;
+  private readonly attempts: Array<{
+    name: string;
+    dispatcher: Agent | ProxyAgent;
+    timeoutMs: number;
+  }> = [
+    ...(process.env['HTTPS_PROXY']
+      ? [
+          {
+            name: 'proxy',
+            dispatcher: this.proxied as ProxyAgent,
+            timeoutMs: 5_000,
+          },
+        ]
+      : []),
+    { name: 'direct', dispatcher: this.direct, timeoutMs: 10_000 },
+  ];
 
   constructor() {
     if (!Number.isSafeInteger(this.inboundId) || this.inboundId < 1) {
@@ -192,30 +215,38 @@ export class AppService {
     const init = {
       method: body ? 'POST' : 'GET',
       redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Bearer ${this.panelToken}`,
         'Content-Type': 'application/json',
       },
       body: body && JSON.stringify(body),
     } as const;
-    // Only a network-level failure (proxy down, timeout) triggers the
-    // fallback; an HTTP answer from the panel is definitive.
-    const dispatchers = [this.proxied, this.direct].filter(
-      (d): d is ProxyAgent | Agent => !!d,
-    );
+    // Only a network-level failure (proxy down, timeout) triggers the next
+    // attempt; an HTTP answer from the panel is definitive.
     let response: Awaited<ReturnType<typeof undiciFetch>> | undefined;
     let lastError: unknown;
-    for (const dispatcher of dispatchers) {
+    for (const attempt of this.attempts) {
       try {
-        response = await undiciFetch(url, { ...init, dispatcher });
+        response = await undiciFetch(url, {
+          ...init,
+          dispatcher: attempt.dispatcher,
+          signal: AbortSignal.timeout(attempt.timeoutMs),
+        });
         break;
       } catch (error) {
         lastError = error;
+        this.logger.warn(
+          `VPN panel request via ${attempt.name} failed: ${error instanceof Error ? error.message : error}`,
+        );
       }
     }
     if (!response) throw lastError ?? new Error('VPN panel unreachable');
-    if (!response.ok) throw new Error('VPN panel HTTP failure');
+    if (!response.ok) {
+      this.logger.warn(
+        `VPN panel answered HTTP ${response.status} for ${path}`,
+      );
+      throw new Error('VPN panel HTTP failure');
+    }
     const payload = (await response.json()) as {
       success: boolean;
       msg?: string;
@@ -228,7 +259,17 @@ export class AppService {
     ) {
       return null;
     }
-    if (!payload.success) throw new Error('VPN panel rejected the request');
+    if (!payload.success) {
+      if (
+        !allowMissing ||
+        !/client not found|record not found/i.test(payload.msg ?? '')
+      ) {
+        this.logger.warn(
+          `VPN panel rejected ${path}: ${payload.msg ?? 'unknown'}`,
+        );
+      }
+      throw new Error('VPN panel rejected the request');
+    }
     return payload.obj;
   }
 }
