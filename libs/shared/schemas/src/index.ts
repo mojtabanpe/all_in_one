@@ -17,3 +17,4 @@ export * from './lib/release-version';
 export * from './lib/app-version';
 export * from './lib/notebooks';
 export * from './lib/noche';
+export * from './lib/learnkit';

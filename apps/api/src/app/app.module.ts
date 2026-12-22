@@ -25,6 +25,7 @@ import { MonitorModule } from '../monitor/monitor.module';
 import { AssistantModule } from '../assistant/assistant.module';
 import { ExtensionModule } from '../extension/extension.module';
 import { McpModule } from '../mcp/mcp.module';
+import { LearnkitModule } from '../learnkit/learnkit.module';
 import { NocheModule } from '../noche/noche.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -52,6 +53,7 @@ import { BillingModule } from '../billing/billing.module';
     ExpensesApiModule,
     // ChatGPT connection and the in-app assistant (same tools)
     McpModule,
+    LearnkitModule,
     AssistantModule,
     ExtensionModule,
     NocheModule,

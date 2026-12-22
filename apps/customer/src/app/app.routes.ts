@@ -145,6 +145,12 @@ export const appRoutes: Route[] = [
         loadComponent: () => import('./noche/noche').then((m) => m.NochePage),
         title: 'نوچه',
       },
+      {
+        path: 'learnkit',
+        loadComponent: () =>
+          import('./learnkit/learnkit').then((m) => m.LearnkitPage),
+        title: 'آموزش',
+      },
     ],
   },
   { path: '**', redirectTo: '' },
