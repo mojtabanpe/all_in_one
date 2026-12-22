@@ -7,9 +7,20 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { toSignal } from '@angular/core/rxjs-interop';
+import {
+  lucideArrowRight,
+  lucideContainer,
+  lucideCpu,
+  lucideExternalLink,
+  lucideGraduationCap,
+  lucideLock,
+  lucideRefreshCw,
+  lucideServer,
+  lucideTerminal,
+} from '@ng-icons/lucide';
 import { firstValueFrom, map } from 'rxjs';
 import {
   AioButton,
@@ -73,25 +84,46 @@ export const LEARNKIT_COURSES: readonly LearnkitCourse[] = [
     exercises: 35,
   },
 ];
-import {
-  lucideArrowRight,
-  lucideContainer,
-  lucideCpu,
-  lucideExternalLink,
-  lucideGraduationCap,
-  lucideLock,
-  lucideMaximize2,
-  lucideMinimize2,
-  lucideRefreshCw,
-  lucideServer,
-  lucideTerminal,
-} from '@ng-icons/lucide';
 
 const TOKEN_REFRESH_LEAD_SECONDS = 120;
 
 interface CachedSession {
   token: string;
   expiresAt: number;
+}
+
+/**
+ * Desktop browsers open LearnKit directly for the full 3-column experience.
+ * Installed PWAs, Android/native WebView shells, and mobile viewports stay in
+ * the edge-to-edge full-screen embedded viewer.
+ */
+export function shouldOpenLearnkitExternally(
+  win: Window | undefined = typeof window !== 'undefined' ? window : undefined,
+): boolean {
+  if (!win) return false;
+  const nav = win.navigator as Navigator & { standalone?: boolean };
+  const isStandalone =
+    win.matchMedia?.('(display-mode: standalone)').matches === true ||
+    nav.standalone === true;
+  if (isStandalone) return false;
+
+  const ua = nav.userAgent || '';
+  const bridge = win as Window & {
+    PoshtetgarmNative?: unknown;
+    PoshtetgarmNativePush?: unknown;
+    NativePushChannel?: unknown;
+  };
+  const isNativeShell =
+    Boolean(
+      bridge.PoshtetgarmNative ||
+      bridge.PoshtetgarmNativePush ||
+      bridge.NativePushChannel,
+    ) ||
+    /PoshtetgarmApp\//i.test(ua) ||
+    /; wv\)/i.test(ua);
+  if (isNativeShell) return false;
+
+  return win.matchMedia?.('(min-width: 1024px)').matches === true;
 }
 
 @Component({
@@ -115,8 +147,6 @@ interface CachedSession {
       lucideExternalLink,
       lucideGraduationCap,
       lucideLock,
-      lucideMaximize2,
-      lucideMinimize2,
       lucideRefreshCw,
       lucideServer,
       lucideTerminal,
@@ -124,7 +154,7 @@ interface CachedSession {
   ],
   template: `
     @if (!selectedView()) {
-      <div class="mx-auto max-w-4xl space-y-5">
+      <div class="min-w-0 space-y-5">
         <header class="space-y-1">
           <h1 class="aio-page-title flex items-center gap-2">
             <aio-icon name="lucideGraduationCap" class="text-primary" />
@@ -165,6 +195,14 @@ interface CachedSession {
               <a aioBtn routerLink="/billing" class="min-h-11">
                 {{ 'دیدن پلن‌ها' | aioTranslate }}
               </a>
+            </div>
+          </section>
+        }
+
+        @if (errorMessage(); as error) {
+          <section aioCard role="alert">
+            <div aioCardContent class="py-4">
+              <p class="text-sm leading-6">{{ error }}</p>
             </div>
           </section>
         }
@@ -216,9 +254,16 @@ interface CachedSession {
                   aioBtn
                   type="button"
                   class="min-h-11 w-full"
-                  (click)="selectView(course.id)"
+                  [disabled]="openingView() !== null"
+                  (click)="openCourse(course.id)"
                 >
+                  @if (openingView() === course.id) {
+                    <aio-spinner class="size-4" />
+                  }
                   {{ 'شروع دوره' | aioTranslate }}
+                  @if (openExternally()) {
+                    <aio-icon name="lucideExternalLink" size="sm" />
+                  }
                 </button>
               </div>
             </section>
@@ -260,118 +305,39 @@ interface CachedSession {
                 type="button"
                 variant="outline"
                 class="min-h-11 w-full"
-                (click)="selectView('playground')"
+                [disabled]="openingView() !== null"
+                (click)="openCourse('playground')"
               >
+                @if (openingView() === 'playground') {
+                  <aio-spinner class="size-4" />
+                }
                 {{ 'باز کردن پلی‌گراند' | aioTranslate }}
+                @if (openExternally()) {
+                  <aio-icon name="lucideExternalLink" size="sm" />
+                }
               </button>
             </div>
           </section>
         </div>
       </div>
-    } @else {
-      <div
-        [class]="
-          fullscreen()
-            ? 'bg-background fixed inset-0 z-50 flex h-full w-full flex-col gap-2 p-2'
-            : 'mx-auto flex w-full max-w-4xl flex-col gap-3'
-        "
-      >
-        <div
-          class="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl p-2"
-        >
-          <div class="flex flex-wrap items-center gap-1.5">
-            <button
-              aioBtn
-              type="button"
-              variant="ghost"
-              class="min-h-11 px-3"
-              (click)="closeViewer()"
-            >
-              <aio-icon
-                name="lucideArrowRight"
-                size="sm"
-                class="ltr:rotate-180"
-              />
-              {{ 'دوره‌ها' | aioTranslate }}
-            </button>
-            @for (course of courses; track course.id) {
-              <button
-                aioBtn
-                type="button"
-                size="sm"
-                [variant]="selectedView() === course.id ? 'default' : 'ghost'"
-                class="min-h-11 px-3"
-                (click)="selectView(course.id)"
-              >
-                {{ course.title | aioTranslate }}
-              </button>
-            }
-            <button
-              aioBtn
-              type="button"
+    } @else if (useExternalLauncher()) {
+      <div class="min-w-0 space-y-5">
+        <header class="flex flex-wrap items-center justify-between gap-3">
+          <button
+            aioBtn
+            type="button"
+            variant="ghost"
+            class="min-h-11 px-3"
+            (click)="closeViewer()"
+          >
+            <aio-icon
+              name="lucideArrowRight"
               size="sm"
-              [variant]="selectedView() === 'playground' ? 'default' : 'ghost'"
-              class="min-h-11 px-3"
-              (click)="selectView('playground')"
-            >
-              {{ 'پلی‌گراند' | aioTranslate }}
-            </button>
-          </div>
-          <div class="flex items-center gap-1">
-            @if (selectedView() === 'playground') {
-              <a
-                aioBtn
-                variant="ghost"
-                size="icon"
-                class="size-11"
-                [href]="playgroundExternalUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                [attr.aria-label]="'باز کردن در تب جدید' | aioTranslate"
-              >
-                <aio-icon name="lucideExternalLink" size="sm" />
-              </a>
-            }
-            <button
-              aioBtn
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="size-11"
-              [disabled]="loading()"
-              [attr.aria-label]="'تازه‌سازی نشست' | aioTranslate"
-              (click)="refreshSession()"
-            >
-              <aio-icon name="lucideRefreshCw" size="sm" />
-            </button>
-            <button
-              aioBtn
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="size-11"
-              [attr.aria-label]="
-                (fullscreen() ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه')
-                  | aioTranslate
-              "
-              (click)="fullscreen.set(!fullscreen())"
-            >
-              <aio-icon
-                [name]="fullscreen() ? 'lucideMinimize2' : 'lucideMaximize2'"
-                size="sm"
-              />
-            </button>
-          </div>
-        </div>
-
-        @if (selectedView() === 'playground') {
-          <p class="text-muted-foreground px-1 text-xs">
-            {{
-              'برای بازگشت به درس‌های کوبرنتیز با نشست فعال، از دکمهٔ «کوبرنتیز» در نوار بالا استفاده کن.'
-                | aioTranslate
-            }}
-          </p>
-        }
+              class="ltr:rotate-180"
+            />
+            {{ 'بازگشت به دوره‌ها' | aioTranslate }}
+          </button>
+        </header>
 
         @if (loading()) {
           <section
@@ -435,14 +401,196 @@ interface CachedSession {
               </button>
             </div>
           </section>
-        } @else if (iframeSrc(); as src) {
+        } @else if (externalUrl(); as href) {
+          <section aioCard>
+            <div
+              aioCardContent
+              class="flex flex-col items-start gap-4 py-6 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div class="space-y-1">
+                <h1 class="text-lg font-semibold">{{ activeTitle() }}</h1>
+                <p class="text-muted-foreground text-sm leading-6">
+                  {{
+                    'در دسکتاپ، این دوره در تب مستقل لرن‌کیت با همان نشست و پیشرفت شما باز می‌شود.'
+                      | aioTranslate
+                  }}
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <a
+                  aioBtn
+                  class="min-h-11"
+                  [href]="href"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <aio-icon name="lucideExternalLink" size="sm" />
+                  {{ 'باز کردن در لرن‌کیت' | aioTranslate }}
+                </a>
+                <button
+                  aioBtn
+                  type="button"
+                  variant="outline"
+                  class="min-h-11"
+                  (click)="forceEmbed.set(true)"
+                >
+                  {{ 'نمایش تمام‌صفحه همین‌جا' | aioTranslate }}
+                </button>
+              </div>
+            </div>
+          </section>
+        }
+      </div>
+    } @else {
+      <div
+        class="bg-background fixed inset-0 z-50 flex h-full w-full flex-col"
+        [style.paddingTop]="'env(safe-area-inset-top)'"
+        [style.paddingBottom]="'env(safe-area-inset-bottom)'"
+      >
+        <header
+          class="bg-background flex shrink-0 items-center justify-between gap-2 border-b px-2 py-1"
+        >
+          <div class="flex min-w-0 flex-1 items-center gap-1.5">
+            <button
+              aioBtn
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="min-h-11 shrink-0 px-2.5"
+              (click)="closeViewer()"
+            >
+              <aio-icon
+                name="lucideArrowRight"
+                size="sm"
+                class="ltr:rotate-180"
+              />
+              {{ 'بازگشت' | aioTranslate }}
+            </button>
+            <span class="min-w-0 truncate text-sm font-semibold sm:hidden">
+              {{ activeTitle() }}
+            </span>
+            <div class="hidden min-w-0 items-center gap-1 sm:flex">
+              @for (course of courses; track course.id) {
+                <button
+                  aioBtn
+                  type="button"
+                  size="sm"
+                  [variant]="selectedView() === course.id ? 'default' : 'ghost'"
+                  class="min-h-11 px-3"
+                  (click)="selectView(course.id)"
+                >
+                  {{ course.title | aioTranslate }}
+                </button>
+              }
+              <button
+                aioBtn
+                type="button"
+                size="sm"
+                [variant]="
+                  selectedView() === 'playground' ? 'default' : 'ghost'
+                "
+                class="min-h-11 px-3"
+                (click)="selectView('playground')"
+              >
+                {{ 'پلی‌گراند' | aioTranslate }}
+              </button>
+            </div>
+          </div>
+          <div class="flex shrink-0 items-center gap-1">
+            @if (selectedView() === 'playground') {
+              <button
+                aioBtn
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="min-h-11 px-2.5 sm:hidden"
+                (click)="selectView('k8s')"
+              >
+                {{ 'کوبرنتیز' | aioTranslate }}
+              </button>
+              <a
+                aioBtn
+                variant="ghost"
+                size="icon"
+                class="size-11"
+                [href]="playgroundExternalUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                [attr.aria-label]="'باز کردن در تب جدید' | aioTranslate"
+              >
+                <aio-icon name="lucideExternalLink" size="sm" />
+              </a>
+            }
+            <button
+              aioBtn
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="size-11"
+              [disabled]="loading()"
+              [attr.aria-label]="'تازه‌سازی نشست' | aioTranslate"
+              (click)="refreshSession()"
+            >
+              <aio-icon name="lucideRefreshCw" size="sm" />
+            </button>
+          </div>
+        </header>
+
+        @if (loading()) {
           <div
-            [class]="
-              fullscreen()
-                ? 'bg-background min-h-0 flex-1 overflow-hidden rounded-2xl border'
-                : 'bg-background overflow-hidden rounded-2xl border'
-            "
+            class="grid min-h-0 flex-1 place-items-center"
+            role="status"
+            aria-busy="true"
           >
+            <div class="flex flex-col items-center gap-3 p-6 text-center">
+              <aio-spinner />
+              <p class="text-muted-foreground text-sm">
+                {{ 'در حال آماده‌سازی محیط آموزش…' | aioTranslate }}
+              </p>
+            </div>
+          </div>
+        } @else if (paywallBlocked()) {
+          <div class="grid min-h-0 flex-1 place-items-center" role="alert">
+            <div
+              class="flex max-w-md flex-col items-center gap-4 p-6 text-center"
+            >
+              <span
+                class="bg-accent text-accent-foreground grid size-12 place-items-center rounded-2xl"
+              >
+                <aio-icon name="lucideLock" />
+              </span>
+              <h2 class="text-lg font-semibold">
+                {{ 'دسترسی نیازمند اشتراک فعال است' | aioTranslate }}
+              </h2>
+              <p class="text-muted-foreground text-sm leading-6">
+                {{
+                  'برای دیدن درس‌ها و استفاده از پلی‌گراند کوبرنتیز، یک اشتراک فعال لازم است.'
+                    | aioTranslate
+                }}
+              </p>
+              <a aioBtn routerLink="/billing" class="min-h-11">
+                {{ 'دیدن پلن‌ها' | aioTranslate }}
+              </a>
+            </div>
+          </div>
+        } @else if (errorMessage(); as error) {
+          <div class="grid min-h-0 flex-1 place-items-center" role="alert">
+            <div
+              class="flex max-w-md flex-col items-center gap-4 p-6 text-center"
+            >
+              <p class="text-sm leading-6">{{ error }}</p>
+              <button
+                aioBtn
+                type="button"
+                class="min-h-11"
+                (click)="refreshSession()"
+              >
+                {{ 'تلاش دوباره' | aioTranslate }}
+              </button>
+            </div>
+          </div>
+        } @else if (iframeSrc(); as src) {
+          <div class="min-h-0 flex-1 overflow-hidden">
             <iframe
               [src]="src"
               [title]="activeTitle()"
@@ -450,11 +598,7 @@ interface CachedSession {
               allow="fullscreen; clipboard-write"
               allowfullscreen
               referrerpolicy="no-referrer"
-              [class]="
-                fullscreen()
-                  ? 'h-full w-full border-0'
-                  : 'h-[65dvh] w-full border-0 sm:h-[70vh]'
-              "
+              class="block h-full w-full border-0"
               (error)="onIframeError()"
             ></iframe>
           </div>
@@ -474,10 +618,13 @@ export class LearnkitPage {
 
   protected readonly courses = LEARNKIT_COURSES;
   protected readonly playgroundExternalUrl = `${LEARNKIT_ORIGIN}/playground`;
+  protected readonly openExternally = signal(shouldOpenLearnkitExternally());
+  protected readonly forceEmbed = signal(false);
   protected readonly loading = signal(false);
+  protected readonly openingView = signal<LearnkitViewId | null>(null);
   protected readonly paywallBlocked = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
-  protected readonly fullscreen = signal(false);
+  protected readonly externalUrl = signal<string | null>(null);
   protected readonly iframeSrc = signal<SafeResourceUrl | null>(null);
 
   private readonly courseParam = toSignal(
@@ -488,6 +635,9 @@ export class LearnkitPage {
     const raw = this.courseParam();
     return isLearnkitViewId(raw) ? raw : null;
   });
+  protected readonly useExternalLauncher = computed(
+    () => this.openExternally() && !this.forceEmbed(),
+  );
   protected readonly activeTitle = computed(() => {
     const view = this.selectedView();
     if (view === 'playground') return 'پلی‌گراند کوبرنتیز';
@@ -499,14 +649,22 @@ export class LearnkitPage {
   private requestSeq = 0;
 
   constructor() {
-    effect(() => {
+    effect((onCleanup) => {
       const view = this.selectedView();
       if (!view) {
         this.requestSeq++;
         this.iframeSrc.set(null);
+        this.externalUrl.set(null);
         this.errorMessage.set(null);
-        this.fullscreen.set(false);
+        this.forceEmbed.set(false);
         return;
+      }
+      if (!this.useExternalLauncher() && typeof document !== 'undefined') {
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        onCleanup(() => {
+          document.body.style.overflow = previousOverflow;
+        });
       }
       void this.openView(view, false);
     });
@@ -555,6 +713,14 @@ export class LearnkitPage {
     }
   }
 
+  protected openCourse(view: LearnkitViewId): void {
+    if (this.openExternally() && typeof window !== 'undefined') {
+      void this.openExternalTab(view);
+      return;
+    }
+    this.selectView(view);
+  }
+
   protected selectView(view: LearnkitViewId): void {
     void this.router.navigate([], {
       relativeTo: this.route,
@@ -564,7 +730,7 @@ export class LearnkitPage {
   }
 
   protected closeViewer(): void {
-    this.fullscreen.set(false);
+    this.forceEmbed.set(false);
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: { course: null },
@@ -612,21 +778,70 @@ export class LearnkitPage {
     }, delayMs);
   }
 
+  private async fetchSession(): Promise<CachedSession> {
+    const session = await firstValueFrom(
+      this.http.post<LearnkitSessionResponse>(
+        `${this.api}/learnkit/session`,
+        {},
+      ),
+    );
+    const cached: CachedSession = {
+      token: session.token,
+      expiresAt: Date.now() + session.expiresIn * 1000,
+    };
+    this.cachedSession = cached;
+    this.scheduleRefresh(session.expiresIn);
+    return cached;
+  }
+
   private async renewTokenSilently(): Promise<void> {
     try {
-      const session = await firstValueFrom(
-        this.http.post<LearnkitSessionResponse>(
-          `${this.api}/learnkit/session`,
-          {},
-        ),
-      );
-      this.cachedSession = {
-        token: session.token,
-        expiresAt: Date.now() + session.expiresIn * 1000,
-      };
-      this.scheduleRefresh(session.expiresIn);
+      await this.fetchSession();
     } catch {
       // Leave the active iframe alone until the user refreshes or switches views.
+    }
+  }
+
+  private async openExternalTab(view: LearnkitViewId): Promise<void> {
+    this.errorMessage.set(null);
+    this.paywallBlocked.set(false);
+    this.openingView.set(view);
+
+    // Open synchronously inside the click gesture so popup blockers allow it.
+    const popup = window.open('about:blank', '_blank');
+    try {
+      const session =
+        this.cachedSession && !this.sessionExpired()
+          ? this.cachedSession
+          : await this.fetchSession();
+      const url = learnkitViewerUrl(view, session.token);
+      if (popup && !popup.closed) {
+        try {
+          popup.opener = null;
+        } catch {
+          // Ignore cross-origin/browser restrictions on opener assignment.
+        }
+        popup.location.replace(url);
+      } else {
+        // Fallback to the direct-link launcher card if a popup blocker intervened.
+        this.externalUrl.set(url);
+        this.selectView(view);
+      }
+    } catch (error) {
+      popup?.close();
+      if (
+        error instanceof HttpErrorResponse &&
+        error.status === 403 &&
+        error.error?.code === LEARNKIT_PLAN_REQUIRED_CODE
+      ) {
+        this.paywallBlocked.set(true);
+        return;
+      }
+      this.errorMessage.set(
+        apiErrorMessage(error, 'ارتباط با سرویس آموزش برقرار نشد.'),
+      );
+    } finally {
+      this.openingView.set(null);
     }
   }
 
@@ -640,27 +855,28 @@ export class LearnkitPage {
 
     if (!forceRefresh && this.cachedSession && !this.sessionExpired()) {
       const url = learnkitViewerUrl(view, this.cachedSession.token);
-      this.iframeSrc.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
+      this.externalUrl.set(url);
+      this.iframeSrc.set(
+        this.useExternalLauncher()
+          ? null
+          : this.sanitizer.bypassSecurityTrustResourceUrl(url),
+      );
       return;
     }
 
     this.loading.set(true);
     this.iframeSrc.set(null);
+    this.externalUrl.set(null);
     try {
-      const session = await firstValueFrom(
-        this.http.post<LearnkitSessionResponse>(
-          `${this.api}/learnkit/session`,
-          {},
-        ),
-      );
+      const session = await this.fetchSession();
       if (seq !== this.requestSeq) return;
-      this.cachedSession = {
-        token: session.token,
-        expiresAt: Date.now() + session.expiresIn * 1000,
-      };
-      this.scheduleRefresh(session.expiresIn);
       const url = learnkitViewerUrl(view, session.token);
-      this.iframeSrc.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
+      this.externalUrl.set(url);
+      this.iframeSrc.set(
+        this.useExternalLauncher()
+          ? null
+          : this.sanitizer.bypassSecurityTrustResourceUrl(url),
+      );
     } catch (error) {
       if (seq !== this.requestSeq) return;
       if (
