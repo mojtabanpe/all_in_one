@@ -15,7 +15,7 @@ import {
   TelegramOffer,
 } from '@all-in-one/web/shared';
 import { AiPaywall } from './billing/ai-paywall';
-import { Layout } from './layout';
+import { isLearnkitCourseUrl, Layout } from './layout';
 import { PushPrompt } from './prompts/prompt-widgets';
 import { Pwa } from './pwa';
 
@@ -173,5 +173,22 @@ describe('reminders prompt across an iPhone tab and the installed app', () => {
 
       await arrives(tab);
     });
+  });
+});
+
+describe('isLearnkitCourseUrl', () => {
+  it('matches active LearnKit course and Playground URLs only', () => {
+    expect(isLearnkitCourseUrl('/learnkit?course=ml')).toBe(true);
+    expect(isLearnkitCourseUrl('/learnkit?course=k8s')).toBe(true);
+    expect(isLearnkitCourseUrl('/learnkit?course=backend')).toBe(true);
+    expect(isLearnkitCourseUrl('/learnkit?course=playground')).toBe(true);
+    expect(isLearnkitCourseUrl('/learnkit/?tab=1&course=ml#section')).toBe(
+      true,
+    );
+
+    expect(isLearnkitCourseUrl('/learnkit')).toBe(false);
+    expect(isLearnkitCourseUrl('/learnkit?course=')).toBe(false);
+    expect(isLearnkitCourseUrl('/learnkit?course=unknown')).toBe(false);
+    expect(isLearnkitCourseUrl('/english?course=ml')).toBe(false);
   });
 });

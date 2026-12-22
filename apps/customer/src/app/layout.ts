@@ -46,6 +46,7 @@ import {
 import {
   canAccessNocheRole,
   availableMobileNavSections,
+  isLearnkitViewId,
   resolveMobileNavSections,
   type AssistantContext,
   type BillingAccessState,
@@ -67,6 +68,14 @@ import {
 
 /** A flashcard review session. */
 const STUDY_URL = /^\/english\/(?:deck\/[^/?#]+\/)?study(?:[?#]|$)/;
+
+/** An active LearnKit course or Playground viewer where LearnKit owns the screen and tutor bar. */
+export function isLearnkitCourseUrl(rawUrl: string): boolean {
+  const [path, rest = ''] = rawUrl.split('?');
+  if (path !== '/learnkit' && path !== '/learnkit/') return false;
+  const query = rest.split('#')[0] ?? '';
+  return isLearnkitViewId(new URLSearchParams(query).get('course'));
+}
 /** Device-local: the Telegram stand-in for this push prompt was closed here. */
 const TELEGRAM_FALLBACK_HIDDEN = 'aio:telegram-fallback-hidden:';
 
@@ -108,9 +117,10 @@ const TRIAL_NOTICE_DAYS = 3;
       [navItems]="navigation()"
       [mobileNavItems]="mobileNavigation()"
       [language]="english() ? 'en' : 'fa'"
+      [hideBottomNav]="learnkitCourse()"
     >
       <aio-in-app-notifications [suspended]="paywall.open()" />
-      @if (!studySession()) {
+      @if (!studySession() && !learnkitCourse()) {
         <web-assistant
           aioShellBottomAction
           docked
@@ -214,7 +224,7 @@ const TRIAL_NOTICE_DAYS = 3;
       }
       <!-- Pull down at the top to reload the page's data: the outlet is recreated, the shell stays. -->
       <aio-pull-refresh
-        [disabled]="studySession()"
+        [disabled]="studySession() || learnkitCourse()"
         [label]="english() ? 'Refreshing' : 'در حال تازه‌سازی'"
         (refresh)="reloadPage()"
       >
@@ -268,6 +278,10 @@ export class Layout {
   );
   /** A flashcard review keeps its answer and rating buttons at the bottom, where the assistant button would cover them. */
   protected readonly studySession = computed(() => STUDY_URL.test(this.url()));
+  /** Active LearnKit course/Playground hides mobile bottom nav so the tutor section stays unobstructed. */
+  protected readonly learnkitCourse = computed(() =>
+    isLearnkitCourseUrl(this.url()),
+  );
   /** The assistant focuses on the applet the user is in. */
   protected readonly assistantContext = computed<AssistantContext>(() => {
     const first = this.url().split(/[/?#]/)[1];
