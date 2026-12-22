@@ -1,6 +1,12 @@
 import { AioTranslate } from '../locale';
 import { AioLocale } from '../locale';
-import { Component, computed, inject, input } from '@angular/core';
+import {
+  booleanAttribute,
+  Component,
+  computed,
+  inject,
+  input,
+} from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { HlmSidebarImports, HlmSidebarService } from '@spartan-ng/helm/sidebar';
 import { AioBottomNav, type AioNavItem } from './bottom-nav';
@@ -135,24 +141,31 @@ import { AioKeyboard } from './keyboard';
         </header>
         <!-- Room under the content for the bottom nav and the floating assistant button above it. -->
         <div
-          class="mx-auto w-full max-w-6xl px-5 pt-7 pb-[calc(var(--bottom-nav-space)+4.5rem)] md:px-8 md:pt-10 md:pb-24"
+          class="mx-auto w-full max-w-6xl px-5 pt-7 md:px-8 md:pt-10"
+          [class]="
+            hideBottomNav()
+              ? 'pb-0'
+              : 'pb-[calc(var(--bottom-nav-space)+4.5rem)] md:pb-24'
+          "
         >
           <ng-content />
         </div>
       </main>
     </div>
 
-    <aio-bottom-nav
-      [items]="mobileNavItems() ?? navItems()"
-      [compact]="mobileNavItems() !== undefined"
-      [navigationQueryParams]="navigationQueryParams()"
-      [label]="
-        (activeLanguage() === 'en' ? 'Main navigation' : 'ناوبری اصلی')
-          | aioTranslate
-      "
-    >
-      <ng-content select="[aioShellBottomAction]" />
-    </aio-bottom-nav>
+    @if (!hideBottomNav()) {
+      <aio-bottom-nav
+        [items]="mobileNavItems() ?? navItems()"
+        [compact]="mobileNavItems() !== undefined"
+        [navigationQueryParams]="navigationQueryParams()"
+        [label]="
+          (activeLanguage() === 'en' ? 'Main navigation' : 'ناوبری اصلی')
+            | aioTranslate
+        "
+      >
+        <ng-content select="[aioShellBottomAction]" />
+      </aio-bottom-nav>
+    }
     <aio-confirm-host />
   `,
 })
@@ -176,4 +189,6 @@ export class AioAppShell {
   readonly mobileNavItems = input<readonly AioNavItem[]>();
   /** Explicit caller-approved URL context; never preserve arbitrary current query params. */
   readonly navigationQueryParams = input<Readonly<Record<string, string>>>();
+  /** Hide the mobile bottom navigation (e.g. full-viewport embedded LearnKit courses). */
+  readonly hideBottomNav = input(false, { transform: booleanAttribute });
 }
