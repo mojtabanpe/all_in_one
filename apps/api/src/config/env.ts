@@ -100,6 +100,8 @@ export const envSchema = z.object({
   SMTP_PROXY_URL: httpProxyUrl('SMTP_PROXY_URL'),
   /** Local HTTP proxy for the Bonbast rate feed. */
   NOCHE_PROXY_URL: httpProxyUrl('NOCHE_PROXY_URL'),
+  /** Local HTTP proxy for LearnKit session calls (avoids blocked Cloudflare IPs from Iran). */
+  LEARNKIT_PROXY_URL: httpProxyUrl('LEARNKIT_PROXY_URL'),
   MAIL_FROM: z.string().optional(),
   REQUIRE_EMAIL_VERIFICATION: z.enum(['true', 'false']).optional(),
 
