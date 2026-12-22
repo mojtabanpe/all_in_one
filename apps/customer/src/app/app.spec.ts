@@ -10,7 +10,10 @@ import {
 } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
-import { ONBOARDING_COMPLETED_HEADER } from '@all-in-one/shared/schemas';
+import {
+  LEARNKIT_PLAN_REQUIRED_CODE,
+  ONBOARDING_COMPLETED_HEADER,
+} from '@all-in-one/shared/schemas';
 import { AioNotifications } from '@all-in-one/ui';
 import { API_BASE_URL, GrowthAnalytics } from '@all-in-one/web/shared';
 import {
@@ -132,6 +135,20 @@ describe('App', () => {
     quota(true);
     expect(paywall.open()).toBe(true);
     expect(paywall.reason()).toBe('quota');
+
+    // LearnKit's 403 LEARNKIT_PLAN_REQUIRED opens the shared plan sheet with learnkit context.
+    paywall.open.set(false);
+    client
+      .post('/api/learnkit/session', {})
+      .subscribe({ error: () => undefined });
+    http
+      .expectOne('/api/learnkit/session')
+      .flush(
+        { code: LEARNKIT_PLAN_REQUIRED_CODE },
+        { status: 403, statusText: 'Forbidden' },
+      );
+    expect(paywall.open()).toBe(true);
+    expect(paywall.reason()).toBe('learnkit');
     http.verify();
   });
 

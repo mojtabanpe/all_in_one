@@ -50,7 +50,11 @@ export function resolveEnabledApplets(
 }
 
 export const MOBILE_NAV_LIMIT = 3;
-const mobileNavSectionSchema = z.enum([...appAppletSchema.options, 'noche']);
+const mobileNavSectionSchema = z.enum([
+  ...appAppletSchema.options,
+  'noche',
+  'learnkit',
+]);
 export type MobileNavSection = z.infer<typeof mobileNavSectionSchema>;
 
 export const mobileNavSectionsSchema = z.array(mobileNavSectionSchema).check(
@@ -70,6 +74,7 @@ export function availableMobileNavSections(
     role,
   );
   if (canAccessNocheRole(role)) sections.push('noche');
+  sections.push('learnkit');
   return sections;
 }
 

@@ -2,6 +2,7 @@ import type { MobileNavSection } from '@all-in-one/shared/schemas';
 import type { AioNavItem } from '@all-in-one/ui';
 import {
   lucideCalendarCheck,
+  lucideGraduationCap,
   lucideHeartPulse,
   lucideLanguages,
   lucideSearch,
@@ -10,6 +11,7 @@ import {
 
 export const sectionIcons = {
   lucideCalendarCheck,
+  lucideGraduationCap,
   lucideHeartPulse,
   lucideLanguages,
   lucideSearch,
@@ -56,5 +58,12 @@ export const sections: readonly Section[] = [
     link: '/noche',
     icon: 'lucideSearch',
     description: 'جست‌وجوی خرید و سفر',
+  },
+  {
+    key: 'learnkit',
+    label: 'آموزش',
+    link: '/learnkit',
+    icon: 'lucideGraduationCap',
+    description: 'دوره‌های تعاملی برنامه‌نویسی و هوش مصنوعی',
   },
 ];

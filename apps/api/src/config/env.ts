@@ -112,6 +112,35 @@ export const envSchema = z.object({
   /** Noocheh ("نوچه") rollout gate: defaults to admin_only (Phase 1). */
   NOCHE_ACCESS_MODE: z.enum(['admin_only', 'beta', 'public']).optional(),
   NOCHE_BETA_USER_IDS: z.string().optional(),
+  /** LearnKit interactive courses host secret and optional base URL (defaults to https://learnkit.ir). */
+  LEARNKIT_SERVER_KEY: z.string().optional(),
+  LEARNKIT_BASE_URL: z
+    .string()
+    .trim()
+    .refine(
+      (value) => {
+        if (!value) return true;
+        try {
+          const url = new URL(value);
+          return (
+            !url.username &&
+            !url.password &&
+            !url.hash &&
+            !url.search &&
+            (url.protocol === 'https:' ||
+              (url.protocol === 'http:' &&
+                ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname)))
+          );
+        } catch {
+          return false;
+        }
+      },
+      {
+        message:
+          'LEARNKIT_BASE_URL must be an https:// URL (or loopback http://)',
+      },
+    )
+    .optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

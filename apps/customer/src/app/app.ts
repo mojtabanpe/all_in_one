@@ -107,10 +107,22 @@ export async function takePendingPushClick(
     /><aio-toaster />
     <aio-dialog
       [(open)]="paywall.open"
-      [title]="'دسترسی به هوش مصنوعی' | aioTranslate"
+      [title]="
+        (paywall.reason() === 'learnkit'
+          ? 'دوره‌های آموزشی'
+          : 'دسترسی به هوش مصنوعی'
+        ) | aioTranslate
+      "
     >
       <ng-template aioDialogBody>
-        @if (paywall.reason() === 'quota') {
+        @if (paywall.reason() === 'learnkit') {
+          <p>
+            {{
+              'برای دسترسی به دوره‌های آموزشی، یک اشتراک فعال لازم است.'
+                | aioTranslate
+            }}
+          </p>
+        } @else if (paywall.reason() === 'quota') {
           <p>
             {{
               'سهمیهٔ امروزِ هوش مصنوعی‌ات تمام شد. با یک پلن، سقف روزانه بیشتر است و همین حالا ادامه می‌دهی؛ وگرنه فردا دوباره باز می‌شود.'
