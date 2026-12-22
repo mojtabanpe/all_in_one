@@ -2,6 +2,7 @@ import {
   BadGatewayException,
   HttpException,
   HttpStatus,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
@@ -13,7 +14,11 @@ import {
 } from '@all-in-one/shared/schemas';
 import type { BillingService } from '../billing/billing.service';
 import { LearnkitController } from './learnkit.controller';
-import { deriveLearnkitUid, LearnkitService } from './learnkit.service';
+import {
+  deriveLearnkitUid,
+  type LearnkitFetchFn,
+  LearnkitService,
+} from './learnkit.service';
 
 const customer: AuthUser = {
   id: '0199f1f0-6a8e-7c3b-9a52-3f0c2b1e4d5a',
@@ -32,6 +37,8 @@ function createService(opts: {
   isPaid?: boolean;
   hostKey?: string;
   baseUrl?: string;
+  proxyUrl?: string;
+  proxyFetchFn?: LearnkitFetchFn;
 }) {
   const billing = {
     isPaid: vi.fn().mockResolvedValue(opts.isPaid ?? false),
@@ -39,11 +46,16 @@ function createService(opts: {
   const values: Record<string, string | undefined> = {
     LEARNKIT_SERVER_KEY: opts.hostKey,
     LEARNKIT_BASE_URL: opts.baseUrl,
+    LEARNKIT_PROXY_URL: opts.proxyUrl,
   };
   const config = {
     get: vi.fn((key: string) => values[key]),
   } as unknown as ConfigService;
-  return { service: new LearnkitService(billing, config), billing, config };
+  return {
+    service: new LearnkitService(billing, config, opts.proxyFetchFn),
+    billing,
+    config,
+  };
 }
 
 describe('deriveLearnkitUid', () => {
@@ -176,6 +188,86 @@ describe('LearnkitService', () => {
     await expect(service.issueSession(customer)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
+  });
+
+  it('routes non-loopback requests through LEARNKIT_PROXY_URL when configured', async () => {
+    const directFetch = vi.fn();
+    vi.stubGlobal('fetch', directFetch);
+    const proxyFetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ token: 'lk_proxied', expires_in: 1800 }), {
+        status: 200,
+      }),
+    );
+    const key = 'k'.repeat(32);
+    const { service } = createService({
+      isPaid: true,
+      hostKey: key,
+      proxyUrl: 'http://127.0.0.1:7890',
+      proxyFetchFn: proxyFetch as unknown as LearnkitFetchFn,
+    });
+
+    const result = await service.issueSession(customer);
+    expect(result).toEqual({ token: 'lk_proxied', expiresIn: 1800 });
+    expect(directFetch).not.toHaveBeenCalled();
+    expect(proxyFetch).toHaveBeenCalledWith(
+      `${LEARNKIT_ORIGIN}/api/v2/poshtetgarm/session/${deriveLearnkitUid(customer.id)}`,
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${key}`,
+          Accept: 'application/json',
+        }),
+      }),
+    );
+  });
+
+  it('bypasses proxy for loopback LEARNKIT_BASE_URL', async () => {
+    const directFetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ token: 'lk_local', expires_in: 600 }), {
+        status: 200,
+      }),
+    );
+    vi.stubGlobal('fetch', directFetch);
+    const proxyFetch = vi.fn();
+    const { service } = createService({
+      isPaid: true,
+      hostKey: 'k'.repeat(32),
+      baseUrl: 'http://127.0.0.1:8787',
+      proxyUrl: 'http://127.0.0.1:7890',
+      proxyFetchFn: proxyFetch as unknown as LearnkitFetchFn,
+    });
+
+    const result = await service.issueSession(customer);
+    expect(result).toEqual({ token: 'lk_local', expiresIn: 600 });
+    expect(proxyFetch).not.toHaveBeenCalled();
+    expect(directFetch).toHaveBeenCalledOnce();
+  });
+
+  it('does not leak proxy details or secrets when proxied request fails', async () => {
+    const warnSpy = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const proxySecret = 'http://proxy-user:super-secret@127.0.0.1:17890';
+    const key = 'host-key-' + 'z'.repeat(32);
+    const proxyFetch = vi
+      .fn()
+      .mockRejectedValue(new TypeError(`connect failed via ${proxySecret}`));
+    const { service } = createService({
+      isPaid: true,
+      hostKey: key,
+      proxyUrl: proxySecret,
+      proxyFetchFn: proxyFetch as unknown as LearnkitFetchFn,
+    });
+
+    await expect(service.issueSession(customer)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(warnSpy).toHaveBeenCalledWith(
+      'LearnKit session request failed (proxy): TypeError',
+    );
+    const logged = JSON.stringify(warnSpy.mock.calls);
+    expect(logged).not.toContain(proxySecret);
+    expect(logged).not.toContain(key);
   });
 
   it('exposes session endpoint with no-store headers and requires auth', () => {
