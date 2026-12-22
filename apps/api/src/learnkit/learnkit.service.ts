@@ -3,11 +3,19 @@ import {
   BadGatewayException,
   HttpException,
   HttpStatus,
+  Inject,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  fetch as undiciFetch,
+  type RequestInfo as UndiciRequestInfo,
+  type RequestInit as UndiciRequestInit,
+} from 'undici';
+import { proxyAgent } from '@all-in-one/api/ai';
 import type { AuthUser } from '@all-in-one/api/auth';
 import {
   LEARNKIT_ORIGIN,
@@ -17,9 +25,34 @@ import {
   type LearnkitSessionResponse,
 } from '@all-in-one/shared/schemas';
 import { BillingService } from '../billing/billing.service';
+import { normalizeHttpProxyUrl } from '../config/env';
 
 const SESSION_TIMEOUT_MS = 10_000;
 const LEARNKIT_SLOT = 'poshtetgarm';
+
+/** Optional override for the proxied fetch used by LearnKit session requests. */
+export const LEARNKIT_PROXY_FETCH = Symbol('LEARNKIT_PROXY_FETCH');
+
+export type LearnkitFetchFn = typeof fetch;
+
+function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    return ['127.0.0.1', '[::1]', 'localhost'].includes(
+      new URL(rawUrl).hostname,
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function createLearnkitProxyFetch(proxyUrl: string): LearnkitFetchFn {
+  const dispatcher = proxyAgent(proxyUrl);
+  return (input, init) =>
+    undiciFetch(input as UndiciRequestInfo, {
+      ...(init as UndiciRequestInit),
+      dispatcher,
+    }) as unknown as Promise<Response>;
+}
 
 /**
  * Derives a stable, non-personal host user ID for LearnKit (`pg_` + 32 hex chars = 35 chars).
@@ -44,6 +77,9 @@ export class LearnkitService {
   constructor(
     private readonly billing: BillingService,
     private readonly config: ConfigService,
+    @Optional()
+    @Inject(LEARNKIT_PROXY_FETCH)
+    private readonly proxyFetchFn?: LearnkitFetchFn,
   ) {}
 
   async issueSession(user: AuthUser): Promise<LearnkitSessionResponse> {
@@ -68,12 +104,19 @@ export class LearnkitService {
     const baseUrl = (
       this.config.get<string>('LEARNKIT_BASE_URL')?.trim() || LEARNKIT_ORIGIN
     ).replace(/\/+$/, '');
+    const proxyUrl = isLoopbackUrl(baseUrl)
+      ? null
+      : normalizeHttpProxyUrl(this.config.get<string>('LEARNKIT_PROXY_URL'));
     const uid = deriveLearnkitUid(user.id);
     const endpoint = `${baseUrl}/api/v2/${LEARNKIT_SLOT}/session/${encodeURIComponent(uid)}`;
+    const transport = proxyUrl ? 'proxy' : 'direct';
+    const requestFetch = proxyUrl
+      ? (this.proxyFetchFn ?? createLearnkitProxyFetch(proxyUrl))
+      : fetch;
 
     let response: Response;
     try {
-      response = await fetch(endpoint, {
+      response = await requestFetch(endpoint, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${serverKey}`,
@@ -83,7 +126,9 @@ export class LearnkitService {
       });
     } catch (error) {
       const reason = error instanceof Error ? error.name : 'unknown';
-      this.logger.warn(`LearnKit session request failed: ${reason}`);
+      this.logger.warn(
+        `LearnKit session request failed (${transport}): ${reason}`,
+      );
       throw new ServiceUnavailableException(
         'ارتباط با سرویس آموزش برقرار نشد. دوباره تلاش کنید.',
       );
