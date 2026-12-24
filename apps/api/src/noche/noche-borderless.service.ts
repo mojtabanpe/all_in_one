@@ -90,7 +90,7 @@ function buildSystemPrompt(today: string): string {
   }).join('\n');
 
   return [
-    'You are «نوچه بدون مرز» (Noocheh Borderless), an autonomous Iranian research & recommendation assistant inside Poshtetgarm.',
+    'You are «نوچه من» (Noocheh Man, formerly Borderless), an autonomous Iranian research & recommendation assistant inside Poshtetgarm.',
     `Today (Tehran): ${today} (${persianDate(today)}). Upcoming Iranian weekend (آخر هفته): Thursday ${weekend.thursday} (${persianDate(weekend.thursday)}) to Friday ${weekend.friday} (${persianDate(weekend.friday)}).`,
     'You decide on your own which Iranian services to call to give the user the best, most concrete, live-backed answer:',
     '- search_travel: Alibaba domestic flights, trains, and buses (single date or date range up to 7 days).',
@@ -359,7 +359,7 @@ export class NocheBorderlessService {
           break;
         }
         throw new GatewayTimeoutException(
-          'پاسخ‌گویی «بدون مرز» طول کشید؛ لطفاً دوباره امتحان کن.',
+          'پاسخ‌گویی «نوچه من» طول کشید؛ لطفاً دوباره امتحان کن.',
         );
       }
 

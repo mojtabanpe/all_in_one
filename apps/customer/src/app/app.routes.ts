@@ -137,7 +137,7 @@ export const appRoutes: Route[] = [
           import('./noche/noche-borderless-page').then(
             (m) => m.NocheBorderlessPage,
           ),
-        title: 'بدون مرز',
+        title: 'نوچه من',
       },
       {
         path: 'noche',

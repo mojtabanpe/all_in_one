@@ -93,7 +93,7 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     const staysTab = el.querySelector(
       '[data-testid="noche-tab-stays"]',
     ) as HTMLButtonElement;
-    expect(borderlessTab.textContent).toContain('بدون مرز');
+    expect(borderlessTab.textContent).toContain('نوچه من');
     expect(staysTab.textContent).toContain('اقامتگاه');
 
     borderlessTab.click();
@@ -617,7 +617,7 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     expect(reported.message).toBe('HTTP 504 (non-json)');
     expect(reported.message).not.toContain('خصوصی');
     expect(toastSpy).toHaveBeenCalledWith(
-      'پاسخ «بدون مرز» دیر رسید یا ارتباط قطع شد؛ چند لحظه بعد دوباره امتحان کن.',
+      'پاسخ «نوچه من» دیر رسید یا ارتباط قطع شد؛ چند لحظه بعد دوباره امتحان کن.',
     );
 
     reportSpy.mockRestore();

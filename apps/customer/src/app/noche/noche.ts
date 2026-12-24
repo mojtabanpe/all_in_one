@@ -113,7 +113,7 @@ const TABS = [
   { id: 'travel', label: 'بلیط و سفر', icon: 'lucidePlane' },
   { id: 'stays', label: 'اقامتگاه', icon: 'lucideBedDouble' },
   { id: 'prices', label: 'طلا و ارز', icon: 'lucideCoins' },
-  { id: 'borderless', label: 'بدون مرز', icon: 'lucideWandSparkles' },
+  { id: 'borderless', label: 'نوچه من', icon: 'lucideWandSparkles' },
 ] as const;
 
 const STAY_SOURCE_LABELS: Record<NocheStaySource, string> = {
@@ -1312,7 +1312,7 @@ const SECONDARY_BTN =
           >
             <div class="min-w-0 space-y-1">
               <h2 class="text-base font-semibold">
-                {{ 'بدون مرز' | aioTranslate }}
+                {{ 'نوچه من' | aioTranslate }}
               </h2>
               <p class="text-sm leading-6 text-muted-foreground">
                 {{
@@ -1353,7 +1353,7 @@ const SECONDARY_BTN =
                   data-testid="noche-borderless-open"
                   (click)="openBorderlessPage()"
                 >
-                  {{ 'باز کردن صفحهٔ بدون مرز' | aioTranslate }}
+                  {{ 'باز کردن صفحهٔ نوچه من' | aioTranslate }}
                 </button>
               </div>
             </form>

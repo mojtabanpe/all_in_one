@@ -141,7 +141,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
               class="shrink-0 text-primary"
             />
             <h2 class="text-base font-bold">
-              {{ 'بدون مرز' | aioTranslate }}
+              {{ 'نوچه من' | aioTranslate }}
             </h2>
             <span aioBadge variant="secondary">
               {{ 'تصمیم‌گیری خودکار روی سرویس‌های ایرانی' | aioTranslate }}
@@ -1225,8 +1225,8 @@ export class NocheBorderlessPanel {
       const fallback =
         error instanceof HttpErrorResponse &&
         (error.status === 502 || error.status === 504 || error.status === 524)
-          ? 'پاسخ «بدون مرز» دیر رسید یا ارتباط قطع شد؛ چند لحظه بعد دوباره امتحان کن.'
-          : 'درخواست «بدون مرز» الان انجام نشد؛ چند لحظه بعد دوباره امتحان کن.';
+          ? 'پاسخ «نوچه من» دیر رسید یا ارتباط قطع شد؛ چند لحظه بعد دوباره امتحان کن.'
+          : 'درخواست «نوچه من» الان انجام نشد؛ چند لحظه بعد دوباره امتحان کن.';
       aioToast.error(apiErrorMessage(error, fallback));
     } finally {
       this.running.set(false);
