@@ -568,12 +568,26 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     expect(body?.textContent).toContain('جاجیگا');
     expect(body?.textContent).toContain('قیمت پایه هر شب');
     expect(body?.textContent).not.toContain('·');
-    expect(
-      body?.querySelector('[data-testid="noche-borderless-ticket-link"]'),
-    ).not.toBeNull();
-    expect(
-      body?.querySelector('[data-testid="noche-borderless-stay-link"]'),
-    ).not.toBeNull();
+    const transportRow = body?.querySelector(
+      '[data-testid="noche-borderless-transport-row"]',
+    );
+    expect(transportRow).not.toBeNull();
+    expect(transportRow?.className).toContain('flex-col');
+    expect(transportRow?.className).not.toContain('flex-wrap');
+    const ticketButton = body?.querySelector(
+      '[data-testid="noche-borderless-ticket-link"]',
+    );
+    expect(ticketButton).not.toBeNull();
+    expect(ticketButton?.className).toContain('min-h-11');
+    expect(ticketButton?.className).toContain('rounded-md');
+    expect(ticketButton?.querySelector('aio-icon')).not.toBeNull();
+    const stayButton = body?.querySelector(
+      '[data-testid="noche-borderless-stay-link"]',
+    );
+    expect(stayButton).not.toBeNull();
+    expect(stayButton?.className).toContain('min-h-11');
+    expect(stayButton?.className).toContain('rounded-md');
+    expect(stayButton?.querySelector('aio-icon')).not.toBeNull();
     const photo = cards[0].querySelector('img');
     expect(photo?.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(photo?.getAttribute('loading')).toBe('lazy');
