@@ -1,4 +1,9 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  GatewayTimeoutException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import {
   AiGateway,
   type ChatMessage,
@@ -47,6 +52,9 @@ import {
 
 const MAX_STEPS = 6;
 const MAX_TOTAL_TOOL_CALLS = 14;
+const STEP_TIMEOUT_MS = 60_000;
+const TOTAL_DEADLINE_MS = 95_000;
+const MIN_STEP_TIMEOUT_MS = 12_000;
 const CALENDAR_DAYS = 30;
 const MAX_TOOL_TEXT = 5_000;
 
@@ -339,8 +347,22 @@ export class NocheBorderlessService {
     let totalCalls = 0;
 
     let finalAnswer = '';
+    const deadline = Date.now() + TOTAL_DEADLINE_MS;
 
     for (let step = 0; step < MAX_STEPS; step++) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs < MIN_STEP_TIMEOUT_MS) {
+        if (calls.length > 0) {
+          warnings.push(
+            'زمان پاسخ‌گویی به پایان رسید؛ خلاصهٔ نتایج گرفته‌شده نمایش داده می‌شود.',
+          );
+          break;
+        }
+        throw new GatewayTimeoutException(
+          'پاسخ‌گویی «بدون مرز» طول کشید؛ لطفاً دوباره امتحان کن.',
+        );
+      }
+
       const isLast =
         step === MAX_STEPS - 1 || totalCalls >= MAX_TOTAL_TOOL_CALLS;
       if (isLast && step > 0) {
@@ -351,11 +373,26 @@ export class NocheBorderlessService {
         });
       }
 
-      const reply = await this.gateway.chat(userId, messages, {
-        temperature: 0.3,
-        timeout: 60_000,
-        ...(isLast ? {} : { tools: BORDERLESS_TOOLS }),
-      });
+      let reply: Awaited<ReturnType<AiGateway['chat']>>;
+      try {
+        reply = await this.gateway.chat(userId, messages, {
+          temperature: 0.3,
+          timeout: Math.min(STEP_TIMEOUT_MS, remainingMs),
+          ...(isLast ? {} : { tools: BORDERLESS_TOOLS }),
+        });
+      } catch (error) {
+        if (calls.length > 0) {
+          const msg = error instanceof Error ? error.message : 'unknown';
+          this.logger.warn(
+            `Borderless follow-up AI step failed after ${calls.length} tool call(s): ${msg}`,
+          );
+          warnings.push(
+            'جمع‌بندی هوش مصنوعی کامل نشد؛ نتایج زندهٔ گرفته‌شده را ببین.',
+          );
+          break;
+        }
+        throw error;
+      }
 
       if (!reply.toolCalls.length || isLast) {
         finalAnswer = reply.content?.trim() || '';

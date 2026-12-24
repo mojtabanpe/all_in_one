@@ -8,6 +8,7 @@ import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
+import { ErrorHandler } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
@@ -17,6 +18,7 @@ import type {
   NocheSuggestionsResult,
   NocheWeatherResult,
 } from '@all-in-one/shared/schemas';
+import { aioToast } from '@all-in-one/ui';
 import {
   API_BASE_URL,
   AssistantStore,
@@ -575,5 +577,100 @@ describe('NochePage — «بدون مرز» & Iranian Stays/Weather (PG-063)', (
     const photo = cards[0].querySelector('img');
     expect(photo?.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(photo?.getAttribute('loading')).toBe('lazy');
+  });
+
+  it('reports non-JSON gateway errors to ErrorHandler without user prompts and shows timeout text', async () => {
+    const errorHandler = TestBed.inject(ErrorHandler);
+    const reportSpy = vi
+      .spyOn(errorHandler, 'handleError')
+      .mockImplementation(() => undefined);
+    const toastSpy = vi
+      .spyOn(aioToast, 'error')
+      .mockImplementation(() => '' as never);
+
+    const fixture = mountPage();
+    const el = fixture.nativeElement as HTMLElement;
+    const input = el.querySelector(
+      '[data-testid="noche-borderless-input"]',
+    ) as HTMLTextAreaElement;
+    input.value = 'اطلاعات خصوصی کاربر برای سفر';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (
+      el.querySelector(
+        '[data-testid="noche-borderless-submit"]',
+      ) as HTMLButtonElement
+    ).click();
+    await Promise.resolve();
+
+    const req = httpMock.expectOne('http://api.test/noche/borderless');
+    req.flush('<html>504 Gateway Time-out</html>', {
+      status: 504,
+      statusText: 'Gateway Timeout',
+    });
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(reportSpy).toHaveBeenCalledTimes(1);
+    const reported = reportSpy.mock.calls[0][0] as Error;
+    expect(reported.name).toBe('NocheBorderlessError');
+    expect(reported.message).toBe('HTTP 504 (non-json)');
+    expect(reported.message).not.toContain('خصوصی');
+    expect(toastSpy).toHaveBeenCalledWith(
+      'پاسخ «بدون مرز» دیر رسید یا ارتباط قطع شد؛ چند لحظه بعد دوباره امتحان کن.',
+    );
+
+    reportSpy.mockRestore();
+    toastSpy.mockRestore();
+  });
+
+  it('skips ErrorHandler reporting for 401 and AI_QUOTA_REACHED responses', async () => {
+    const errorHandler = TestBed.inject(ErrorHandler);
+    const reportSpy = vi
+      .spyOn(errorHandler, 'handleError')
+      .mockImplementation(() => undefined);
+    const toastSpy = vi
+      .spyOn(aioToast, 'error')
+      .mockImplementation(() => '' as never);
+
+    const fixture = mountPage();
+    const el = fixture.nativeElement as HTMLElement;
+    const submit = async (text: string) => {
+      const input = el.querySelector(
+        '[data-testid="noche-borderless-input"]',
+      ) as HTMLTextAreaElement;
+      input.value = text;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      (
+        el.querySelector(
+          '[data-testid="noche-borderless-submit"]',
+        ) as HTMLButtonElement
+      ).click();
+      await Promise.resolve();
+    };
+
+    await submit('اول');
+    httpMock
+      .expectOne('http://api.test/noche/borderless')
+      .flush(
+        { message: 'Unauthorized' },
+        { status: 401, statusText: 'Unauth' },
+      );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    await submit('دوم');
+    httpMock
+      .expectOne('http://api.test/noche/borderless')
+      .flush(
+        { code: 'AI_QUOTA_REACHED', message: 'سهمیه تمام شد' },
+        { status: 429, statusText: 'Too Many Requests' },
+      );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(reportSpy).not.toHaveBeenCalled();
+
+    reportSpy.mockRestore();
+    toastSpy.mockRestore();
   });
 });
