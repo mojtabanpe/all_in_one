@@ -24,9 +24,9 @@ import {
         {{ 'بازگشت به نوچه' | aioTranslate }}
       </a>
       <header class="min-w-0 space-y-1">
-        <h1 class="text-xl font-bold">{{ 'بدون مرز' | aioTranslate }}</h1>
+        <h1 class="text-xl font-bold">{{ 'نوچه من' | aioTranslate }}</h1>
         <p class="text-sm leading-6 text-muted-foreground">
-          {{ 'گفت‌وگوی بدون مرز همین‌جا ادامه پیدا می‌کند.' | aioTranslate }}
+          {{ 'گفت‌وگوی نوچه من همین‌جا ادامه پیدا می‌کند.' | aioTranslate }}
         </p>
       </header>
       <customer-noche-borderless

@@ -430,7 +430,7 @@ export function interpretUnderstanding(
         kind: 'borderless',
         summary:
           cleanText(raw['summary'], 160) ??
-          'بررسی هوشمند در «بدون مرز» با سرویس‌های ایرانی',
+          'بررسی هوشمند در «نوچه من» با سرویس‌های ایرانی',
         prompt,
       };
     }
