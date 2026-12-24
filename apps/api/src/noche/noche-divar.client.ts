@@ -8,6 +8,13 @@ import type {
 import { normalizeCityKey } from './iran-cities';
 import { NocheCache } from './noche-cache';
 import {
+  attributeSummaryFa,
+  filterAndRankProducts,
+  hasProductAttributes,
+  normalizeSearchText,
+  type NocheProductAttributes,
+} from './noche-product-attributes';
+import {
   describeError,
   failureWarning,
   NOCHE_FETCH,
@@ -138,9 +145,16 @@ export class NocheDivarClient {
 
   async search(
     input: NocheDivarQuery,
-    options?: { force?: boolean; maxAgeMs?: number },
+    options?: {
+      force?: boolean;
+      maxAgeMs?: number;
+      attributes?: NocheProductAttributes;
+    },
   ): Promise<NocheDivarResult> {
     const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), 20);
+    const attributes = hasProductAttributes(options?.attributes)
+      ? options?.attributes
+      : undefined;
     const query: NocheDivarQuery = {
       query: input.query.trim(),
       city: input.city.trim(),
@@ -182,6 +196,7 @@ export class NocheDivarClient {
       max: query.maxPriceToman ?? null,
       limit,
       p: personalOnly,
+      attrs: attributes ?? null,
     })}`;
 
     const { value, cached } = await this.cache.getOrFetch(
@@ -189,33 +204,44 @@ export class NocheDivarClient {
       SEARCH_CACHE_TTL_MS,
       async (): Promise<Omit<NocheDivarResult, 'cached'>> => {
         try {
+          const extraFilters = await this.attributeFilters(
+            query.category,
+            city.id,
+            attributes,
+          );
           if (personalOnly) {
             const { page, personalFilter } = await this.fetchPersonal(
               query,
               city.id,
+              extraFilters,
             );
-            const items = page.items.slice(0, limit);
+            const refined = refineDivarItems(page.items, query, attributes);
+            const items = refined.items.slice(0, limit);
+            const warnings = [
+              ...(personalFilter.status === 'applied'
+                ? []
+                : [DIVAR_PERSONAL_UNSUPPORTED_WARNING]),
+              ...refined.warnings,
+            ];
             return {
               query,
               cityName: city.name,
               personalFilter,
               items,
               lowestPriceToman: lowestPrice(items),
-              warnings:
-                personalFilter.status === 'applied'
-                  ? []
-                  : [DIVAR_PERSONAL_UNSUPPORTED_WARNING],
+              warnings,
               fetchedAt: new Date().toISOString(),
             };
           }
-          const page = await this.fetchPage(query, city.id);
-          const items = page.items.slice(0, limit);
+          const page = await this.fetchPage(query, city.id, { extraFilters });
+          const refined = refineDivarItems(page.items, query, attributes);
+          const items = refined.items.slice(0, limit);
           return {
             query,
             cityName: city.name,
             items,
             lowestPriceToman: lowestPrice(items),
-            warnings: [],
+            warnings: refined.warnings,
             fetchedAt: new Date().toISOString(),
           };
         } catch (error) {
@@ -241,7 +267,11 @@ export class NocheDivarClient {
         // An unsupported advertiser filter is a stable answer; real failures are not cached.
         cacheIf: (res) =>
           res.personalFilter?.status !== 'unavailable' &&
-          res.warnings.every((w) => w === DIVAR_PERSONAL_UNSUPPORTED_WARNING),
+          res.warnings.every(
+            (w) =>
+              w === DIVAR_PERSONAL_UNSUPPORTED_WARNING ||
+              w.startsWith('در دیوار آگهی‌ای با معیار'),
+          ),
       },
     );
     return { ...value, cached };
@@ -287,16 +317,20 @@ export class NocheDivarClient {
   private async fetchPersonal(
     query: NocheDivarQuery,
     cityId: number,
+    extraFilters?: Record<string, unknown>,
   ): Promise<{
     page: DivarSearchPage;
     personalFilter: NocheDivarPersonalFilter;
   }> {
-    const first = await this.fetchPage(query, cityId);
+    const first = await this.fetchPage(query, cityId, { extraFilters });
     let category = first.category;
     let key = category ? await this.personalFilterKey(category, cityId) : null;
 
     if (!key && query.category) {
-      const guess = await this.fetchPage(query, cityId, { category: null });
+      const guess = await this.fetchPage(query, cityId, {
+        category: null,
+        extraFilters,
+      });
       if (guess.category && guess.lineage.includes(query.category)) {
         const guessKey = await this.personalFilterKey(guess.category, cityId);
         if (guessKey) {
@@ -319,6 +353,7 @@ export class NocheDivarClient {
     const filtered = await this.fetchPage(query, cityId, {
       category,
       personalKey: key,
+      extraFilters,
     });
     if (!filtered.personalEchoed || filtered.category !== category) {
       return {
@@ -329,13 +364,13 @@ export class NocheDivarClient {
     return { page: filtered, personalFilter: { status: 'applied', category } };
   }
 
-  /** The advertiser filter key of a category, or null when Divar has none (cached a day). */
-  private async personalFilterKey(
+  /** Fetches and caches a category's filter form from Divar (reused for advertiser & attribute filters). */
+  private async categoryFilterForm(
     category: string,
     cityId: number,
-  ): Promise<string | null> {
+  ): Promise<unknown> {
     const { value } = await this.cache.getOrFetch(
-      `divar:personal-filter:${category}`,
+      `divar:filter-form:${category}`,
       FILTERS_CACHE_TTL_MS,
       async () => {
         const res = await this.fetchFn(DIVAR_FILTERS_URL, {
@@ -350,18 +385,53 @@ export class NocheDivarClient {
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         if (!res.ok) throw new UpstreamHttpError('Divar filters', res.status);
-        return { key: findPersonalFilterKey(await res.json()) };
+        return (await res.json()) as unknown;
       },
     );
-    return value.key;
+    return value;
+  }
+
+  /** Reads Divar's per-category filter form to map requested attributes (e.g. minimum RAM) when supported. */
+  private async attributeFilters(
+    category: string | undefined,
+    cityId: number,
+    attributes: NocheProductAttributes | undefined,
+  ): Promise<Record<string, unknown> | undefined> {
+    if (!category || !attributes?.minRamGb) return undefined;
+    try {
+      const form = await this.categoryFilterForm(category, cityId);
+      const ramKeys = findRamFilterKeys(form, attributes.minRamGb);
+      if (!ramKeys.length) return undefined;
+      return { ram_memory: { repeated_string: { value: ramKeys } } };
+    } catch (error) {
+      this.logger.warn(
+        `Divar attribute filters skipped for ${category}: ${describeError(error)}`,
+      );
+      return undefined;
+    }
+  }
+
+  /** The advertiser filter key of a category, or null when Divar has none (cached a day). */
+  private async personalFilterKey(
+    category: string,
+    cityId: number,
+  ): Promise<string | null> {
+    const form = await this.categoryFilterForm(category, cityId);
+    return findPersonalFilterKey(form);
   }
 
   private async fetchPage(
     query: NocheDivarQuery,
     cityId: number,
-    options: { category?: string | null; personalKey?: string } = {},
+    options: {
+      category?: string | null;
+      personalKey?: string;
+      extraFilters?: Record<string, unknown>;
+    } = {},
   ): Promise<DivarSearchPage> {
-    const formData: Record<string, unknown> = {};
+    const formData: Record<string, unknown> = {
+      ...(options.extraFilters ?? {}),
+    };
     const category =
       options.category === undefined ? query.category : options.category;
     if (category) {
@@ -461,6 +531,78 @@ export function findPersonalFilterKey(form: unknown): string | null {
   };
   walk(form);
   return found;
+}
+
+/** Extracts `ram_memory` option keys from Divar's filter form whose RAM GB is >= `minRamGb`. */
+export function findRamFilterKeys(form: unknown, minRamGb: number): string[] {
+  const keys: string[] = [];
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const obj = node as Record<string, unknown>;
+    const field = obj['field'] as { key?: unknown; type?: unknown } | undefined;
+    if (field?.key === 'ram_memory' && field.type === 'repeated_string') {
+      collectOptionKeys(obj, keys);
+      return;
+    }
+    Object.values(obj).forEach(walk);
+  };
+  walk(form);
+  return [...new Set(keys)].filter((key) => {
+    const match = normalizeSearchText(key).match(/(\d{1,3})\s*(?:گیگ|gb)/i);
+    if (!match) return false;
+    const gb = Number(match[1]);
+    return Number.isFinite(gb) && gb >= minRamGb;
+  });
+}
+
+function collectOptionKeys(node: unknown, out: string[]): void {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    node.forEach((entry) => collectOptionKeys(entry, out));
+    return;
+  }
+  const obj = node as Record<string, unknown>;
+  if (typeof obj['key'] === 'string' && typeof obj['title'] === 'string') {
+    out.push(obj['key']);
+  }
+  Object.entries(obj).forEach(([k, v]) => {
+    if (k !== 'field') collectOptionKeys(v, out);
+  });
+}
+
+function refineDivarItems(
+  raw: NocheDivarItem[],
+  query: NocheDivarQuery,
+  attributes?: NocheProductAttributes,
+): { items: NocheDivarItem[]; warnings: string[] } {
+  const inRange = raw.filter((item) => {
+    if (item.priceToman === undefined) return true;
+    if (
+      query.minPriceToman !== undefined &&
+      item.priceToman < query.minPriceToman
+    )
+      return false;
+    if (
+      query.maxPriceToman !== undefined &&
+      item.priceToman > query.maxPriceToman
+    )
+      return false;
+    return true;
+  });
+
+  if (!attributes) return { items: inRange, warnings: [] };
+  const filtered = filterAndRankProducts(inRange, attributes, 'cheapest');
+  const warnings =
+    filtered.items.length === 0 && filtered.excludedCount > 0
+      ? [
+          `در دیوار آگهی‌ای با معیار «${attributeSummaryFa(attributes)}» در این بازه پیدا نشد.`,
+        ]
+      : [];
+  return { items: filtered.items, warnings };
 }
 
 function hasOption(node: unknown, key: string): boolean {

@@ -663,6 +663,69 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
     expect(gateway.chat).toHaveBeenCalled();
   });
 
+  it('passes minPriceToman, maxPriceToman and gaming attributes to shopping search (PG-087)', async () => {
+    const search = vi.fn(async () => ({
+      query: {
+        query: 'لپ تاپ گیمینگ',
+        minPriceToman: 150_000_000,
+        maxPriceToman: 250_000_000,
+        sort: 'cheapest' as const,
+      },
+      items: [
+        {
+          id: 'dk-victus',
+          source: 'digikala' as const,
+          title: 'لپ‌تاپ اچ‌پی Victus 15 RTX3050 6GB',
+          priceToman: 243_266_600,
+          url: 'https://www.digikala.com/product/dkp-1/',
+          inStock: true,
+        },
+      ],
+      lowestPriceToman: 243_266_600,
+      cached: false,
+      warnings: [],
+      fetchedAt: '2026-12-24T10:00:00.000Z',
+    }));
+    const gateway = { chat: vi.fn() };
+    const service = new NocheBorderlessService(
+      gateway as unknown as AiGateway,
+      { search } as unknown as NocheShoppingClient,
+      {} as NocheTravelClient,
+      {} as NocheStaysClient,
+      {} as NocheWeatherClient,
+      {} as NocheDivarClient,
+      {} as NochePricesClient,
+    );
+
+    const res = await service.run(
+      'admin-1',
+      {
+        prompt:
+          'ی لپتاپ میخوام تا سقف ۲۵۰ میلیون ک بتونم باهاش بازی هم انجام بدم و کف قیمت ۱۵۰ میلیون',
+      },
+      new Date('2026-12-24T10:00:00Z'),
+    );
+
+    expect(res.kind).toBe('shopping');
+    expect(search).toHaveBeenCalledWith(
+      expect.objectContaining({
+        minPriceToman: 150_000_000,
+        maxPriceToman: 250_000_000,
+        query: expect.stringContaining('گیمینگ'),
+      }),
+      {
+        attributes: {
+          category: 'laptop',
+          gaming: true,
+          discreteGpu: true,
+        },
+      },
+    );
+    expect(res.answer).toContain('۱۵۰ میلیون تومان تا ۲۵۰ میلیون تومان');
+    expect(res.answer).toContain('گیمینگ با گرافیک مجزا');
+    expect(gateway.chat).not.toHaveBeenCalled();
+  });
+
   it('isolates tool failures without crashing the rest of the borderless turn', async () => {
     let step = 0;
     const gateway = {

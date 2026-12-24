@@ -36,6 +36,26 @@ describe('decideBorderless', () => {
     if (decision.kind !== 'shopping') return;
     expect(decision.query).toBe('گوشی');
     expect(decision.maxPriceToman).toBe(30_000_000);
+    expect(decision.minPriceToman).toBeUndefined();
+  });
+
+  it('parses floor, ceiling and gaming attributes on the owner gaming-laptop prompt (PG-087)', () => {
+    const decision = decideBorderless({
+      prompt:
+        'ی لپتاپ میخوام تا سقف ۲۵۰ میلیون ک بتونم باهاش بازی هم انجام بدم و کف قیمت ۱۵۰ میلیون',
+      today,
+    });
+    expect(decision.kind).toBe('shopping');
+    if (decision.kind !== 'shopping') return;
+    expect(decision.budgetMissing).toBe(false);
+    expect(decision.minPriceToman).toBe(150_000_000);
+    expect(decision.maxPriceToman).toBe(250_000_000);
+    expect(decision.query).toContain('گیمینگ');
+    expect(decision.attributes).toEqual({
+      category: 'laptop',
+      gaming: true,
+      discreteGpu: true,
+    });
   });
 
   it('uses the later train answer instead of the earlier train-or-flight', () => {

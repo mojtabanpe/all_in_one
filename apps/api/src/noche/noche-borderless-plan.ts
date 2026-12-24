@@ -12,6 +12,13 @@ import type {
   NocheWeatherDay,
 } from '@all-in-one/shared/schemas';
 import { IRAN_TOURISM_PLACES } from './noche-stays.client';
+import {
+  cleanProductQuery,
+  extractPriceRange,
+  extractProductAttributes,
+  hasProductAttributes,
+  type NocheProductAttributes,
+} from './noche-product-attributes';
 
 const TIERS: readonly { tier: NocheTripTier; label: string }[] = [
   { tier: 'cheap', label: 'ارزان' },
@@ -20,7 +27,7 @@ const TIERS: readonly { tier: NocheTripTier; label: string }[] = [
 ];
 
 const SHOPPING_HINT =
-  /خرید|بخر|دیجی[\s‌-]*کالا|دیجیکالا|ترب|گوشی|لپ[\s‌-]*تاپ|لپتاپ/;
+  /خرید|بخر|دیجی[\s‌-]*کالا|دیجیکالا|ترب|گوشی|لپ[\s‌-]*تاپ|لپتاپ|نوت[\s‌-]*بوک|مک[\s‌-]*بوک/;
 const TRIP_HINT =
   /مسافرت|سفر|پرواز|هواپیما|قطار|اتوبوس|اقامت|هتل|ویلا|سوئیت|بوم[\s‌-]*گردی|آب[\s‌-]*و[\s‌-]*هوا|آخر\s*هفته|اخر\s*هفته|وسیله\s*شخصی|با\s*ماشین|مقصد|برم(?!ی)|شمال|مازندران|گیلان/;
 const DIVAR_HINT = /دیوار/;
@@ -106,7 +113,9 @@ export type BorderlessDecision =
   | {
       kind: 'shopping';
       query: string;
+      minPriceToman?: number;
       maxPriceToman?: number;
+      attributes?: NocheProductAttributes;
       budgetMissing: boolean;
     }
   | { kind: 'other' };
@@ -361,38 +370,6 @@ function domainsOf(
   return found;
 }
 
-function budgetOf(text: string): number | undefined {
-  const folded = persianDigits(text);
-  const million = folded.match(/(?:تا|زیر)\s*(\d+(?:[.,]\d+)?)\s*میلیون/);
-  if (million) {
-    const amount = Number(million[1].replace(',', '.'));
-    if (Number.isFinite(amount) && amount > 0) {
-      return Math.round(amount * 1_000_000);
-    }
-  }
-  const thousand = folded.match(/(?:تا|زیر)\s*(\d+)\s*هزار/);
-  if (thousand) {
-    const amount = Number(thousand[1]);
-    if (amount > 0) return amount * 1_000;
-  }
-  return undefined;
-}
-
-function cleanShoppingQuery(text: string): string {
-  const cleaned = text
-    .replace(/دیجی[\s‌-]*کالا|دیجیکالا|ترب/g, ' ')
-    .replace(/می‌خوام|میخوام|لطفاً|لطفا/g, ' ')
-    .replace(
-      /(?:تا|زیر)\s*[0-9۰-۹]+(?:[.,][0-9۰-۹]+)?\s*(?:میلیون|هزار)(?:\s*تومان)?/g,
-      ' ',
-    )
-    .replace(/(?:^|\s)(?:یه|یک|از|تو)(?=\s|$)/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 120);
-  return cleaned.length >= 2 ? cleaned : text.trim().slice(0, 120);
-}
-
 function mergeTripSlots(messages: readonly string[], today: string): TripSlots {
   const newestFirst = [...messages]
     .reverse()
@@ -446,12 +423,20 @@ export function decideBorderless(input: {
   // currency, or a trip in the same sentence) stays with the assistant.
   if (promptDomains.size > 1) return { kind: 'other' };
   if (promptDomains.has('shopping')) {
-    const maxPriceToman = budgetOf(prompt);
+    const price = extractPriceRange(prompt);
+    const attributes = extractProductAttributes(prompt);
     return {
       kind: 'shopping',
-      query: cleanShoppingQuery(prompt),
-      budgetMissing: maxPriceToman === undefined,
-      ...(maxPriceToman !== undefined ? { maxPriceToman } : {}),
+      query: cleanProductQuery(price.remainder, attributes),
+      budgetMissing:
+        price.minPriceToman === undefined && price.maxPriceToman === undefined,
+      ...(price.minPriceToman !== undefined
+        ? { minPriceToman: price.minPriceToman }
+        : {}),
+      ...(price.maxPriceToman !== undefined
+        ? { maxPriceToman: price.maxPriceToman }
+        : {}),
+      ...(hasProductAttributes(attributes) ? { attributes } : {}),
     };
   }
   if (promptDomains.has('divar') || promptDomains.has('market')) {

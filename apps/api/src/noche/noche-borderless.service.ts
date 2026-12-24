@@ -49,6 +49,12 @@ import {
   decideBorderless,
   type TripSlots,
 } from './noche-borderless-plan';
+import {
+  attributeSummaryFa,
+  extractProductAttributes,
+  hasProductAttributes,
+  type NocheProductAttributes,
+} from './noche-product-attributes';
 
 const MAX_STEPS = 6;
 const MAX_TOTAL_TOOL_CALLS = 14;
@@ -321,11 +327,14 @@ export class NocheBorderlessService {
     if (decision.kind === 'shopping') {
       return this.runShopping(
         decision.query,
+        decision.minPriceToman,
         decision.maxPriceToman,
         decision.budgetMissing,
+        decision.attributes,
         now,
       );
     }
+    const promptAttributes = extractProductAttributes(input.prompt);
     const messages: ChatMessage[] = [
       { role: 'system', content: buildSystemPrompt(today) },
       ...(input.history ?? []).slice(-10).map((turn) => ({
@@ -441,6 +450,7 @@ export class NocheBorderlessService {
               warnings,
             },
             now,
+            promptAttributes,
           );
           seenKeys.set(dedupeKey, outcome.modelText);
           return { id: tc.id, outcome, modelText: outcome.modelText };
@@ -510,25 +520,39 @@ export class NocheBorderlessService {
 
   private async runShopping(
     query: string,
+    minPriceToman: number | undefined,
     maxPriceToman: number | undefined,
     budgetMissing: boolean,
+    attributes: NocheProductAttributes | undefined,
     now: Date,
   ): Promise<NocheBorderlessResponse> {
     const budgetNote = budgetMissing
       ? 'بودجه را نگفتی؛ ارزان‌ترین‌ها را نشان می‌دهم. '
       : '';
+    const rangeNote = formatPriceRangeFa(minPriceToman, maxPriceToman);
+    const attrNote = attributes ? attributeSummaryFa(attributes) : '';
+    const filterSummary = [
+      rangeNote ? `بازهٔ قیمت ${rangeNote}` : '',
+      attrNote ? `فیلتر ${attrNote}` : '',
+    ]
+      .filter(Boolean)
+      .join(' و ');
     try {
-      const result = await this.shopping.search({
+      const queryInput = {
         query,
         limit: 6,
-        sort: 'cheapest',
+        sort: 'cheapest' as const,
+        ...(minPriceToman !== undefined ? { minPriceToman } : {}),
         ...(maxPriceToman !== undefined ? { maxPriceToman } : {}),
-      });
+      };
+      const result = hasProductAttributes(attributes)
+        ? await this.shopping.search(queryInput, { attributes })
+        : await this.shopping.search(queryInput);
       return this.emptyResponse(now, {
         kind: 'shopping',
         answer: result.items.length
-          ? `${budgetNote}برای خرید، کالاها را جدا از سفر چیدم. ارزان‌ترین‌ها اول هستند و هر کارت عکس، قیمت و فروشگاه را دارد.`
-          : `${budgetNote}برای این کالا نتیجهٔ زنده‌ای پیدا نشد. نام کالا را دقیق‌تر بنویس.`,
+          ? `${budgetNote}${filterSummary ? `با ${filterSummary}، ` : ''}برای خرید، کالاها را جدا از سفر چیدم. ارزان‌ترین‌ها اول هستند و هر کارت عکس، قیمت و فروشگاه را دارد.`
+          : `${budgetNote}برای این جست‌وجو${filterSummary ? ` با ${filterSummary}` : ''} نتیجهٔ زنده‌ای پیدا نشد. بازهٔ قیمت یا معیارها را کمی بازتر کن.`,
         shopping: [result],
         calls: [
           {
@@ -757,6 +781,7 @@ export class NocheBorderlessService {
       warnings: string[];
     },
     now: Date,
+    promptAttributes?: NocheProductAttributes,
   ): Promise<ToolRunOutcome> {
     try {
       switch (name) {
@@ -905,7 +930,10 @@ export class NocheBorderlessService {
 
         case 'search_shopping': {
           const parsed = nocheShoppingQuerySchema.parse(args);
-          const result = await this.shopping.search(parsed);
+          const attrs = matchingAttributes(parsed.query, promptAttributes);
+          const result = attrs
+            ? await this.shopping.search(parsed, { attributes: attrs })
+            : await this.shopping.search(parsed);
           sink.shoppingResults.push(result);
           sink.warnings.push(...result.warnings);
           return {
@@ -934,7 +962,14 @@ export class NocheBorderlessService {
 
         case 'search_divar': {
           const parsed = nocheDivarQuerySchema.parse(args);
-          const result = await this.divar.search(parsed);
+          const attrs = matchingAttributes(
+            parsed.query,
+            promptAttributes,
+            parsed.category,
+          );
+          const result = attrs
+            ? await this.divar.search(parsed, { attributes: attrs })
+            : await this.divar.search(parsed);
           sink.divarResults.push(result);
           sink.warnings.push(...result.warnings);
           return {
@@ -1036,6 +1071,59 @@ export class NocheBorderlessService {
       };
     }
   }
+}
+
+function matchingAttributes(
+  query: string,
+  promptAttributes: NocheProductAttributes | undefined,
+  divarCategory?: string,
+): NocheProductAttributes | undefined {
+  const fromQuery = extractProductAttributes(query);
+  const category =
+    fromQuery.category ??
+    (divarCategory === 'laptops'
+      ? 'laptop'
+      : divarCategory === 'mobile-phones'
+        ? 'phone'
+        : undefined);
+  const combined: NocheProductAttributes = {
+    ...(category ? { category } : {}),
+    ...(fromQuery.gaming ? { gaming: true } : {}),
+    ...(fromQuery.discreteGpu ? { discreteGpu: true } : {}),
+    ...(fromQuery.minRamGb ? { minRamGb: fromQuery.minRamGb } : {}),
+    ...(fromQuery.wantsApple ? { wantsApple: true } : {}),
+  };
+  if (
+    promptAttributes &&
+    hasProductAttributes(promptAttributes) &&
+    (!promptAttributes.category || promptAttributes.category === category)
+  ) {
+    if (promptAttributes.gaming) {
+      combined.gaming = true;
+      combined.discreteGpu = true;
+    } else if (promptAttributes.discreteGpu) {
+      combined.discreteGpu = true;
+    }
+    if (promptAttributes.minRamGb && !combined.minRamGb) {
+      combined.minRamGb = promptAttributes.minRamGb;
+    }
+    if (promptAttributes.wantsApple) combined.wantsApple = true;
+  }
+  return hasProductAttributes(combined) ? combined : undefined;
+}
+
+function formatPriceRangeFa(
+  minPriceToman: number | undefined,
+  maxPriceToman: number | undefined,
+): string {
+  const fmt = (value: number) =>
+    `${(value / 1_000_000).toLocaleString('fa-IR', { maximumFractionDigits: 1 })} میلیون تومان`;
+  if (minPriceToman !== undefined && maxPriceToman !== undefined) {
+    return `${fmt(minPriceToman)} تا ${fmt(maxPriceToman)}`;
+  }
+  if (minPriceToman !== undefined) return `از ${fmt(minPriceToman)} به بالا`;
+  if (maxPriceToman !== undefined) return `تا ${fmt(maxPriceToman)}`;
+  return '';
 }
 
 function travelModeLabel(mode: string): string {

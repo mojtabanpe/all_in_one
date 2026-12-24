@@ -25,6 +25,7 @@ import { normalizeCityKey, resolveIranCity } from './iran-cities';
 import { checkTravelRange, parseTravelDates } from './noche-dates';
 import { divarCityMessage, NocheDivarClient } from './noche-divar.client';
 import { NocheLocationsService, placeMessage } from './noche-locations';
+import { extractPriceRange } from './noche-product-attributes';
 
 /** Days of the calendar listed in the prompt, so the model never converts Jalali dates itself. */
 const CALENDAR_DAYS = 45;
@@ -88,7 +89,7 @@ Shapes:
 
 Rules:
 - "query" is what a shopper types into a store search box: product type + brand + model + key spec (capacity, size, colour) only. Drop filler, greetings, emotions, insults, budgets, "cheapest", "for me", and unrelated words. Keep the user's language for brand/model names (e.g. "گوشی سامسونگ Galaxy A55 256GB"). At most 8 words.
-- Prices are Toman. "۲۰ میلیون" = 20000000, "۵۰۰ تومن" / "۵۰۰ هزار" = 500000 when clearly thousands. "تا X" / "زیر X" = maxPriceToman. "ارزون‌ترین" / "cheapest" = sort "cheapest".
+- Prices are Toman. "۲۰ میلیون" = 20000000, "۵۰۰ تومن" / "۵۰۰ هزار" = 500000 when clearly thousands. "تا X" / "تا سقف X" / "زیر X" = maxPriceToman. "کف قیمت X" / "حداقل X" / "بالای X" / "از X" = minPriceToman. "از X تا Y" / "بین X تا Y" = minPriceToman X and maxPriceToman Y. Keep important product attribute words (e.g. "گیمینگ", "16GB") in "query". "ارزون‌ترین" / "cheapest" = sort "cheapest".
 - Travel: "پرواز/هواپیما/بلیط هواپیما" = flight, "قطار" = train, "اتوبوس" = bus. Convert dates ONLY with the calendar below ("فردا" = the second line, "پس‌فردا" = the third, weekday names = the next such day). Passengers default 1.
 - Several days ("از امروز تا ۴ روز دیگه", "۳ تا ۵ روز دیگه", "هفته آینده", "آخر هفته", "از شنبه تا دوشنبه"): "date" = first day, "dateTo" = last day, both from the calendar. One day: "dateTo" null.
 - "stays": when the user asks specifically for a villa, suite, cottage, eco-lodge or stay (ویلا، سوئیت، کلبه، اقامتگاه، بوم‌گردی، جاباما، جاجیگا) in one city/region. If no city is given, set "city" to null.
@@ -260,8 +261,11 @@ export function interpretUnderstanding(
       const query = cleanText(raw['query'], 120);
       if (!query || query.split(' ').length > 12)
         return { kind: 'clarify', question: ASK_PRODUCT, domain: 'shopping' };
-      let minPriceToman = price(raw['minPriceToman']);
-      const maxPriceToman = price(raw['maxPriceToman']);
+      const parsedRange = text ? extractPriceRange(text) : undefined;
+      let minPriceToman =
+        price(raw['minPriceToman']) ?? price(parsedRange?.minPriceToman);
+      const maxPriceToman =
+        price(raw['maxPriceToman']) ?? price(parsedRange?.maxPriceToman);
       if (minPriceToman && maxPriceToman && minPriceToman > maxPriceToman)
         minPriceToman = undefined;
       const shopping: NocheShoppingQuery = {
@@ -341,8 +345,13 @@ export function interpretUnderstanding(
       )
         ? (raw['category'] as NocheDivarCategory)
         : undefined;
-      let minPriceToman = divarPrice(raw['minPriceToman']);
-      const maxPriceToman = divarPrice(raw['maxPriceToman']);
+      const parsedRange = text ? extractPriceRange(text) : undefined;
+      let minPriceToman =
+        divarPrice(raw['minPriceToman']) ??
+        divarPrice(parsedRange?.minPriceToman);
+      const maxPriceToman =
+        divarPrice(raw['maxPriceToman']) ??
+        divarPrice(parsedRange?.maxPriceToman);
       if (minPriceToman && maxPriceToman && minPriceToman > maxPriceToman)
         minPriceToman = undefined;
       const divar: NocheDivarQuery = {
