@@ -447,7 +447,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                     aioBtn
                     type="button"
                     variant="outline"
-                    class="min-h-11"
+                    class="min-h-11 w-full rounded-md"
                     data-testid="noche-borderless-plan-details"
                     (click)="togglePlan(turn.id, plan.tier)"
                   >
@@ -458,7 +458,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                       class="space-y-4 border-t border-border pt-3"
                       data-testid="noche-borderless-plan-body"
                     >
-                      <section class="space-y-2">
+                      <section class="space-y-2.5">
                         <h4 class="text-sm font-semibold">
                           {{ transportHeading(plan) }}
                         </h4>
@@ -478,24 +478,52 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                           track option.id
                         ) {
                           <div
-                            class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 px-3 py-2 text-sm"
+                            class="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-border/80 bg-muted/30 p-3"
+                            data-testid="noche-borderless-transport-row"
                           >
-                            <span class="min-w-0 break-words">
-                              {{ option.title }}، {{ option.departureTime }}
-                            </span>
-                            <span class="font-semibold">
-                              {{ formatToman(option.priceToman) }}
-                            </span>
-                            <button
-                              aioBtn
-                              type="button"
-                              size="sm"
-                              class="min-h-10 gap-1.5 text-xs"
-                              data-testid="noche-borderless-ticket-link"
-                              (click)="openLink(option.title, option.url)"
+                            <div class="flex items-start justify-between gap-3">
+                              <p
+                                class="min-w-0 text-sm leading-5 font-medium break-words"
+                              >
+                                {{ option.title }}
+                              </p>
+                              @if (option.departureTime) {
+                                <span
+                                  dir="ltr"
+                                  class="shrink-0 rounded-md bg-card px-2 py-0.5 text-xs font-semibold tabular-nums text-foreground ring-1 ring-border/70"
+                                >
+                                  {{ option.departureTime }}
+                                </span>
+                              }
+                            </div>
+                            <div
+                              class="flex items-center justify-between gap-3 border-t border-border/50 pt-2.5"
                             >
-                              {{ 'دیدن بلیت' | aioTranslate }}
-                            </button>
+                              <span
+                                class="min-w-0 text-sm font-bold tabular-nums text-foreground"
+                              >
+                                {{ formatToman(option.priceToman) }}
+                              </span>
+                              <button
+                                aioBtn
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                class="min-h-11 shrink-0 gap-1.5 rounded-md border-primary/35 bg-card px-3.5 text-xs font-semibold text-primary hover:bg-primary/5"
+                                data-testid="noche-borderless-ticket-link"
+                                (click)="openLink(option.title, option.url)"
+                              >
+                                <aio-icon
+                                  [name]="
+                                    canPreview(option.url)
+                                      ? 'lucideEye'
+                                      : 'lucideExternalLink'
+                                  "
+                                  size="xs"
+                                />
+                                <span>{{ 'دیدن بلیت' | aioTranslate }}</span>
+                              </button>
+                            </div>
                           </div>
                         }
                       </section>
@@ -505,80 +533,104 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
                         </h4>
                         @for (stay of plan.stays; track stay.item.id) {
                           <article
-                            class="flex min-w-0 gap-3 rounded-2xl border border-border p-3"
+                            class="flex min-w-0 flex-col gap-3 rounded-2xl border border-border/80 bg-background/60 p-3"
                           >
-                            @if (
-                              stay.item.imageUrl &&
-                              !brokenImages().has(stay.item.id)
-                            ) {
-                              <img
-                                class="h-20 w-20 shrink-0 rounded-xl object-cover"
-                                [src]="stay.item.imageUrl"
-                                [alt]="stay.item.title"
-                                loading="lazy"
-                                decoding="async"
-                                referrerpolicy="no-referrer"
-                                (error)="markImageBroken(stay.item.id)"
-                              />
-                            }
-                            <div class="min-w-0 space-y-1">
-                              <span aioBadge variant="outline">
-                                {{
-                                  staySourceLabels[stay.item.source]
-                                    | aioTranslate
-                                }}
-                              </span>
-                              <h5 class="text-sm font-medium break-words">
-                                {{ stay.item.title }}
-                              </h5>
-                              <p class="text-sm font-semibold text-primary">
+                            <div class="flex min-w-0 gap-3">
+                              @if (
+                                stay.item.imageUrl &&
+                                !brokenImages().has(stay.item.id)
+                              ) {
+                                <img
+                                  class="h-20 w-20 shrink-0 rounded-xl object-cover"
+                                  [src]="stay.item.imageUrl"
+                                  [alt]="stay.item.title"
+                                  loading="lazy"
+                                  decoding="async"
+                                  referrerpolicy="no-referrer"
+                                  (error)="markImageBroken(stay.item.id)"
+                                />
+                              }
+                              <div class="min-w-0 flex-1 space-y-1">
+                                <span aioBadge variant="outline">
+                                  {{
+                                    staySourceLabels[stay.item.source]
+                                      | aioTranslate
+                                  }}
+                                </span>
+                                <h5 class="text-sm font-medium break-words">
+                                  {{ stay.item.title }}
+                                </h5>
+                                @if (stay.item.dateSpecificPrice === false) {
+                                  <p
+                                    class="text-xs text-muted-foreground"
+                                    data-testid="noche-stay-base-price-hint"
+                                  >
+                                    {{
+                                      'قیمت پایه هر شب (موجودی تاریخ را در سایت بررسی کن)'
+                                        | aioTranslate
+                                    }}
+                                  </p>
+                                }
+                                @if (stay.item.rating) {
+                                  <p class="text-xs text-muted-foreground">
+                                    {{ faNum(stay.item.rating) }}
+                                    @if (stay.item.reviewsCount) {
+                                      <span>
+                                        {{ 'از' | aioTranslate }}
+                                        {{ faNum(stay.item.reviewsCount) }}
+                                        {{ 'نظر' | aioTranslate }}
+                                      </span>
+                                    }
+                                  </p>
+                                }
+                                @for (
+                                  quote of stay.reviewSnippets;
+                                  track quote
+                                ) {
+                                  <p
+                                    class="text-xs leading-6 text-muted-foreground"
+                                    data-testid="noche-borderless-review"
+                                  >
+                                    «{{ quote }}»
+                                  </p>
+                                }
+                              </div>
+                            </div>
+                            <div
+                              class="flex items-center justify-between gap-3 border-t border-border/50 pt-2.5"
+                            >
+                              <p
+                                class="min-w-0 text-sm font-bold tabular-nums text-primary"
+                              >
                                 {{ formatToman(stay.item.pricePerNightToman) }}
-                                <span class="text-xs font-normal">
+                                <span
+                                  class="block text-xs font-normal text-muted-foreground"
+                                >
                                   {{ 'هر شب' | aioTranslate }}
                                 </span>
                               </p>
-                              @if (stay.item.dateSpecificPrice === false) {
-                                <p
-                                  class="text-xs text-muted-foreground"
-                                  data-testid="noche-stay-base-price-hint"
-                                >
-                                  {{
-                                    'قیمت پایه هر شب (موجودی تاریخ را در سایت بررسی کن)'
-                                      | aioTranslate
-                                  }}
-                                </p>
-                              }
-                              @if (stay.item.rating) {
-                                <p class="text-xs text-muted-foreground">
-                                  {{ faNum(stay.item.rating) }}
-                                  @if (stay.item.reviewsCount) {
-                                    <span>
-                                      {{ 'از' | aioTranslate }}
-                                      {{ faNum(stay.item.reviewsCount) }}
-                                      {{ 'نظر' | aioTranslate }}
-                                    </span>
-                                  }
-                                </p>
-                              }
-                              @for (quote of stay.reviewSnippets; track quote) {
-                                <p
-                                  class="text-xs leading-6 text-muted-foreground"
-                                  data-testid="noche-borderless-review"
-                                >
-                                  «{{ quote }}»
-                                </p>
-                              }
                               <button
                                 aioBtn
                                 type="button"
+                                variant="outline"
                                 size="sm"
-                                class="min-h-10 gap-1.5 text-xs"
+                                class="min-h-11 shrink-0 gap-1.5 rounded-md border-primary/35 bg-card px-3.5 text-xs font-semibold text-primary hover:bg-primary/5"
                                 data-testid="noche-borderless-stay-link"
                                 (click)="
                                   openLink(stay.item.title, stay.item.url)
                                 "
                               >
-                                {{ 'دیدن اقامتگاه' | aioTranslate }}
+                                <aio-icon
+                                  [name]="
+                                    canPreview(stay.item.url)
+                                      ? 'lucideEye'
+                                      : 'lucideExternalLink'
+                                  "
+                                  size="xs"
+                                />
+                                <span>{{
+                                  'دیدن اقامتگاه' | aioTranslate
+                                }}</span>
                               </button>
                             </div>
                           </article>
