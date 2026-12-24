@@ -6,6 +6,12 @@ import type {
   NocheShoppingSource,
 } from '@all-in-one/shared/schemas';
 import { NocheCache } from './noche-cache';
+import {
+  attributeSummaryFa,
+  filterAndRankProducts,
+  hasProductAttributes,
+  type NocheProductAttributes,
+} from './noche-product-attributes';
 
 export const NOCHE_FETCH = Symbol('NOCHE_FETCH');
 export type NocheFetchFn = typeof fetch;
@@ -76,7 +82,11 @@ export class NocheShoppingClient {
 
   async search(
     input: NocheShoppingQuery,
-    options?: { force?: boolean; maxAgeMs?: number },
+    options?: {
+      force?: boolean;
+      maxAgeMs?: number;
+      attributes?: NocheProductAttributes;
+    },
   ): Promise<NocheShoppingResult> {
     const sources: NocheShoppingSource[] =
       input.sources && input.sources.length
@@ -84,6 +94,9 @@ export class NocheShoppingClient {
         : ['digikala', 'torob'];
     const sort = input.sort ?? 'cheapest';
     const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), 10);
+    const attributes = hasProductAttributes(options?.attributes)
+      ? options?.attributes
+      : undefined;
     const normalizedQuery: NocheShoppingQuery = {
       query: input.query.trim(),
       ...(input.minPriceToman !== undefined
@@ -104,12 +117,14 @@ export class NocheShoppingClient {
       sources: [...sources].sort(),
       sort,
       limit,
+      attrs: attributes ?? null,
     })}`;
 
     const { value, cached } = await this.cache.getOrFetch(
       cacheKey,
       SHOPPING_CACHE_TTL_MS,
-      async () => this.fetchAll(normalizedQuery, sources, sort, limit),
+      async () =>
+        this.fetchAll(normalizedQuery, sources, sort, limit, attributes),
       {
         force: options?.force,
         maxAgeMs: options?.maxAgeMs,
@@ -126,14 +141,15 @@ export class NocheShoppingClient {
     sources: NocheShoppingSource[],
     sort: 'relevance' | 'cheapest',
     limit: number,
+    attributes?: NocheProductAttributes,
   ): Promise<Omit<NocheShoppingResult, 'cached'>> {
     const warnings: string[] = [];
     const results = await Promise.all(
       sources.map(async (source) => {
         try {
           return source === 'digikala'
-            ? await this.fetchDigikala(query)
-            : await this.fetchTorob(query);
+            ? await this.fetchDigikala(query, attributes)
+            : await this.fetchTorob(query, attributes);
         } catch (error) {
           const label = source === 'digikala' ? 'دیجی‌کالا' : 'ترب';
           this.logger.warn(
@@ -145,7 +161,8 @@ export class NocheShoppingClient {
       }),
     );
 
-    const filtered = results.flat().filter((item) => {
+    const unique = dedupeById(results.flat());
+    const inRange = unique.filter((item) => {
       if (item.priceToman <= 0) return false;
       if (
         query.minPriceToman !== undefined &&
@@ -160,10 +177,25 @@ export class NocheShoppingClient {
       return true;
     });
 
-    const ordered =
-      sort === 'cheapest'
-        ? [...filtered].sort((a, b) => a.priceToman - b.priceToman)
-        : interleaveBySource(filtered);
+    const filtered = attributes
+      ? filterAndRankProducts(inRange, attributes, sort)
+      : { items: inRange, excludedCount: 0 };
+
+    if (
+      attributes &&
+      filtered.items.length === 0 &&
+      filtered.excludedCount > 0
+    ) {
+      warnings.push(
+        `در این بازهٔ قیمت کالا پیدا شد، اما موردی با معیار «${attributeSummaryFa(attributes)}» همخوان نبود.`,
+      );
+    }
+
+    const ordered = attributes
+      ? filtered.items
+      : sort === 'cheapest'
+        ? [...filtered.items].sort((a, b) => a.priceToman - b.priceToman)
+        : interleaveBySource(filtered.items);
 
     const items = ordered.slice(0, limit);
     const lowestPriceToman = items.length
@@ -181,13 +213,37 @@ export class NocheShoppingClient {
 
   private async fetchDigikala(
     query: NocheShoppingQuery,
+    attributes?: NocheProductAttributes,
+  ): Promise<NocheShoppingItem[]> {
+    // Digikala discovery v2 does not expose a GPU filter and sort=cheapest pushes office laptops
+    // to the top, so attribute-driven searches use relevance across pages 1..3 and post-filter.
+    const useRelevanceScan = Boolean(attributes);
+    const first = await this.fetchDigikalaPage(query, 1, !useRelevanceScan);
+    if (!useRelevanceScan || first.length === 0) return first;
+
+    const more = await Promise.all(
+      [2, 3].map((page) =>
+        this.fetchDigikalaPage(query, page, false).catch(
+          () => [] as NocheShoppingItem[],
+        ),
+      ),
+    );
+    return dedupeById([...first, ...more.flat()]);
+  }
+
+  private async fetchDigikalaPage(
+    query: NocheShoppingQuery,
+    page: number,
+    cheapestSort: boolean,
   ): Promise<NocheShoppingItem[]> {
     const params = new URLSearchParams({
       q: query.query,
-      page: '1',
+      page: String(page),
       has_selling_stock: '1',
     });
-    if (query.sort === 'cheapest') params.set('sort', DIGIKALA_SORT_CHEAPEST);
+    if (cheapestSort && query.sort === 'cheapest') {
+      params.set('sort', DIGIKALA_SORT_CHEAPEST);
+    }
     if (query.minPriceToman !== undefined) {
       params.set('price[min]', String(query.minPriceToman * 10));
     }
@@ -286,13 +342,14 @@ export class NocheShoppingClient {
 
   private async fetchTorob(
     query: NocheShoppingQuery,
+    attributes?: NocheProductAttributes,
   ): Promise<NocheShoppingItem[]> {
     const params = new URLSearchParams({
       q: query.query,
       page: '0',
-      size: '12',
+      size: attributes ? '24' : '12',
     });
-    if (query.sort === 'cheapest') params.set('sort', 'price');
+    if (!attributes && query.sort === 'cheapest') params.set('sort', 'price');
     if (query.minPriceToman !== undefined) {
       params.set('price__gt', String(query.minPriceToman));
     }
@@ -440,6 +497,17 @@ async function parseJsonSafe(response: Response): Promise<unknown> {
   } catch {
     throw new Error('Upstream returned non-JSON response');
   }
+}
+
+function dedupeById(items: NocheShoppingItem[]): NocheShoppingItem[] {
+  const seen = new Set<string>();
+  const out: NocheShoppingItem[] = [];
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
 }
 
 function interleaveBySource(items: NocheShoppingItem[]): NocheShoppingItem[] {
