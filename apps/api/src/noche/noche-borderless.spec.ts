@@ -1,3 +1,4 @@
+import { GatewayTimeoutException } from '@nestjs/common';
 import type { AiGateway } from '@all-in-one/api/ai';
 import { nochePreviewUrl } from '@all-in-one/shared/schemas';
 import { ToolCollector } from '../tools/tool-collector';
@@ -808,5 +809,85 @@ describe('NocheUnderstandService & preview allowlist & admin tools (PG-063)', ()
     const names = collector.definitions().map((d) => d.function.name);
     expect(names).toContain('noche_search_stays');
     expect(names).toContain('noche_search_weather');
+  });
+
+  it('throws GatewayTimeoutException when total deadline is exhausted before any tool call', async () => {
+    const nowSpy = vi.spyOn(Date, 'now');
+    nowSpy.mockReturnValueOnce(1_000).mockReturnValue(100_000);
+    const gateway = { chat: vi.fn() };
+    const service = new NocheBorderlessService(
+      gateway as unknown as AiGateway,
+      {} as NocheShoppingClient,
+      {} as NocheTravelClient,
+      {} as NocheStaysClient,
+      {} as NocheWeatherClient,
+      {} as NocheDivarClient,
+      {} as NochePricesClient,
+    );
+
+    try {
+      await expect(
+        service.run('user-1', { prompt: 'سوال کلی بدون قالب ثابت' }),
+      ).rejects.toThrow(GatewayTimeoutException);
+      expect(gateway.chat).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('returns gathered tool results with a warning when a follow-up AI step fails', async () => {
+    const weatherResult = {
+      city: 'tehran',
+      cityName: 'تهران',
+      dateFrom: '2026-12-25',
+      dateTo: '2026-12-25',
+      days: [],
+      warnings: [],
+      cached: false,
+      fetchedAt: '2026-12-24T09:00:00.000Z',
+    };
+    const gateway = {
+      chat: vi
+        .fn()
+        .mockResolvedValueOnce({
+          content: null,
+          toolCalls: [
+            {
+              id: 'call-1',
+              type: 'function',
+              function: {
+                name: 'search_weather',
+                arguments: JSON.stringify({ city: 'تهران' }),
+              },
+            },
+          ],
+        })
+        .mockRejectedValueOnce(new Error('upstream timeout')),
+    };
+    const weather = {
+      forecast: vi.fn(async () => weatherResult),
+    };
+    const service = new NocheBorderlessService(
+      gateway as unknown as AiGateway,
+      {} as NocheShoppingClient,
+      {} as NocheTravelClient,
+      {} as NocheStaysClient,
+      weather as unknown as NocheWeatherClient,
+      {} as NocheDivarClient,
+      {} as NochePricesClient,
+    );
+
+    const res = await service.run('user-1', {
+      prompt: 'بررسی آزاد و ترکیبی هوا و برنامه',
+    });
+
+    expect(res.calls).toHaveLength(1);
+    expect(res.weather).toEqual([weatherResult]);
+    expect(res.warnings).toContain(
+      'جمع‌بندی هوش مصنوعی کامل نشد؛ نتایج زندهٔ گرفته‌شده را ببین.',
+    );
+    expect(gateway.chat.mock.calls[0]?.[2]?.timeout).toBeLessThanOrEqual(
+      60_000,
+    );
   });
 });

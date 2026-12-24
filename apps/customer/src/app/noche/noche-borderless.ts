@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
   effect,
+  ErrorHandler,
   inject,
   output,
   signal,
@@ -1137,6 +1138,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
 export class NocheBorderlessPanel {
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
+  private readonly errorHandler = inject(ErrorHandler);
   private readonly session = inject(NocheSession).for(
     inject(AuthStore).user()?.id,
   );
@@ -1219,15 +1221,47 @@ export class NocheBorderlessPanel {
       ]);
       this.prompt.set('');
     } catch (error) {
-      aioToast.error(
-        apiErrorMessage(
-          error,
-          'درخواست «بدون مرز» الان انجام نشد؛ چند لحظه بعد دوباره امتحان کن.',
-        ),
-      );
+      this.reportError(error);
+      const fallback =
+        error instanceof HttpErrorResponse &&
+        (error.status === 502 || error.status === 504 || error.status === 524)
+          ? 'پاسخ «بدون مرز» دیر رسید یا ارتباط قطع شد؛ چند لحظه بعد دوباره امتحان کن.'
+          : 'درخواست «بدون مرز» الان انجام نشد؛ چند لحظه بعد دوباره امتحان کن.';
+      aioToast.error(apiErrorMessage(error, fallback));
     } finally {
       this.running.set(false);
     }
+  }
+
+  /** Reports unexpected failures to GlitchTip without sending user prompts or response bodies. */
+  private reportError(error: unknown): void {
+    let detail: string;
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 401) return;
+      const body = error.error as
+        { code?: unknown; message?: unknown } | null | undefined;
+      if (error.status === 429 && body?.code === 'AI_QUOTA_REACHED') return;
+      const hasMessage =
+        typeof body?.message === 'string' ||
+        (Array.isArray(body?.message) && typeof body.message[0] === 'string');
+      if (error.status === 0) {
+        detail = 'HTTP 0 (network)';
+      } else if (hasMessage) {
+        detail = `HTTP ${error.status}`;
+      } else if (error.status === 200) {
+        detail = 'HTTP 200 (parse)';
+      } else {
+        detail = `HTTP ${error.status} (non-json)`;
+      }
+    } else {
+      const kind =
+        error instanceof Error && error.name ? error.name : typeof error;
+      detail = `client: ${kind}`;
+    }
+    const reported = new Error(detail);
+    reported.name = 'NocheBorderlessError';
+    reported.stack = undefined;
+    this.errorHandler.handleError(reported);
   }
 
   protected reset(): void {
