@@ -11,6 +11,7 @@ import type {
   NocheTripTransport,
   NocheWeatherDay,
 } from '@all-in-one/shared/schemas';
+import { normalizeDateText } from './noche-dates';
 import { IRAN_TOURISM_PLACES } from './noche-stays.client';
 import {
   cleanProductQuery,
@@ -94,6 +95,10 @@ export interface TripSlots {
   partySize?: number;
   checkIn?: string;
   checkOut?: string;
+  /** Explicit trip length in stay nights (e.g. «سه روزه» → 2 nights, «۳ شب» → 3). */
+  durationNights?: number;
+  /** Set when a named weekday already passed in the current Iranian week. */
+  dateAssumption?: string;
 }
 
 export type BorderlessDecision =
@@ -126,11 +131,153 @@ function persianDigits(value: string): string {
   );
 }
 
-/** «ز» typed instead of «ر» still means the weekend. */
+/** «ز» typed instead of «ر» still means the weekend; «چاهرشنبه» means Wednesday. */
 function foldTripTypos(text: string): string {
-  return text.replace(/آ?خز(\s*هفته)/g, (all, rest: string) =>
-    all.startsWith('آ') ? `آخر${rest}` : `اخر${rest}`,
+  return text
+    .replace(/آ?خز(\s*هفته)/g, (all, rest: string) =>
+      all.startsWith('آ') ? `آخر${rest}` : `اخر${rest}`,
+    )
+    .replace(/چاهر[\s‌]*شنبه/g, 'چهارشنبه');
+}
+
+const DURATION_WORDS: Record<string, number> = {
+  یک: 1,
+  یه: 1,
+  دو: 2,
+  سه: 3,
+  چهار: 4,
+  پنج: 5,
+  شش: 6,
+  شیش: 6,
+  هفت: 7,
+  هشت: 8,
+  نه: 9,
+  ده: 10,
+  یازده: 11,
+  دوازده: 12,
+  چهارده: 14,
+};
+const DURATION_NUM = `(?<![\\p{L}\\d])(\\d{1,2}|${Object.keys(DURATION_WORDS).join('|')})(?![\\p{L}\\d])`;
+const WEEKDAY_NEXT =
+  '(?:\\s*ی)?\\s*(?:هفته\\s*(?:ی)?\\s*)?(?:آینده|اینده|بعد|دیگه|دیگر)';
+
+/** Ordered longest-first so compound names match before bare «شنبه». */
+const PERSIAN_WEEKDAYS: readonly {
+  pattern: RegExp;
+  jsDay: number;
+  label: string;
+}[] = [
+  {
+    pattern: new RegExp(`(?:چهار|4)\\s*شنبه(${WEEKDAY_NEXT})?`, 'u'),
+    jsDay: 3,
+    label: 'چهارشنبه',
+  },
+  {
+    pattern: new RegExp(`(?:پنج|5)\\s*شنبه(${WEEKDAY_NEXT})?`, 'u'),
+    jsDay: 4,
+    label: 'پنجشنبه',
+  },
+  {
+    pattern: new RegExp(`(?:سه|3)\\s*شنبه(${WEEKDAY_NEXT})?`, 'u'),
+    jsDay: 2,
+    label: 'سه‌شنبه',
+  },
+  {
+    pattern: new RegExp(`(?:دو|2)\\s*شنبه(${WEEKDAY_NEXT})?`, 'u'),
+    jsDay: 1,
+    label: 'دوشنبه',
+  },
+  {
+    pattern: new RegExp(`(?:یک|1)\\s*شنبه(${WEEKDAY_NEXT})?`, 'u'),
+    jsDay: 0,
+    label: 'یکشنبه',
+  },
+  {
+    pattern: new RegExp(`جمعه(${WEEKDAY_NEXT})?`, 'u'),
+    jsDay: 5,
+    label: 'جمعه',
+  },
+  {
+    pattern: new RegExp(
+      `(?<!(?:یک|دو|سه|چهار|پنج|1|2|3|4|5)\\s*)شنبه(${WEEKDAY_NEXT})?`,
+      'u',
+    ),
+    jsDay: 6,
+    label: 'شنبه',
+  },
+];
+
+const PERSIAN_DAY_MONTH = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+  day: 'numeric',
+  month: 'long',
+  timeZone: 'Asia/Tehran',
+});
+
+function shortJalaliDate(iso: string): string {
+  return PERSIAN_DAY_MONTH.format(new Date(`${iso}T12:00:00+03:30`));
+}
+
+/** 0 = Saturday … 6 = Friday (Iranian week). */
+function iranWeekday(jsDay: number): number {
+  return (jsDay + 1) % 7;
+}
+
+function durationWordValue(value: string): number {
+  return DURATION_WORDS[value] ?? Number.parseInt(value, 10);
+}
+
+/** Parses trip stay duration in nights: «سه روزه» → 2 nights, «۳ شب» → 3 nights, «یک هفته» → 7 nights. */
+function durationNightsOf(rawText: string): number | undefined {
+  const text = normalizeDateText(rawText);
+  const nightsMatch = text.match(
+    new RegExp(`${DURATION_NUM}\\s*شبه?(?![\\p{L}])`, 'u'),
   );
+  if (nightsMatch) {
+    const count = durationWordValue(nightsMatch[1]);
+    if (Number.isFinite(count) && count >= 1) return Math.min(count, 30);
+  }
+  const daysMatch = text.match(
+    new RegExp(
+      `${DURATION_NUM}\\s*(?:روزه|روز(?!\\s*(?:دیگه|دیگر|بعد|آینده|اینده)))(?![\\p{L}])`,
+      'u',
+    ),
+  );
+  if (daysMatch) {
+    const days = durationWordValue(daysMatch[1]);
+    if (Number.isFinite(days) && days >= 1)
+      return Math.max(1, Math.min(days, 30) - 1);
+  }
+  if (/(?<![\p{L}\d])(?:یک|یه|1)\s*هفته(?![\p{L}])/u.test(text)) {
+    return 7;
+  }
+  return undefined;
+}
+
+function weekdayOf(
+  rawText: string,
+  today: string,
+): { date: string; assumption?: string } | undefined {
+  const text = normalizeDateText(foldTripTypos(rawText));
+  const todayJsDay = new Date(`${today}T12:00:00Z`).getUTCDay();
+  for (const entry of PERSIAN_WEEKDAYS) {
+    const match = text.match(entry.pattern);
+    if (!match) continue;
+    const rawDelta = (entry.jsDay - todayJsDay + 7) % 7;
+    const askedNext = Boolean(match[1]);
+    const offset = askedNext && rawDelta === 0 ? 7 : rawDelta;
+    const date = addDays(today, offset);
+    const passedThisWeek =
+      rawDelta > 0 && iranWeekday(entry.jsDay) < iranWeekday(todayJsDay);
+    return {
+      date,
+      ...(passedThisWeek
+        ? {
+            assumption: `${entry.label} آینده (${shortJalaliDate(date)})`,
+          }
+        : {}),
+    };
+  }
+  return undefined;
 }
 
 function regionOf(text: string): string | undefined {
@@ -228,20 +375,37 @@ export function weekendStay(today: string): {
 function datesOf(
   text: string,
   today: string,
-): { checkIn?: string; checkOut?: string } {
-  if (/آخر\s*هفته|اخر\s*هفته/.test(foldTripTypos(text)))
-    return weekendStay(today);
+  durationNights?: number,
+): { checkIn?: string; checkOut?: string; dateAssumption?: string } {
+  const stayNights = (fallback: number) => durationNights ?? fallback;
+  const iso = text.match(/\d{4}-\d{2}-\d{2}/);
+  if (iso) {
+    return { checkIn: iso[0], checkOut: addDays(iso[0], stayNights(1)) };
+  }
+  if (/آخر\s*هفته|اخر\s*هفته/.test(foldTripTypos(text))) {
+    const weekend = weekendStay(today);
+    return durationNights
+      ? {
+          checkIn: weekend.checkIn,
+          checkOut: addDays(weekend.checkIn, durationNights),
+        }
+      : weekend;
+  }
   if (/پس[\s‌-]*فردا/.test(text)) {
     const checkIn = addDays(today, 2);
-    return { checkIn, checkOut: addDays(checkIn, 1) };
+    return { checkIn, checkOut: addDays(checkIn, stayNights(1)) };
   }
   if (/فردا/.test(text)) {
     const checkIn = addDays(today, 1);
-    return { checkIn, checkOut: addDays(checkIn, 1) };
+    return { checkIn, checkOut: addDays(checkIn, stayNights(1)) };
   }
-  const iso = text.match(/\d{4}-\d{2}-\d{2}/);
-  if (iso) {
-    return { checkIn: iso[0], checkOut: addDays(iso[0], 1) };
+  const weekday = weekdayOf(text, today);
+  if (weekday) {
+    return {
+      checkIn: weekday.date,
+      checkOut: addDays(weekday.date, stayNights(1)),
+      ...(weekday.assumption ? { dateAssumption: weekday.assumption } : {}),
+    };
   }
   return {};
 }
@@ -273,13 +437,15 @@ export function readTripSlots(text: string, today: string): TripSlots {
       destination = cities[0].name;
     }
   }
+  const durationNights = durationNightsOf(folded);
   return {
     destination,
     origin,
     region: regionOf(folded),
     transport: transportOf(folded),
     partySize: partyOf(folded),
-    ...datesOf(folded, today),
+    ...(durationNights !== undefined ? { durationNights } : {}),
+    ...datesOf(folded, today, durationNights),
   };
 }
 
@@ -328,10 +494,15 @@ function applySkippedDefaults(
     next.partySize = 2;
     assumptions.push('۲ نفر');
   }
+  if (next.dateAssumption) {
+    assumptions.push(next.dateAssumption);
+  }
   if (!next.checkIn || !next.checkOut) {
     const weekend = weekendStay(today);
     next.checkIn = weekend.checkIn;
-    next.checkOut = weekend.checkOut;
+    next.checkOut = next.durationNights
+      ? addDays(weekend.checkIn, next.durationNights)
+      : weekend.checkOut;
     assumptions.push('آخر هفته');
   }
   return { slots: next, assumptions };
@@ -384,6 +555,11 @@ function mergeTripSlots(messages: readonly string[], today: string): TripSlots {
     return undefined;
   };
   const dated = newestFirst.find((slots) => slots.checkIn && slots.checkOut);
+  const durationNights = first((slots) => slots.durationNights);
+  const checkOut =
+    dated?.checkIn && durationNights !== undefined
+      ? addDays(dated.checkIn, durationNights)
+      : dated?.checkOut;
   const newestModes = listedTransports(messages[messages.length - 1] ?? '');
   const transport =
     newestModes.length > 1
@@ -397,7 +573,16 @@ function mergeTripSlots(messages: readonly string[], today: string): TripSlots {
     region: first((slots) => slots.region),
     transport,
     partySize: first((slots) => slots.partySize),
-    ...(dated ? { checkIn: dated.checkIn, checkOut: dated.checkOut } : {}),
+    ...(durationNights !== undefined ? { durationNights } : {}),
+    ...(dated?.checkIn && checkOut
+      ? {
+          checkIn: dated.checkIn,
+          checkOut,
+          ...(dated.dateAssumption
+            ? { dateAssumption: dated.dateAssumption }
+            : {}),
+        }
+      : {}),
   };
 }
 
@@ -512,7 +697,7 @@ export function decideBorderless(input: {
   const citySlots = withoutRegion(slots);
   return {
     kind: 'trip',
-    assumptions: [],
+    assumptions: slots.dateAssumption ? [slots.dateAssumption] : [],
     slots: {
       ...citySlots,
       destination: slots.destination ?? '',
@@ -524,9 +709,13 @@ export function decideBorderless(input: {
   };
 }
 
-function withoutRegion(slots: TripSlots): Omit<TripSlots, 'region'> {
-  const { region, ...rest } = slots;
+function withoutRegion(
+  slots: TripSlots,
+): Omit<TripSlots, 'region' | 'durationNights' | 'dateAssumption'> {
+  const { region, durationNights, dateAssumption, ...rest } = slots;
   void region;
+  void durationNights;
+  void dateAssumption;
   return rest;
 }
 

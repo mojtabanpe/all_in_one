@@ -953,4 +953,131 @@ describe('NocheUnderstandService & preview allowlist & admin tools (PG-063)', ()
       60_000,
     );
   });
+
+  it('uses Wednesday departure, 3-day stay and live flight price for the owner Kish prompt (PG-088)', async () => {
+    const staysSearch = vi.fn(async (query) => ({
+      query,
+      cityName: 'کیش',
+      checkInJalali: '1405-10-09',
+      checkOutJalali: '1405-10-11',
+      items: [
+        {
+          id: 's1',
+          source: 'jabama' as const,
+          title: 'سوئیت اقتصادی',
+          city: 'کیش',
+          pricePerNightToman: 2_000_000,
+          url: 'https://www.jabama.com/stay/s1',
+        },
+        {
+          id: 's2',
+          source: 'jajiga' as const,
+          title: 'آپارتمان متعادل',
+          city: 'کیش',
+          pricePerNightToman: 3_500_000,
+          url: 'https://www.jajiga.com/room/s2',
+        },
+        {
+          id: 's3',
+          source: 'jabama' as const,
+          title: 'ویلای راحت',
+          city: 'کیش',
+          pricePerNightToman: 5_000_000,
+          url: 'https://www.jabama.com/stay/s3',
+        },
+      ],
+      lowestPriceToman: 2_000_000,
+      cached: false,
+      warnings: [],
+      fetchedAt: '2026-12-24T16:30:00.000Z',
+    }));
+    const travelSearch = vi.fn(async (query) => ({
+      query,
+      originName: 'تهران',
+      destinationName: 'کیش',
+      jalaliDate: '1405-10-09',
+      items: [
+        {
+          id: 'fl-1',
+          provider: 'alibaba' as const,
+          mode: 'flight' as const,
+          title: 'پرواز مهر',
+          carrier: 'هواپیمایی مهر',
+          origin: 'تهران',
+          destination: 'کیش',
+          departureTime: '06:00',
+          priceToman: 10_500_000,
+          url: 'https://www.alibaba.ir/flights/THR-KIH',
+        },
+      ],
+      lowestPriceToman: 10_500_000,
+      cached: false,
+      warnings: [],
+      fetchedAt: '2026-12-24T16:30:00.000Z',
+    }));
+    const weatherForecast = vi.fn(async () => ({
+      cityName: 'کیش',
+      days: [],
+      warnings: [],
+    }));
+    const service = new NocheBorderlessService(
+      { chat: vi.fn() } as unknown as AiGateway,
+      {} as NocheShoppingClient,
+      {
+        search: travelSearch,
+        searchRange: vi.fn(),
+      } as unknown as NocheTravelClient,
+      {
+        search: staysSearch,
+        reviewSnippets: vi.fn(async () => []),
+      } as unknown as NocheStaysClient,
+      { forecast: weatherForecast } as unknown as NocheWeatherClient,
+      {} as NocheDivarClient,
+      {} as NochePricesClient,
+    );
+
+    const res = await service.run(
+      'user-1',
+      {
+        prompt: 'خودت انتخاب کن',
+        history: [
+          {
+            role: 'user',
+            content: 'چهارشنبه تهران به کیش رو با پرواز میخوام برم سه روزه',
+          },
+          {
+            role: 'assistant',
+            content: 'قبل از پیشنهاد باید این‌ها روشن باشد: چند نفر هستید؟',
+          },
+        ],
+      },
+      new Date('2026-12-24T16:30:00Z'),
+    );
+
+    expect(res.kind).toBe('trip');
+    expect(travelSearch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'flight',
+        origin: 'تهران',
+        destination: 'کیش',
+        date: '2026-12-30',
+        passengers: 2,
+      }),
+    );
+    expect(staysSearch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        city: 'کیش',
+        checkIn: '2026-12-30',
+        checkOut: '2027-01-01',
+        guests: 2,
+      }),
+    );
+    expect(res.plans).toHaveLength(3);
+    expect(res.plans.every((plan) => plan.nights === 2)).toBe(true);
+    expect(res.plans.every((plan) => plan.costToman !== null)).toBe(true);
+    expect(res.plans[0]?.costToman).toBe(2 * 2_000_000 + 2 * 10_500_000);
+    expect(res.answer).toContain('چهارشنبه');
+    expect(res.answer).toContain('۲ شب');
+    expect(res.answer).not.toContain('آخر هفته');
+  });
 });

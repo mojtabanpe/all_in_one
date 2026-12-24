@@ -312,6 +312,12 @@ export class NocheTravelClient {
       .sort((a, b) => a.priceToman - b.priceToman)
       .slice(0, limit);
 
+    if (filtered.length === 0 && warnings.length === 0) {
+      this.logger.warn(
+        `Noche travel (${query.mode}) empty: ${origin.routeCode}->${dest.routeCode} on ${query.date} (raw=${rawItems.length}, maxPriceSet=${query.maxPriceToman !== undefined})`,
+      );
+    }
+
     const lowestPriceToman = filtered.length
       ? Math.min(...filtered.map((i) => i.priceToman))
       : null;

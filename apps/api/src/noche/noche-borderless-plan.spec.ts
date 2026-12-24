@@ -306,4 +306,139 @@ describe('decideBorderless', () => {
     if (shopping.kind !== 'shopping') return;
     expect(shopping.budgetMissing).toBe(true);
   });
+
+  it('parses the owner Wednesday 3-day Kish flight sentence without falling back to weekend (PG-088)', () => {
+    const thursday = '2026-12-24';
+    for (const prompt of [
+      'چهارشنبه تهران به کیش رو با پرواز میخوام برم سه روزه',
+      'چاهرشنبه تهران ب کیش رو با پرواز میخوام برم سه روزه',
+    ]) {
+      const first = decideBorderless({ prompt, today: thursday });
+      expect(first.kind).toBe('clarify');
+      if (first.kind !== 'clarify') return;
+      expect(first.clarification.missing).toEqual(['party']);
+      expect(first.clarification.missing).not.toContain('dates');
+
+      const second = decideBorderless({
+        prompt: 'خودت انتخاب کن',
+        today: thursday,
+        history: [
+          { role: 'user', content: prompt },
+          { role: 'assistant', content: first.clarification.question },
+        ],
+      });
+      expect(second.kind).toBe('trip');
+      if (second.kind !== 'trip') return;
+      expect(second.slots.origin).toBe('تهران');
+      expect(second.slots.destination).toBe('کیش');
+      expect(second.slots.transport).toBe('flight');
+      expect(second.slots.partySize).toBe(2);
+      expect(second.slots.checkIn).toBe('2026-12-30');
+      expect(second.slots.checkOut).toBe('2027-01-01');
+      expect(second.assumptions).toContain('۲ نفر');
+      expect(second.assumptions.some((a) => a.includes('چهارشنبه آینده'))).toBe(
+        true,
+      );
+      expect(second.assumptions).not.toContain('آخر هفته');
+    }
+  });
+
+  it('returns the Wednesday trip directly when party size is also given (PG-088)', () => {
+    const onSaturday = decideBorderless({
+      prompt: 'چهارشنبه تهران به کیش با پرواز سه روزه، ۲ نفر',
+      today: '2026-12-12',
+    });
+    expect(onSaturday.kind).toBe('trip');
+    if (onSaturday.kind === 'trip') {
+      expect(onSaturday.slots.checkIn).toBe('2026-12-16');
+      expect(onSaturday.slots.checkOut).toBe('2026-12-18');
+      expect(onSaturday.assumptions).toEqual([]);
+    }
+
+    const onThursday = decideBorderless({
+      prompt: 'چهارشنبه تهران به کیش با پرواز سه روزه، ۲ نفر',
+      today: '2026-12-24',
+    });
+    expect(onThursday.kind).toBe('trip');
+    if (onThursday.kind === 'trip') {
+      expect(onThursday.slots.checkIn).toBe('2026-12-30');
+      expect(onThursday.slots.checkOut).toBe('2027-01-01');
+      expect(
+        onThursday.assumptions.some((a) => a.includes('چهارشنبه آینده')),
+      ).toBe(true);
+    }
+  });
+
+  it('parses all Persian weekdays and stay durations including spaced/digit forms (PG-088)', () => {
+    // 2026-12-12 is Saturday.
+    const cases: [string, string, string][] = [
+      ['شنبه تهران به کیش با پرواز دو روزه، ۲ نفر', '2026-12-12', '2026-12-13'],
+      [
+        'یک‌شنبه تهران به کیش با پرواز سه شب، ۲ نفر',
+        '2026-12-13',
+        '2026-12-16',
+      ],
+      [
+        'دوشنبه تهران به کیش با پرواز ۴ روزه، ۲ نفر',
+        '2026-12-14',
+        '2026-12-17',
+      ],
+      [
+        'سه شنبه تهران به کیش با پرواز یه هفته، ۲ نفر',
+        '2026-12-15',
+        '2026-12-22',
+      ],
+      ['۴شنبه تهران به کیش با پرواز ۲ شب، ۲ نفر', '2026-12-16', '2026-12-18'],
+      [
+        'پنج‌شنبه تهران به کیش با پرواز یک روزه، ۲ نفر',
+        '2026-12-17',
+        '2026-12-18',
+      ],
+      ['جمعه تهران به کیش با پرواز ۳ روزه، ۲ نفر', '2026-12-18', '2026-12-20'],
+    ];
+    for (const [prompt, checkIn, checkOut] of cases) {
+      const decision = decideBorderless({ prompt, today: '2026-12-12' });
+      expect(decision.kind, prompt).toBe('trip');
+      if (decision.kind !== 'trip') continue;
+      expect(decision.slots.checkIn, prompt).toBe(checkIn);
+      expect(decision.slots.checkOut, prompt).toBe(checkOut);
+    }
+  });
+
+  it('keeps explicit duration across turns when date arrives later (PG-088)', () => {
+    const first = decideBorderless({
+      prompt: 'سفر از تهران به کیش با پرواز سه روزه، ۲ نفر',
+      today: '2026-12-24',
+    });
+    expect(first.kind).toBe('clarify');
+    if (first.kind !== 'clarify') return;
+    expect(first.clarification.missing).toEqual(['dates']);
+
+    const second = decideBorderless({
+      prompt: 'چهارشنبه',
+      today: '2026-12-24',
+      history: [
+        {
+          role: 'user',
+          content: 'سفر از تهران به کیش با پرواز سه روزه، ۲ نفر',
+        },
+        { role: 'assistant', content: first.clarification.question },
+      ],
+    });
+    expect(second.kind).toBe('trip');
+    if (second.kind !== 'trip') return;
+    expect(second.slots.checkIn).toBe('2026-12-30');
+    expect(second.slots.checkOut).toBe('2027-01-01');
+  });
+
+  it('does not treat a relative departure offset as stay duration (PG-088)', () => {
+    const decision = decideBorderless({
+      prompt: 'پنجشنبه تهران به کیش با پرواز ۲ نفر، ۳ روز دیگه',
+      today: '2026-12-12',
+    });
+    expect(decision.kind).toBe('trip');
+    if (decision.kind !== 'trip') return;
+    expect(decision.slots.checkIn).toBe('2026-12-17');
+    expect(decision.slots.checkOut).toBe('2026-12-18');
+  });
 });

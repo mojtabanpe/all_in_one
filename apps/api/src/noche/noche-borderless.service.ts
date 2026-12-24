@@ -72,8 +72,19 @@ const PERSIAN_DAY = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
   timeZone: 'Asia/Tehran',
 });
 
+const PERSIAN_SHORT_DAY = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  timeZone: 'Asia/Tehran',
+});
+
 function persianDate(iso: string): string {
   return PERSIAN_DAY.format(new Date(`${iso}T12:00:00+03:30`));
+}
+
+function persianShortDate(iso: string): string {
+  return PERSIAN_SHORT_DAY.format(new Date(`${iso}T12:00:00+03:30`));
 }
 
 /** Computes the upcoming Iranian weekend (Thursday & Friday) in Tehran calendar days. */
@@ -695,6 +706,20 @@ export class NocheBorderlessService {
           itemCount: travelResult.items.length,
         });
         warnings.push(...travelResult.warnings);
+        if (
+          travelResult.items.length === 0 &&
+          travelResult.warnings.length === 0
+        ) {
+          const modeLabel =
+            slots.transport === 'train'
+              ? 'قطار'
+              : slots.transport === 'bus'
+                ? 'اتوبوس'
+                : 'پرواز';
+          warnings.push(
+            `برای ${persianShortDate(slots.checkIn)} بلیت زنده‌ای برای ${modeLabel} ${slots.origin} به ${slots.destination} پیدا نشد.`,
+          );
+        }
       } catch (error) {
         this.logger.warn(
           `Borderless travel failed: ${error instanceof Error ? error.message : 'unknown'}`,
@@ -750,9 +775,10 @@ export class NocheBorderlessService {
     const assumed = assumptions.length
       ? `فرض شد ${assumptions.join(' و ')}؛ برای تغییر بگو. `
       : '';
+    const tripDates = `${persianShortDate(slots.checkIn)} تا ${persianShortDate(slots.checkOut)}، ${nights.toLocaleString('fa-IR')} شب`;
     const answer = plans.length
-      ? `${assumed}سه سطح برای ${slots.destination} آماده است: ارزان، متعادل و راحت. هزینه و هوای کلی روی خود کارت است؛ پروازها و اقامتگاه‌ها با عکس و خلاصهٔ نظر داخل جزئیات هستند.`
-      : `${assumed}برای ${slots.destination} اقامتگاهی با قیمت زنده پیدا نشد.`;
+      ? `${assumed}سه سطح برای ${slots.destination} (${tripDates}) آماده است: ارزان، متعادل و راحت. هزینه و هوای کلی روی خود کارت است؛ پروازها و اقامتگاه‌ها با عکس و خلاصهٔ نظر داخل جزئیات هستند.`
+      : `${assumed}برای ${slots.destination} (${tripDates}) اقامتگاهی با قیمت زنده پیدا نشد.`;
 
     return this.emptyResponse(now, {
       kind: 'trip',
