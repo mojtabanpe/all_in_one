@@ -5,7 +5,6 @@ import {
   HttpCode,
   Module,
   Post,
-  Put,
   Query,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -18,10 +17,8 @@ import {
 import { PrismaModule } from '@all-in-one/api/db';
 import {
   comebackActivitySchema,
-  comebackSettingsSchema,
   localComebackClaimSchema,
   localScheduleQuerySchema,
-  type ComebackSettings,
   type LocalScheduleQuery,
 } from '@all-in-one/shared/schemas';
 import { TelegramModule } from '../telegram/telegram.module';
@@ -31,19 +28,6 @@ import { PushModule } from './push.module';
 @Controller('push')
 class IdleComebackController {
   constructor(private readonly comeback: IdleComeback) {}
-
-  @Get('comeback-settings')
-  settings(@CurrentUser() user: AuthUser) {
-    return this.comeback.settings(user.id);
-  }
-
-  @Put('comeback-settings')
-  updateSettings(
-    @CurrentUser() user: AuthUser,
-    @Body({ schema: comebackSettingsSchema }) input: ComebackSettings,
-  ) {
-    return this.comeback.updateSettings(user.id, input.enabled);
-  }
 
   @Post('comeback-activity')
   @HttpCode(204)
