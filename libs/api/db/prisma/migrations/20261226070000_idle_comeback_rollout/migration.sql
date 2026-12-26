@@ -7,6 +7,10 @@ WITH actions AS (
     SELECT "userId", (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date AS day, true AS owns_data
     FROM "planner_tasks" WHERE "seriesId" IS NULL
     UNION ALL
+    -- Completing an old task or a recurring occurrence is a separate day of activity.
+    SELECT "userId", (("completedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date, false
+    FROM "planner_tasks" WHERE "completedAt" IS NOT NULL
+    UNION ALL
     SELECT "userId", (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date, true FROM "english_cards"
     UNION ALL
     SELECT "userId", (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date, true FROM "meal_logs"

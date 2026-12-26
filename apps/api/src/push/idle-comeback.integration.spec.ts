@@ -1,5 +1,6 @@
 import { ok } from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '@all-in-one/api/db';
 import { IdleComeback } from './idle-comeback';
@@ -101,6 +102,60 @@ describe.skipIf(!dbUrl)('idle comeback sweep with PostgreSQL', () => {
     await comeback.recordActivity(id, 'en', on(1, '23:59:59'));
     return id;
   }
+
+  it('uses the Tehran day of a historical task completion when seeding an idle spell', async () => {
+    const migration = readFileSync(
+      new URL(
+        '../../../../libs/api/db/prisma/migrations/20261226070000_idle_comeback_rollout/migration.sql',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    const backfill = migration.slice(migration.indexOf('WITH actions AS ('));
+    const rollback = new Error('Undo the test backfill');
+    await expect(
+      db.$transaction(async (tx) => {
+        const createdAt = new Date('2026-06-01T10:00:00Z');
+        const completedAt = new Date('2026-06-10T20:45:00Z');
+        async function createExistingAccount(completion?: Date) {
+          const user = await tx.user.create({ data: { createdAt } });
+          const list = await tx.plannerList.create({
+            data: { ownerId: user.id, name: 'Inbox', createdAt },
+          });
+          await tx.plannerTask.create({
+            data: {
+              userId: user.id,
+              listId: list.id,
+              title: 'Existing task',
+              createdAt,
+              ...(completion
+                ? { status: 'DONE', completedAt: completion }
+                : {}),
+            },
+          });
+          return user.id;
+        }
+        const idleId = await createExistingAccount();
+        const activeId = await createExistingAccount(completedAt);
+
+        // These databases already have the migration's DDL. Replay its data statement with
+        // synthetic pre-rollout accounts, then roll back to leave concurrent suites untouched.
+        await tx.$executeRawUnsafe(backfill);
+        const seeded = await tx.comebackActivity.findMany({
+          where: { userId: { in: [idleId, activeId] } },
+          select: { userId: true, established: true, lastDay: true },
+        });
+        expect(seeded).toHaveLength(2);
+        expect(seeded).toEqual(
+          expect.arrayContaining([
+            { userId: idleId, established: true, lastDay: '2026-06-01' },
+            { userId: activeId, established: true, lastDay: '2026-06-11' },
+          ]),
+        );
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
 
   it('starts on Tehran day four, respects quiet hours, and claims one per channel across API instances', async () => {
     const id = await account({ established: true });
