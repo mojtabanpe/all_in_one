@@ -1,15 +1,11 @@
 import { inject } from '@angular/core';
 import type { CanActivateFn, Route } from '@angular/router';
 import {
-  AccountPage,
   appletGuard,
   authGuard,
   AuthStore,
-  ForgotPasswordPage,
   guestGuard,
   LoginPage,
-  ResetPasswordPage,
-  VerifyEmailPage,
 } from '@all-in-one/web/shared';
 import { Router } from '@angular/router';
 import { welcomeGuard } from './welcome/welcome-gate';
@@ -33,12 +29,23 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'forgot-password',
-    component: ForgotPasswordPage,
+    loadComponent: () =>
+      import('./account-route-components').then((m) => m.ForgotPasswordPage),
     canActivate: [guestGuard],
     title: 'بازیابی رمز',
   },
-  { path: 'reset-password', component: ResetPasswordPage, title: 'رمز تازه' },
-  { path: 'verify-email', component: VerifyEmailPage, title: 'تأیید ایمیل' },
+  {
+    path: 'reset-password',
+    loadComponent: () =>
+      import('./account-route-components').then((m) => m.ResetPasswordPage),
+    title: 'رمز تازه',
+  },
+  {
+    path: 'verify-email',
+    loadComponent: () =>
+      import('./account-route-components').then((m) => m.VerifyEmailPage),
+    title: 'تأیید ایمیل',
+  },
   {
     path: 'welcome',
     loadComponent: () => import('./welcome/welcome').then((m) => m.Welcome),
@@ -79,7 +86,8 @@ export const appRoutes: Route[] = [
       },
       {
         path: 'account',
-        component: AccountPage,
+        loadComponent: () =>
+          import('./account-route-components').then((m) => m.AccountPage),
         title: 'حساب کاربری',
         data: { billing: true, mobileNavigation: true },
       },

@@ -5217,6 +5217,15 @@ export const MESSAGES: readonly (readonly [string, string])[] = [
     'دسترسی آزمایشی هوش مصنوعی‌ات فردا تمام می‌شود',
     'Your AI trial access ends tomorrow',
   ],
+  [
+    'چند روز است پشتت‌گرم را باز نکرده‌ای.',
+    'You haven’t opened Poshtetgarm in a few days.',
+  ],
+  ['یادآوری بازگشت به برنامه', 'Reminder to return to the app'],
+  [
+    'پس از سه روز بی‌فعالیتی، از راه اعلان دستگاه یا تلگرام متصل به حسابت یادآوری می‌گیری.',
+    'After three inactive days, you’ll get a reminder through device notifications or the Telegram bot connected to your account.',
+  ],
   ['خلاصهٔ صبحگاهی کارهای امروز', 'Morning summary of today’s tasks'],
   ['ساعت خلاصهٔ صبحگاهی', 'Morning summary time'],
   [

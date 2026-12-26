@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -42,6 +43,8 @@ class NativePush {
   /// so nothing arrives twice.
   bool get localMode => Platform.isAndroid;
 
+  static const _comeback = MethodChannel('ir.poshtetgarm.hybrid/comeback');
+
   static const _details = NotificationDetails(
     android: AndroidNotificationDetails(
       'reminders',
@@ -64,10 +67,22 @@ class NativePush {
   Future<int> _schedule(Object? items) async {
     await _local.cancelAllPendingNotifications();
     if (!_enabled || items is! List) return 0;
+    Map<String, Object?>? comeback;
+    for (final item in items) {
+      if (item is Map && item['comebackTicket'] is String) {
+        comeback = {
+          'ticket': item['comebackTicket'],
+          'at': item['at'],
+          'title': item['title'],
+        };
+        break;
+      }
+    }
+    await _comeback.invokeMethod<void>('replace', comeback);
     final now = DateTime.now().millisecondsSinceEpoch;
     var count = 0;
     for (final raw in items.take(60)) {
-      if (raw is! Map) continue;
+      if (raw is! Map || raw.containsKey('comebackTicket')) continue;
       final at = raw['at'];
       final title = raw['title'];
       final id = raw['id'];
@@ -276,6 +291,7 @@ class NativePush {
         final method = request['method'];
         if (method == 'disable') {
           await _save(false);
+          await _comeback.invokeMethod<void>('replace');
           await _local.cancelAll();
         } else if (method == 'enable') {
           final granted =
@@ -304,6 +320,7 @@ class NativePush {
           'enabled': _enabled && await _permitted(),
           'platform': 'ANDROID',
           'local': true,
+          'guardedComeback': true,
         };
         if (_nonce != nonce) return;
         final page = Uri.tryParse(await controller.currentUrl() ?? '');

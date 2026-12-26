@@ -57,6 +57,7 @@ model User {
   referralsMade Referral[] @relation("ReferralInviter")
   reviewReminder ReviewReminderSetting?
   progressNotification ProgressNotificationSetting?
+  comebackActivity ComebackActivity?
   smsNotices SmsNotice[]
   vpnFriendCycle String? @db.Uuid
   vpnSyncAt DateTime?

@@ -2,6 +2,7 @@ import { httpResource, HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import type {
   BillingAccessState,
+  ComebackSettings,
   ProgressNotificationSettings,
   WeeklyProgress,
 } from '@all-in-one/shared/schemas';
@@ -362,6 +363,7 @@ export function accountTab(
 ): 'profile' | 'plan' | 'alerts' | 'links' {
   switch (fragment) {
     case 'weekly-progress':
+    case 'comeback-settings':
     case 'notifications':
       return 'alerts';
     case 'telegram':
@@ -817,6 +819,46 @@ export function accountTab(
               ) {
                 <web-telegram-offer entry="notify_failed" />
               }
+              <div
+                id="comeback-settings"
+                class="border-border mt-2 flex flex-col gap-2 border-t pt-3"
+              >
+                @if (comeback.hasValue()) {
+                  <div class="flex min-h-11 items-center justify-between gap-3">
+                    <label class="min-w-0 flex-1 py-3" for="comeback-enabled">{{
+                      'یادآوری بازگشت به برنامه' | aioTranslate
+                    }}</label>
+                    <aio-switch
+                      class="shrink-0 [&_[role=switch]]:relative [&_[role=switch]]:after:absolute [&_[role=switch]]:after:inset-x-[-6px] [&_[role=switch]]:after:inset-y-[-13px]"
+                      inputId="comeback-enabled"
+                      aria-label="یادآوری بازگشت به برنامه"
+                      [checked]="comeback.value().enabled"
+                      [disabled]="comebackSaving()"
+                      (checkedChange)="saveComeback($event)"
+                    />
+                  </div>
+                  <p class="text-muted-foreground text-sm">
+                    {{
+                      'پس از سه روز بی‌فعالیتی، از راه اعلان دستگاه یا تلگرام متصل به حسابت یادآوری می‌گیری.'
+                        | aioTranslate
+                    }}
+                  </p>
+                } @else if (comeback.isLoading()) {
+                  <p class="text-muted-foreground text-sm" role="status">
+                    {{ 'در حال دریافت تنظیم یادآوری…' | aioTranslate }}
+                  </p>
+                } @else {
+                  <button
+                    aioBtn
+                    type="button"
+                    variant="outline"
+                    class="min-h-11 self-start"
+                    (click)="comeback.reload()"
+                  >
+                    {{ 'دریافت دوباره تنظیمات' | aioTranslate }}
+                  </button>
+                }
+              </div>
               <form
                 class="border-border mt-2 flex flex-col gap-3 border-t pt-4"
                 (submit)="$event.preventDefault(); push.saveReview()"
@@ -1069,6 +1111,31 @@ export class AccountPage implements OnInit {
   protected readonly progress = httpResource<ProgressNotificationSettings>(
     () => `${this.api}/push/progress-settings`,
   );
+  protected readonly comeback = httpResource<ComebackSettings>(() =>
+    this.tab() === 'alerts' ? `${this.api}/push/comeback-settings` : undefined,
+  );
+  protected readonly comebackSaving = signal(false);
+
+  protected async saveComeback(enabled: boolean) {
+    if (this.comebackSaving() || !this.comeback.hasValue()) return;
+    const previous = this.comeback.value();
+    this.comebackSaving.set(true);
+    this.comeback.set({ enabled });
+    try {
+      const saved = await firstValueFrom(
+        this.http.put<ComebackSettings>(`${this.api}/push/comeback-settings`, {
+          enabled,
+        }),
+      );
+      this.comeback.set(saved);
+    } catch (error) {
+      this.comeback.set(previous);
+      this.notifications.error(apiErrorMessage(error));
+    } finally {
+      this.comebackSaving.set(false);
+    }
+  }
+
   protected readonly progressSaving = signal(false);
   protected readonly progressOptions = [
     { key: 'firstWeek', label: 'یادآوری روزهای ۱، ۳ و ۵ بعد از ثبت‌نام' },

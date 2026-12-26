@@ -1,6 +1,7 @@
 import {
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   afterNextRender,
@@ -382,7 +383,53 @@ export class Layout {
   }
 
   constructor() {
-    afterNextRender(() => this.browserReady.set(true));
+    const stop = new AbortController();
+    inject(DestroyRef).onDestroy(() => stop.abort());
+    let recorded = '';
+    let pending = false;
+    let retryAfter = 0;
+    const record = () => {
+      const user = this.auth.user();
+      if (!user || document.visibilityState !== 'visible' || pending) return;
+      const language = this.locale.language();
+      const day = new Date().toLocaleDateString('en-CA', {
+        timeZone: 'Asia/Tehran',
+      });
+      const key = `${user.id}:${day}:${language}`;
+      if (key === recorded || Date.now() < retryAfter) return;
+      pending = true;
+      void firstValueFrom(
+        this.http.post(`${this.api}/push/comeback-activity`, { language }),
+      )
+        .then(() => {
+          recorded = key;
+        })
+        .catch(() => {
+          retryAfter = Date.now() + 60_000;
+        })
+        .finally(() => {
+          pending = false;
+        });
+    };
+    afterNextRender(() => {
+      this.browserReady.set(true);
+      for (const event of ['visibilitychange', 'pointerdown', 'keydown'])
+        document.addEventListener(event, record, {
+          signal: stop.signal,
+          capture: true,
+        });
+      window.addEventListener(
+        'online',
+        () => {
+          retryAfter = 0;
+          record();
+        },
+        { signal: stop.signal },
+      );
+    });
+    effect(() => {
+      if (this.browserReady()) record();
+    });
     const seen = new Set<string>();
     let previousNotices = new Set<string>();
     effect(() => {

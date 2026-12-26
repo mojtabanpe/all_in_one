@@ -1330,6 +1330,10 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async sendComeback(chatId: bigint, message: string) {
+    await this.reply(chatId, message);
+  }
+
   /** Scheduled sweeps: morning summary (10:00 default) and evening card-review reminder (20:00 default, PG-012). */
   async tick(now = new Date()): Promise<void> {
     if (this.running || !this.enabled) return;

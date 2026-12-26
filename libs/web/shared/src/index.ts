@@ -10,7 +10,6 @@ export { PushSettings } from './lib/auth/push-settings';
 export { localScheduleInterceptor } from './lib/auth/native-push';
 export * from './lib/auth/login-page';
 export * from './lib/format/fa';
-export * from './lib/auth/account-pages';
 export * from './lib/auth/ai-connection';
 export { TelegramSettings } from './lib/auth/telegram-settings';
 export { TelegramOffer } from './lib/auth/telegram-offer';
