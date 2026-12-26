@@ -63,6 +63,11 @@ export class NativePush {
     this.resync = setTimeout(() => void this.schedule(), LOCAL_RESYNC_DELAY_MS);
   }
 
+  /** A foreground visit can start a new Tehran-day spell without changing any app data. */
+  activityRecorded() {
+    if (this.guardedComeback) void this.schedule();
+  }
+
   constructor() {
     if (typeof window !== 'undefined') {
       // Every listener is removed with the service (directive 167).
@@ -290,16 +295,14 @@ export class NativePush {
  * scheduled on the Android device are resynced (a Pomodoro start or pause included), so they match at once.
  */
 export const localScheduleInterceptor: HttpInterceptorFn = (req, next) => {
-  if (
-    req.method === 'GET' ||
-    req.url.endsWith('/push/comeback-activity') ||
-    !SCHEDULE_PATHS.test(req.url)
-  )
-    return next(req);
+  if (req.method === 'GET' || !SCHEDULE_PATHS.test(req.url)) return next(req);
   const native = inject(NativePush);
   return next(req).pipe(
     tap((event) => {
-      if (event instanceof HttpResponse && event.ok) native.changed();
+      if (!(event instanceof HttpResponse) || !event.ok) return;
+      if (req.url.endsWith('/push/comeback-activity'))
+        native.activityRecorded();
+      else native.changed();
     }),
   );
 };

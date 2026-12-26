@@ -21,6 +21,7 @@ import {
 import { loadMessages, translateMessage } from '@all-in-one/localization';
 import { TelegramService } from '../telegram/telegram.service';
 import { accountActionDays } from '../account-action-days';
+import { lockAccountNotices } from '../account-notice-lock';
 import { PushService } from './push.service';
 
 const IDLE_DAYS = 3;
@@ -61,7 +62,11 @@ const accountFields = {
   email: true,
   sessionVersion: true,
   telegramLink: {
-    select: { chatId: true, lastReviewReminderDay: true },
+    select: {
+      chatId: true,
+      lastReviewReminderDay: true,
+      lastSummaryNoticeDay: true,
+    },
   },
 } satisfies Prisma.UserSelect;
 
@@ -139,6 +144,7 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
         "established" = "comeback_activity"."established" OR EXCLUDED."established"
           OR "comeback_activity"."lastDay" <> EXCLUDED."lastDay",
         "localTicket" = CASE WHEN "comeback_activity"."lastDay" < EXCLUDED."lastDay"
+          OR "comeback_activity"."localTicket" IS NULL
           THEN EXCLUDED."localTicket" ELSE "comeback_activity"."localTicket" END,
         "localSessionVersion" = CASE WHEN "comeback_activity"."lastDay" < EXCLUDED."lastDay"
           THEN NULL ELSE "comeback_activity"."localSessionVersion" END,
@@ -162,18 +168,41 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
     spell: string,
     channel: Channel,
     user: Prisma.UserWhereInput,
+    today: string,
     ticket?: string,
   ) {
-    const { count } = await this.db.comebackActivity.updateMany({
-      where: {
-        userId,
-        localTicket: ticket,
-        AND: [this.eligibleAccount(spell), unclaimed(channel, spell), { user }],
-      },
-      data:
-        channel === 'push' ? { pushSpell: spell } : { telegramSpell: spell },
+    return this.db.$transaction(async (tx) => {
+      await lockAccountNotices(tx, userId);
+      const telegramNotice = await tx.telegramLink.findFirst({
+        where: {
+          userId,
+          OR: [
+            { lastSummaryNoticeDay: today },
+            { lastReviewReminderDay: today },
+          ],
+        },
+        select: { userId: true },
+      });
+      if (telegramNotice) return false;
+      const { count } = await tx.comebackActivity.updateMany({
+        where: {
+          userId,
+          localTicket: ticket,
+          AND: [
+            this.eligibleAccount(spell),
+            unclaimed(channel, spell),
+            { user },
+          ],
+        },
+        data: {
+          ...(channel === 'push'
+            ? { pushSpell: spell }
+            : { telegramSpell: spell }),
+          lastNoticeDay: today,
+        },
+      });
+      return count > 0;
     });
-    return count > 0;
   }
 
   private async alreadyContacted(userId: string, now: Date) {
@@ -257,6 +286,7 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
             const link = user.telegramLink;
             if (
               link?.lastReviewReminderDay === today ||
+              link?.lastSummaryNoticeDay === today ||
               (await this.alreadyContacted(userId, now))
             )
               continue;
@@ -266,9 +296,13 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
               link &&
               telegramSpell !== lastDay &&
               (await this.telegram.membership(link.chatId)) === 'member' &&
-              (await this.claim(userId, lastDay, 'telegram', {
-                telegramLink: { chatId: link.chatId },
-              }))
+              (await this.claim(
+                userId,
+                lastDay,
+                'telegram',
+                { telegramLink: { chatId: link.chatId } },
+                today,
+              ))
             ) {
               await this.telegram.sendComeback(
                 link.chatId,
@@ -290,10 +324,16 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
             });
             if (
               sub &&
-              (await this.claim(userId, lastDay, 'push', {
-                sessionVersion: user.sessionVersion,
-                pushSubscriptions: { some: { id: sub.id } },
-              }))
+              (await this.claim(
+                userId,
+                lastDay,
+                'push',
+                {
+                  sessionVersion: user.sessionVersion,
+                  pushSubscriptions: { some: { id: sub.id } },
+                },
+                today,
+              ))
             ) {
               await this.push.send(
                 { ...sub, language: lang },
@@ -336,11 +376,10 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
         user: { select: { email: true, sessionVersion: true } },
       },
     });
-    if (!activity?.localTicket || isReservedTestEmail(activity.user.email))
-      return null;
+    if (!activity || isReservedTestEmail(activity.user.email)) return null;
     let ticket = activity.localTicket;
     const sessionVersion = activity.user.sessionVersion;
-    if (activity.localSessionVersion !== sessionVersion) {
+    if (!ticket || activity.localSessionVersion !== sessionVersion) {
       // A revoked session cannot reuse a ticket from a previous login.
       ticket = randomUUID();
       const { count } = await this.db.comebackActivity.updateMany({
@@ -352,7 +391,23 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
         },
         data: { localTicket: ticket, localSessionVersion: sessionVersion },
       });
-      if (!count) return null;
+      if (!count) {
+        // Another schedule request may have installed the ticket for this spell.
+        const current = await this.db.comebackActivity.findFirst({
+          where: {
+            userId,
+            localSessionVersion: sessionVersion,
+            AND: [
+              this.eligibleAccount(today),
+              unclaimed('push', today),
+              { user: { sessionVersion } },
+            ],
+          },
+          select: { localTicket: true },
+        });
+        if (!current?.localTicket) return null;
+        ticket = current.localTicket;
+      }
     }
     const at = zonedInstant(
       addDays(today, IDLE_DAYS),
@@ -390,6 +445,7 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
       activity.localSessionVersion !== activity.user.sessionVersion ||
       isReservedTestEmail(activity.user.email) ||
       activity.user.telegramLink?.lastReviewReminderDay === today ||
+      activity.user.telegramLink?.lastSummaryNoticeDay === today ||
       (await this.alreadyContacted(activity.userId, now))
     )
       return false;
@@ -401,6 +457,7 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
         sessionVersion: activity.user.sessionVersion,
         localReminderDevices: { some: {} },
       },
+      today,
       ticket,
     );
   }

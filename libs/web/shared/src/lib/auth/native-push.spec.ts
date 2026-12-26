@@ -16,6 +16,7 @@ describe('localScheduleInterceptor', () => {
   let http: HttpClient;
   let backend: HttpTestingController;
   let changed: ReturnType<typeof vi.fn>;
+  let activityRecorded: ReturnType<typeof vi.fn>;
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
@@ -25,7 +26,10 @@ describe('localScheduleInterceptor', () => {
       ],
     });
     changed = vi.fn();
-    vi.spyOn(TestBed.inject(NativePush), 'changed').mockImplementation(changed);
+    activityRecorded = vi.fn();
+    const native = TestBed.inject(NativePush);
+    vi.spyOn(native, 'changed').mockImplementation(changed);
+    vi.spyOn(native, 'activityRecorded').mockImplementation(activityRecorded);
     http = TestBed.inject(HttpClient);
     backend = TestBed.inject(HttpTestingController);
   });
@@ -58,6 +62,17 @@ describe('localScheduleInterceptor', () => {
       .expectOne('/api/planner/tasks')
       .flush({}, { status: 500, statusText: 'Error' });
     await failed;
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('reschedules a guarded comeback after saved foreground activity, without waiting for another mutation', async () => {
+    const url = '/api/push/comeback-activity';
+    const saved = firstValueFrom(http.post(url, { language: 'fa' }));
+    backend
+      .expectOne(url)
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await saved;
+    expect(activityRecorded).toHaveBeenCalledOnce();
     expect(changed).not.toHaveBeenCalled();
   });
 });

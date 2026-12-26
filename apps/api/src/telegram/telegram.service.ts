@@ -42,6 +42,7 @@ import {
   shadowSessionScore,
 } from '@all-in-one/applets/english-learning/contracts';
 import { AssistantService } from '../assistant/assistant.service';
+import { lockAccountNotices } from '../account-notice-lock';
 import {
   TelegramApi,
   TelegramError,
@@ -1385,7 +1386,14 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       });
       if (!claimed.count) continue;
       try {
-        await this.summary(link.userId, link.chatId, link.language, today, now);
+        await this.summary(
+          link.userId,
+          link.chatId,
+          link.language,
+          today,
+          now,
+          true,
+        );
       } catch {
         this.logger.warn('Telegram summary failed');
       }
@@ -1507,6 +1515,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     lang: string,
     today: string,
     now: Date,
+    scheduled = false,
   ) {
     const language: Lang = lang === 'en' ? 'en' : 'fa';
     // The private chat id is the Telegram user id.
@@ -1540,6 +1549,28 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
         url: this.appUrl(open.length ? '/planner' : '/english'),
       },
     ]);
+    if (scheduled) {
+      // The sweep claims even an empty day. Record a notice only when there is a message to send.
+      const { count } = await this.db.$transaction(async (tx) => {
+        await lockAccountNotices(tx, userId);
+        return tx.telegramLink.updateMany({
+          where: {
+            userId,
+            chatId,
+            lastSummaryDay: today,
+            user: {
+              OR: [
+                { comebackActivity: null },
+                { comebackActivity: { lastNoticeDay: null } },
+                { comebackActivity: { lastNoticeDay: { not: today } } },
+              ],
+            },
+          },
+          data: { lastSummaryNoticeDay: today },
+        });
+      });
+      if (!count) return false;
+    }
     await this.reply(chatId, text, buttons);
     return true;
   }

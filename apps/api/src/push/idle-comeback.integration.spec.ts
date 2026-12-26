@@ -1,9 +1,11 @@
+import { ok } from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '@all-in-one/api/db';
 import { IdleComeback } from './idle-comeback';
 import type { PushService } from './push.service';
-import type { TelegramService } from '../telegram/telegram.service';
+import { TelegramApi } from '../telegram/telegram-api';
+import { TelegramService } from '../telegram/telegram.service';
 
 const dbUrl = process.env['PLANNER_TEST_DATABASE_URL'];
 const on = (day: number, time = '10:00:00') =>
@@ -217,6 +219,99 @@ describe.skipIf(!dbUrl)('idle comeback sweep with PostgreSQL', () => {
     expect(sendComeback).not.toHaveBeenCalled();
     await comeback.tick(on(5));
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips a prepared Telegram summary, but an empty summary check does not block delivery', async () => {
+    const empty = await account({ established: true });
+    const summary = await account({ established: true, local: true });
+    const local = await comeback.localReminder(summary, 'en', on(1));
+    await db.telegramLink.updateMany({
+      where: { userId: { in: [empty, summary] } },
+      data: { lastSummaryDay: '2032-05-04' },
+    });
+    await db.telegramLink.update({
+      where: { userId: summary },
+      data: { lastSummaryNoticeDay: '2032-05-04' },
+    });
+    ok(local?.comebackTicket);
+    expect(await comeback.claimLocal(local.comebackTicket, on(4))).toBe(false);
+    await comeback.tick(on(4));
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ userId: empty }),
+      expect.any(String),
+      '/app/',
+      'idle-comeback',
+    );
+    expect(sendComeback).toHaveBeenCalledTimes(1);
+    expect(
+      await db.comebackActivity.findUnique({ where: { userId: empty } }),
+    ).toMatchObject({ lastNoticeDay: '2032-05-04' });
+  });
+
+  it('sends only one Telegram message when the morning summary races the same-day comeback', async () => {
+    const id = await account({ established: true, push: false });
+    const telegram = new TelegramService(
+      db,
+      new ConfigService({
+        TELEGRAM_BOT_TOKEN: 'synthetic-token',
+        TELEGRAM_BOT_USERNAME: '@poshtetgarm_bot',
+        TELEGRAM_WEBHOOK_SECRET: 'x'.repeat(32),
+        APP_PUBLIC_URL: 'https://poshtetgarm.ir/app',
+      }),
+      {} as never,
+      {
+        filter: async () => [
+          { id: 't1', title: 'Synthetic task', kind: 'TASK' },
+        ],
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    vi.spyOn(telegram, 'membership').mockResolvedValue('member');
+    const messages = vi
+      .spyOn(TelegramApi.prototype, 'sendMessage')
+      .mockResolvedValue(undefined);
+    try {
+      const both = new IdleComeback(db, services()[0], telegram);
+      const now = on(4, '10:10:00');
+      await Promise.all([telegram.tick(now), both.tick(now)]);
+      await telegram.tick(now);
+      await both.tick(now);
+      expect(messages).toHaveBeenCalledTimes(1);
+
+      const [link, activity] = await Promise.all([
+        db.telegramLink.findUniqueOrThrow({ where: { userId: id } }),
+        db.comebackActivity.findUniqueOrThrow({ where: { userId: id } }),
+      ]);
+      expect(
+        Number(link.lastSummaryNoticeDay === '2032-05-04') +
+          Number(activity.lastNoticeDay === '2032-05-04'),
+      ).toBe(1);
+    } finally {
+      messages.mockRestore();
+    }
+  });
+
+  it('moves a guarded local reminder to the new idle spell on activity after Tehran midnight', async () => {
+    const id = await account({ established: true, local: true, push: false });
+    const before = await comeback.localReminder(id, 'en', on(1, '23:59:59'));
+    expect(await comeback.localReminder(id, 'en', on(2))).toBeNull();
+    await comeback.recordActivity(id, 'en', on(2, '00:00:01'));
+    const [after, concurrent] = await Promise.all([
+      comeback.localReminder(id, 'en', on(2, '00:00:01')),
+      comeback.localReminder(id, 'en', on(2, '00:00:01')),
+    ]);
+    expect(concurrent).toEqual(after);
+    expect(before?.at).toBe(on(4).getTime());
+    expect(after?.at).toBe(on(5).getTime());
+    expect(after?.comebackTicket).not.toBe(before?.comebackTicket);
+    ok(before?.comebackTicket);
+    ok(after?.comebackTicket);
+    expect(await comeback.claimLocal(before.comebackTicket, on(4))).toBe(false);
+    expect(await comeback.claimLocal(after.comebackTicket, on(5))).toBe(true);
   });
 
   it('allows one Android alarm, and rejects stale tickets after a return, device disable or account opt-out', async () => {

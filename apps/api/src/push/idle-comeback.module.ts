@@ -55,14 +55,11 @@ class IdleComebackController {
   }
 
   @Get('comeback-local')
-  async localReminder(
+  localReminder(
     @CurrentUser() user: AuthUser,
     @Query({ schema: localScheduleQuerySchema }) query: LocalScheduleQuery,
   ) {
-    const language = query.language ?? 'fa';
-    const now = new Date();
-    await this.comeback.recordActivity(user.id, language, now);
-    return this.comeback.localReminder(user.id, language, now);
+    return this.comeback.localReminder(user.id, query.language ?? 'fa');
   }
 
   /** A closed Android app has no session. The opaque one-use ticket authorizes only this delivery. */

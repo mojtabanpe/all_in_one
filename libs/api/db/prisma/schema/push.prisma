@@ -114,6 +114,8 @@ model ComebackActivity {
   /// The last active day of the spell claimed on each channel.
   telegramSpell String? @db.VarChar(10)
   pushSpell String? @db.VarChar(10)
+  /// Tehran day of the most recent comeback claim on either channel.
+  lastNoticeDay String? @db.VarChar(10)
   /// Short-lived, one-use delivery capability for the Android alarm for this spell.
   localTicket String? @unique @db.Uuid
   localSessionVersion Int?
