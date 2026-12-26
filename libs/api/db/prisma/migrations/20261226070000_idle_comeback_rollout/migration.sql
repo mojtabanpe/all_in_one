@@ -7,9 +7,12 @@ WITH actions AS (
     SELECT "userId", (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date AS day, true AS owns_data
     FROM "planner_tasks" WHERE "seriesId" IS NULL
     UNION ALL
-    -- Completing an old task or a recurring occurrence is a separate day of activity.
-    SELECT "userId", (("completedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date, false
-    FROM "planner_tasks" WHERE "completedAt" IS NOT NULL
+    -- A task stores its creator, not who completed it. Only the author's own Inbox
+    -- is private by design, since other lists can be shared and membership can be removed.
+    SELECT t."userId", ((t."completedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date, false
+    FROM "planner_tasks" t
+    JOIN "planner_lists" l ON l.id = t."listId" AND l."ownerId" = t."userId"
+    WHERE t."completedAt" IS NOT NULL AND l."isInbox"
     UNION ALL
     SELECT "userId", (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date, true FROM "english_cards"
     UNION ALL
