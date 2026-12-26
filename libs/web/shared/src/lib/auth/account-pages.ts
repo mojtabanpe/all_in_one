@@ -2,7 +2,6 @@ import { httpResource, HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import type {
   BillingAccessState,
-  ComebackSettings,
   ProgressNotificationSettings,
   WeeklyProgress,
 } from '@all-in-one/shared/schemas';
@@ -363,7 +362,6 @@ export function accountTab(
 ): 'profile' | 'plan' | 'alerts' | 'links' {
   switch (fragment) {
     case 'weekly-progress':
-    case 'comeback-settings':
     case 'notifications':
       return 'alerts';
     case 'telegram':
@@ -410,23 +408,39 @@ export function accountTab(
       <!-- Settings in four tabs instead of one long page (directive 190). -->
       <aio-tabs [tab]="tab()" (tabActivated)="tab.set($any($event))">
         <aio-tabs-list
-          class="grid w-full"
+          class="grid w-full items-stretch group-data-horizontal/tabs:h-auto"
           [class.grid-cols-4]="billing()"
           [class.grid-cols-3]="!billing()"
           [attr.aria-label]="'بخش‌های تنظیمات' | aioTranslate"
         >
-          <button aioTabsTrigger hlmTabsTrigger="profile" class="min-h-11 px-1">
+          <button
+            aioTabsTrigger
+            hlmTabsTrigger="profile"
+            class="min-h-11 min-w-0 px-0 text-xs wrap-anywhere whitespace-normal sm:px-1 sm:text-sm"
+          >
             {{ 'حساب' | aioTranslate }}
           </button>
           @if (billing()) {
-            <button aioTabsTrigger hlmTabsTrigger="plan" class="min-h-11 px-1">
+            <button
+              aioTabsTrigger
+              hlmTabsTrigger="plan"
+              class="min-h-11 min-w-0 px-0 text-xs wrap-anywhere whitespace-normal sm:px-1 sm:text-sm"
+            >
               {{ 'اشتراک' | aioTranslate }}
             </button>
           }
-          <button aioTabsTrigger hlmTabsTrigger="alerts" class="min-h-11 px-1">
+          <button
+            aioTabsTrigger
+            hlmTabsTrigger="alerts"
+            class="min-h-11 min-w-0 px-0 text-xs wrap-anywhere whitespace-normal sm:px-1 sm:text-sm"
+          >
             {{ 'اعلان‌ها' | aioTranslate }}
           </button>
-          <button aioTabsTrigger hlmTabsTrigger="links" class="min-h-11 px-1">
+          <button
+            aioTabsTrigger
+            hlmTabsTrigger="links"
+            class="min-h-11 min-w-0 px-0 text-xs wrap-anywhere whitespace-normal sm:px-1 sm:text-sm"
+          >
             {{ 'اتصال‌ها' | aioTranslate }}
           </button>
         </aio-tabs-list>
@@ -819,46 +833,6 @@ export function accountTab(
               ) {
                 <web-telegram-offer entry="notify_failed" />
               }
-              <div
-                id="comeback-settings"
-                class="border-border mt-2 flex flex-col gap-2 border-t pt-3"
-              >
-                @if (comeback.hasValue()) {
-                  <div class="flex min-h-11 items-center justify-between gap-3">
-                    <label class="min-w-0 flex-1 py-3" for="comeback-enabled">{{
-                      'یادآوری بازگشت به برنامه' | aioTranslate
-                    }}</label>
-                    <aio-switch
-                      class="shrink-0 [&_[role=switch]]:relative [&_[role=switch]]:after:absolute [&_[role=switch]]:after:inset-x-[-6px] [&_[role=switch]]:after:inset-y-[-13px]"
-                      inputId="comeback-enabled"
-                      aria-label="یادآوری بازگشت به برنامه"
-                      [checked]="comeback.value().enabled"
-                      [disabled]="comebackSaving()"
-                      (checkedChange)="saveComeback($event)"
-                    />
-                  </div>
-                  <p class="text-muted-foreground text-sm">
-                    {{
-                      'پس از سه روز بی‌فعالیتی، از راه اعلان دستگاه یا تلگرام متصل به حسابت یادآوری می‌گیری.'
-                        | aioTranslate
-                    }}
-                  </p>
-                } @else if (comeback.isLoading()) {
-                  <p class="text-muted-foreground text-sm" role="status">
-                    {{ 'در حال دریافت تنظیم یادآوری…' | aioTranslate }}
-                  </p>
-                } @else {
-                  <button
-                    aioBtn
-                    type="button"
-                    variant="outline"
-                    class="min-h-11 self-start"
-                    (click)="comeback.reload()"
-                  >
-                    {{ 'دریافت دوباره تنظیمات' | aioTranslate }}
-                  </button>
-                }
-              </div>
               <form
                 class="border-border mt-2 flex flex-col gap-3 border-t pt-4"
                 (submit)="$event.preventDefault(); push.saveReview()"
@@ -869,6 +843,7 @@ export function accountTab(
                   }}</label>
                   <aio-switch
                     inputId="review-reminder-enabled"
+                    [switchClass]="notificationSwitchClass"
                     [checked]="push.reviewEnabled()"
                     (checkedChange)="push.reviewEnabled.set($event)"
                     [disabled]="push.reviewSaving() || !push.reviewLoaded()"
@@ -970,6 +945,7 @@ export function accountTab(
                     }}</label>
                     <aio-switch
                       [inputId]="'progress-' + option.key"
+                      [switchClass]="notificationSwitchClass"
                       [checked]="progress.value()[option.key]"
                       [disabled]="progressSaving() || progress.isLoading()"
                       (checkedChange)="saveProgress(option.key, $event)"
@@ -988,6 +964,7 @@ export function accountTab(
                   }}</label>
                   <aio-switch
                     inputId="progress-sms"
+                    [switchClass]="notificationSwitchClass"
                     [checked]="progress.value().sms"
                     [disabled]="progressSaving() || progress.isLoading()"
                     (checkedChange)="saveProgress('sms', $event)"
@@ -1005,6 +982,7 @@ export function accountTab(
                   }}</label>
                   <aio-switch
                     inputId="progress-dailyTasks"
+                    [switchClass]="notificationSwitchClass"
                     [checked]="progress.value().dailyTasks"
                     [disabled]="progressSaving() || progress.isLoading()"
                     (checkedChange)="saveProgress('dailyTasks', $event)"
@@ -1111,32 +1089,9 @@ export class AccountPage implements OnInit {
   protected readonly progress = httpResource<ProgressNotificationSettings>(
     () => `${this.api}/push/progress-settings`,
   );
-  protected readonly comeback = httpResource<ComebackSettings>(() =>
-    this.tab() === 'alerts' ? `${this.api}/push/comeback-settings` : undefined,
-  );
-  protected readonly comebackSaving = signal(false);
-
-  protected async saveComeback(enabled: boolean) {
-    if (this.comebackSaving() || !this.comeback.hasValue()) return;
-    const previous = this.comeback.value();
-    this.comebackSaving.set(true);
-    this.comeback.set({ enabled });
-    try {
-      const saved = await firstValueFrom(
-        this.http.put<ComebackSettings>(`${this.api}/push/comeback-settings`, {
-          enabled,
-        }),
-      );
-      this.comeback.set(saved);
-    } catch (error) {
-      this.comeback.set(previous);
-      this.notifications.error(apiErrorMessage(error));
-    } finally {
-      this.comebackSaving.set(false);
-    }
-  }
-
   protected readonly progressSaving = signal(false);
+  protected readonly notificationSwitchClass =
+    'relative after:absolute after:top-1/2 after:left-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2';
   protected readonly progressOptions = [
     { key: 'firstWeek', label: 'یادآوری روزهای ۱، ۳ و ۵ بعد از ثبت‌نام' },
     { key: 'weekly', label: 'اعلان گزارش هفتگی در شنبه' },

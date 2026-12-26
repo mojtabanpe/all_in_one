@@ -51,10 +51,13 @@ export class AioCheckbox implements FormCheckboxControl {
       [inputId]="inputId()"
       [forceInvalid]="invalid()"
       [aria-label]="ariaLabel() | aioTranslate"
+      [class]="switchClass()"
     />
   `,
 })
 export class AioSwitch implements FormCheckboxControl {
+  /** Extra classes for the switch button itself. */
+  readonly switchClass = input('');
   readonly checked = model(false);
   readonly disabled = input(false, { transform: booleanAttribute });
   readonly invalid = input(false, { transform: booleanAttribute });

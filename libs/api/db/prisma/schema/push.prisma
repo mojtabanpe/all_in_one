@@ -47,8 +47,8 @@ model ProgressNotificationSetting {
   dailyTasksTime String @default("10:00")
   /// Informational account SMS (directive 150) for accounts without a push device.
   sms Boolean @default(true)
-  /// Account-wide opt-out for Telegram and device comeback reminders.
-  comeback Boolean @default(true)
+  /// Legacy PG-091 column retained during blue/green rollout. Drop in a later release.
+  comeback Boolean @default(true) @ignore
 
   @@map("progress_notification_settings")
 }

@@ -41,20 +41,10 @@ const ownsData: Prisma.UserWhereInput = {
   ],
 };
 
-const enabledAccount: Prisma.UserWhereInput = {
-  AND: [
-    {
-      OR: [
-        { progressNotification: null },
-        { progressNotification: { comeback: true } },
-      ],
-    },
-    {
-      OR: [
-        { signupSource: null },
-        { signupSource: { notIn: [...GROWTH_QA_SOURCES] } },
-      ],
-    },
+const nonTestSignupSource: Prisma.UserWhereInput = {
+  OR: [
+    { signupSource: null },
+    { signupSource: { notIn: [...GROWTH_QA_SOURCES] } },
   ],
 };
 
@@ -104,23 +94,6 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
-  async settings(userId: string) {
-    const row = await this.db.progressNotificationSetting.findUnique({
-      where: { userId },
-      select: { comeback: true },
-    });
-    return { enabled: row?.comeback ?? true };
-  }
-
-  async updateSettings(userId: string, enabled: boolean) {
-    await this.db.progressNotificationSetting.upsert({
-      where: { userId },
-      create: { userId, comeback: enabled },
-      update: { comeback: enabled },
-    });
-    return { enabled };
-  }
-
   /** The customer app reports foreground use. Anonymous visits and background jobs cannot renew a spell. */
   async recordActivity(userId: string, language: Language, now = new Date()) {
     const today = isoDateIn(now);
@@ -157,12 +130,12 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
   private eligibleAccount(lastDay: string): Prisma.ComebackActivityWhereInput {
     return {
       lastDay,
-      user: enabledAccount,
+      user: nonTestSignupSource,
       OR: [{ established: true }, { user: ownsData }],
     };
   }
 
-  /** Claims one account delivery per channel and spell. A return, opt-out or unlink defeats stale sweeps. */
+  /** Claims one account delivery per channel and spell. A return or a disconnected delivery channel defeats stale sweeps. */
   private async claim(
     userId: string,
     spell: string,
@@ -256,7 +229,7 @@ export class IdleComeback implements OnModuleInit, OnModuleDestroy {
           where: {
             lastDay: { lte: cutoff },
             userId: after ? { gt: after } : undefined,
-            user: enabledAccount,
+            user: nonTestSignupSource,
             AND: [
               { OR: [{ established: true }, { user: ownsData }] },
               { OR: channels },

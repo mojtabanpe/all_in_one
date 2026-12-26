@@ -103,6 +103,13 @@ describe.skipIf(!dbUrl)('idle comeback sweep with PostgreSQL', () => {
     return id;
   }
 
+  async function setLegacyComebackOff(userId: string) {
+    await db.$executeRaw`
+      INSERT INTO "progress_notification_settings" ("userId", "comeback")
+      VALUES (${userId}::uuid, false)
+    `;
+  }
+
   it('seeds private inbox completions in Tehran without attributing shared-list completions', async () => {
     const migration = readFileSync(
       new URL(
@@ -266,9 +273,10 @@ describe.skipIf(!dbUrl)('idle comeback sweep with PostgreSQL', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('applies account opt-out across visits and includes admins while excluding reserved test accounts', async () => {
+  it('includes admins and accounts with a legacy opt-out while excluding reserved test accounts', async () => {
     const admin = await account({ established: true, role: 'ADMIN' });
-    const off = await account({ established: true });
+    const formerOptOut = await account({ established: true });
+    await setLegacyComebackOff(formerOptOut);
     await account({
       established: true,
       role: 'ADMIN',
@@ -276,21 +284,27 @@ describe.skipIf(!dbUrl)('idle comeback sweep with PostgreSQL', () => {
     });
     for (const source of ['qa', 'test', 'roadmap_check'])
       await account({ established: true, source });
-    expect(await comeback.settings(off)).toEqual({ enabled: true });
-    await comeback.updateSettings(off, false);
-    await comeback.recordActivity(off, 'en', on(2));
-    await comeback.tick(on(5));
-    expect(await comeback.settings(off)).toEqual({ enabled: false });
-    expect(send).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ userId: admin }),
-      expect.any(String),
-      '/app/',
-      'idle-comeback',
-    );
+    await comeback.recordActivity(formerOptOut, 'en', on(2));
+    await comeback.tick(on(4));
+    expect(send.mock.calls.map(([delivery]) => delivery.userId)).toEqual([
+      admin,
+    ]);
     expect(sendComeback).toHaveBeenCalledTimes(1);
-    await comeback.updateSettings(off, true);
+
     await comeback.tick(on(5));
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls.map(([delivery]) => delivery.userId)).toEqual([
+      admin,
+      formerOptOut,
+    ]);
+    const link = await db.telegramLink.findUniqueOrThrow({
+      where: { userId: formerOptOut },
+      select: { chatId: true },
+    });
+    expect(sendComeback).toHaveBeenCalledTimes(2);
+    expect(sendComeback).toHaveBeenLastCalledWith(
+      link.chatId,
+      expect.any(String),
+    );
   });
 
   it('requires confirmed channel membership, a current link, and an enabled push subscription', async () => {
@@ -412,14 +426,15 @@ describe.skipIf(!dbUrl)('idle comeback sweep with PostgreSQL', () => {
     expect(await comeback.claimLocal(after.comebackTicket, on(5))).toBe(true);
   });
 
-  it('allows one Android alarm, and rejects stale tickets after a return, device disable or account opt-out', async () => {
-    async function schedule() {
+  it('allows one Android alarm despite the legacy opt-out, and rejects stale tickets after a return, device disable or session revocation', async () => {
+    async function schedule(legacyOptOut = false) {
       const id = await account({
         established: true,
         push: false,
         link: false,
         local: true,
       });
+      if (legacyOptOut) await setLegacyComebackOff(id);
       const reminder = await comeback.localReminder(id, 'en', on(1));
       expect(reminder?.at).toBe(on(4).getTime());
       expect(reminder?.title).toBe(
@@ -428,12 +443,10 @@ describe.skipIf(!dbUrl)('idle comeback sweep with PostgreSQL', () => {
       return { id, ticket: reminder!.comebackTicket! };
     }
     const active = await schedule();
-    const optedOut = await schedule();
     const remindersOff = await schedule();
-    const allowed = await schedule();
+    const allowed = await schedule(true);
     const passwordChanged = await schedule();
     await comeback.recordActivity(active.id, 'en', on(3));
-    await comeback.updateSettings(optedOut.id, false);
     await db.localReminderDevice.deleteMany({
       where: { userId: remindersOff.id },
     });
@@ -441,12 +454,7 @@ describe.skipIf(!dbUrl)('idle comeback sweep with PostgreSQL', () => {
       where: { id: passwordChanged.id },
       data: { sessionVersion: 1 },
     });
-    for (const { ticket } of [
-      active,
-      optedOut,
-      remindersOff,
-      passwordChanged,
-    ]) {
+    for (const { ticket } of [active, remindersOff, passwordChanged]) {
       expect(await comeback.claimLocal(ticket, on(4))).toBe(false);
     }
     expect(await comeback.claimLocal(allowed.ticket, on(4, '09:59:59'))).toBe(

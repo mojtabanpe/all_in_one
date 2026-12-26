@@ -52,8 +52,6 @@ export const reviewReminderSchema = z.object({
 });
 export type ReviewReminderSettings = z.infer<typeof reviewReminderSchema>;
 
-export const comebackSettingsSchema = z.strictObject({ enabled: z.boolean() });
-export type ComebackSettings = z.infer<typeof comebackSettingsSchema>;
 export const comebackActivitySchema = z.strictObject({
   language: z.enum(['fa', 'en']),
 });
