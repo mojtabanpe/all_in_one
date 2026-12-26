@@ -47,6 +47,8 @@ model ProgressNotificationSetting {
   dailyTasksTime String @default("10:00")
   /// Informational account SMS (directive 150) for accounts without a push device.
   sms Boolean @default(true)
+  /// Account-wide opt-out for Telegram and device comeback reminders.
+  comeback Boolean @default(true)
 
   @@map("progress_notification_settings")
 }
@@ -99,4 +101,24 @@ model LocalReminderDevice {
   @@id([userId, client])
   @@index([lastAt])
   @@map("local_reminder_devices")
+}
+
+
+/// Operational foreground activity, independent of analytics consent and visitor IDs.
+model ComebackActivity {
+  userId String @id @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastDay String @db.VarChar(10)
+  established Boolean @default(false)
+  language String @db.VarChar(2)
+  /// The last active day of the spell claimed on each channel.
+  telegramSpell String? @db.VarChar(10)
+  pushSpell String? @db.VarChar(10)
+  /// Tehran day of the most recent comeback claim on either channel.
+  lastNoticeDay String? @db.VarChar(10)
+  /// Short-lived, one-use delivery capability for the Android alarm for this spell.
+  localTicket String? @unique @db.Uuid
+  localSessionVersion Int?
+  @@index([established, lastDay, userId])
+  @@map("comeback_activity")
 }

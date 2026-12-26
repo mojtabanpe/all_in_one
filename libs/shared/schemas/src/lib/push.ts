@@ -52,6 +52,13 @@ export const reviewReminderSchema = z.object({
 });
 export type ReviewReminderSettings = z.infer<typeof reviewReminderSchema>;
 
+export const comebackSettingsSchema = z.strictObject({ enabled: z.boolean() });
+export type ComebackSettings = z.infer<typeof comebackSettingsSchema>;
+export const comebackActivitySchema = z.strictObject({
+  language: z.enum(['fa', 'en']),
+});
+export const localComebackClaimSchema = z.strictObject({ ticket: z.uuid() });
+
 /** Mid-morning: the owner judged 08:30 too early (directive 154). */
 export const DAILY_TASKS_DEFAULT_TIME = '10:00';
 /** The daily-tasks fields are optional so an installed older client keeps saving its two switches. */
@@ -99,6 +106,8 @@ export interface LocalReminder {
   at: number;
   title: string;
   url: string;
+  /** The Android shell checks this with the API at delivery time. */
+  comebackTicket?: string;
 }
 /** At most this many reminders, over the next `LOCAL_SCHEDULE_DAYS` days, are scheduled on a device. */
 export const LOCAL_SCHEDULE_LIMIT = 60;

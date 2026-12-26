@@ -25,6 +25,7 @@ import {
 } from '@all-in-one/shared/schemas';
 import { BillingService } from './billing/billing.service';
 import { InAppPrompts } from './in-app-prompts';
+import { accountActionDays } from './account-action-days';
 
 /** Store builds announce themselves in the user agent (directive 120). */
 export function storeFromUserAgent(
@@ -335,15 +336,7 @@ export class InAppNotificationsService {
   /** Separate Tehran days on which the account saved something of its own or used the AI. */
   private async activeDays(userId: string): Promise<number> {
     const [row] = await this.db.$queryRaw<{ days: bigint }[]>`
-      SELECT COUNT(DISTINCT d) AS days FROM (
-        SELECT (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date AS d FROM planner_tasks WHERE "userId" = ${userId}::uuid
-        UNION SELECT (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date FROM english_cards WHERE "userId" = ${userId}::uuid
-        UNION SELECT date::date FROM english_review_days WHERE "userId" = ${userId}::uuid
-        UNION SELECT (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date FROM meal_logs WHERE "userId" = ${userId}::uuid
-        UNION SELECT (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran')::date FROM workout_logs WHERE "userId" = ${userId}::uuid
-        UNION SELECT c.date::date FROM planner_habit_checkins c JOIN planner_habits h ON h.id = c."habitId" WHERE h."userId" = ${userId}::uuid
-        UNION SELECT day::date FROM ai_usage_days WHERE "userId" = ${userId}::uuid
-      ) AS active
+      SELECT COUNT(DISTINCT d) AS days FROM (${accountActionDays(userId)}) AS active
     `;
     return Number(row?.days ?? 0);
   }

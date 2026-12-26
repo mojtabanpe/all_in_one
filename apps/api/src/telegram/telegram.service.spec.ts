@@ -63,7 +63,13 @@ function setup(
     user: {
       findUnique: vi.fn(async () => ({ enabledApplets, role: 'CUSTOMER' })),
     },
-    $transaction: vi.fn(async (ops: unknown[]) => ops),
+    $queryRaw: vi.fn(),
+    $transaction: vi.fn(async function (
+      this: unknown,
+      ops: unknown[] | ((tx: unknown) => Promise<unknown>),
+    ) {
+      return typeof ops === 'function' ? ops(this) : ops;
+    }),
     $executeRaw: vi.fn(
       async (
         _strings: TemplateStringsArray,
@@ -621,6 +627,21 @@ describe('Telegram bot', () => {
     expect(db.telegramLink.updateMany).toHaveBeenCalledWith({
       where: { userId: 'u1', lastSummaryDay: null },
       data: { lastSummaryDay: '2026-11-19' },
+    });
+    expect(db.telegramLink.updateMany).toHaveBeenCalledWith({
+      where: {
+        userId: 'u1',
+        chatId: 42n,
+        lastSummaryDay: '2026-11-19',
+        user: {
+          OR: [
+            { comebackActivity: null },
+            { comebackActivity: { lastNoticeDay: null } },
+            { comebackActivity: { lastNoticeDay: { not: '2026-11-19' } } },
+          ],
+        },
+      },
+      data: { lastSummaryNoticeDay: '2026-11-19' },
     });
     expect(sent[0].text).toContain('خرید نان');
     expect(JSON.stringify(sent[0].buttons)).toContain('d:t1');

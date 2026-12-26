@@ -6,7 +6,10 @@ import {
 } from '@angular/common/http';
 import { DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
 import { firstValueFrom, tap } from 'rxjs';
-import type { LocalReminder } from '@all-in-one/shared/schemas';
+import {
+  LOCAL_SCHEDULE_LIMIT,
+  type LocalReminder,
+} from '@all-in-one/shared/schemas';
 import { API_BASE_URL } from '../api/api-base-url';
 
 interface NativeState {
@@ -15,6 +18,7 @@ interface NativeState {
   platform: 'ANDROID' | 'MACOS';
   /** Android builds from 1.0.6 schedule reminders on the device instead of using Google's push service. */
   local?: boolean;
+  guardedComeback?: boolean;
 }
 declare global {
   interface Window {
@@ -48,6 +52,8 @@ export class NativePush {
   private pendingSync?: Promise<void>;
   private paused = false;
   private local = false;
+  private guardedComeback = false;
+  private scheduleVersion = 0;
   private resync?: ReturnType<typeof setTimeout>;
 
   /** A change was saved: reschedule the device's reminders shortly after (one resync for a burst). */
@@ -55,6 +61,11 @@ export class NativePush {
     if (!this.local) return;
     clearTimeout(this.resync);
     this.resync = setTimeout(() => void this.schedule(), LOCAL_RESYNC_DELAY_MS);
+  }
+
+  /** A foreground visit can start a new Tehran-day spell without changing any app data. */
+  activityRecorded() {
+    if (this.guardedComeback) void this.schedule();
   }
 
   constructor() {
@@ -96,7 +107,10 @@ export class NativePush {
     });
   }
   setUser(userId: string | null) {
-    if (userId !== this.userId()) this.paused = !userId;
+    if (userId !== this.userId()) {
+      this.paused = !userId;
+      this.scheduleVersion++;
+    }
     this.userId.set(userId);
     if (!userId) this.enabled.set(false);
   }
@@ -117,16 +131,43 @@ export class NativePush {
   }
   /** The next week's reminders, from the server, scheduled on the device by the app. */
   private async schedule() {
+    if (!this.local || this.paused) return;
+    const version = ++this.scheduleVersion;
+    const params = { language: this.locale.language() };
     const items = await firstValueFrom(
       this.http.get<LocalReminder[]>(`${this.api}/push/local-schedule`, {
-        params: { language: this.locale.language() },
+        params,
       }),
     ).catch(() => null);
-    if (items && this.local && !this.paused)
+    if (
+      !items ||
+      version !== this.scheduleVersion ||
+      !this.local ||
+      this.paused
+    )
+      return;
+    const comeback = this.guardedComeback
+      ? await firstValueFrom(
+          this.http.get<LocalReminder | null>(
+            `${this.api}/push/comeback-local`,
+            { params },
+          ),
+        ).catch(() => null)
+      : null;
+    if (version !== this.scheduleVersion || !this.local || this.paused) return;
+    if (comeback) {
+      // The guarded alarm is separate from the Flutter reminder queue.
+      await this.request('schedule', [
+        ...items.slice(0, LOCAL_SCHEDULE_LIMIT),
+        comeback,
+      ]).catch(() => undefined);
+    } else {
       await this.request('schedule', items).catch(() => undefined);
+    }
   }
   private async register(state: NativeState) {
     this.local = !!state.local && state.enabled;
+    this.guardedComeback = !!state.guardedComeback;
     if (this.local) {
       this.enabled.set(true);
       await this.schedule();
@@ -258,7 +299,10 @@ export const localScheduleInterceptor: HttpInterceptorFn = (req, next) => {
   const native = inject(NativePush);
   return next(req).pipe(
     tap((event) => {
-      if (event instanceof HttpResponse && event.ok) native.changed();
+      if (!(event instanceof HttpResponse) || !event.ok) return;
+      if (req.url.endsWith('/push/comeback-activity'))
+        native.activityRecorded();
+      else native.changed();
     }),
   );
 };

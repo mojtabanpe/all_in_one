@@ -46,6 +46,8 @@ export const SMS_TEMPLATES = {
   DAILY_SUMMARY: { code: 'eICfcvBClP', params: ['count'] },
   TRIAL_ENDING: { code: 'am2ahldXzr', params: ['days'] },
   FIRST_STEP: { code: 'F2bVOXrsTw', params: [] },
+  // PG-091: remains unavailable until Faraz approves the account comeback pattern.
+  COMEBACK: { code: '', params: ['days'] },
 } as const;
 
 /** A template whose Faraz pattern ID is known; one without an ID is never sent. */

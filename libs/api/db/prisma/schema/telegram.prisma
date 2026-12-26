@@ -5,8 +5,10 @@ model TelegramLink {
   chatId BigInt @unique
   /// Language of the bot's replies, taken from the app when the link was made.
   language String @default("fa") @db.VarChar(2)
-  /// Tehran day of the last morning summary, so one goes out per day.
+  /// Tehran day of the last morning summary check, including days with an empty summary.
   lastSummaryDay String? @db.VarChar(10)
+  /// Tehran day of the last nonempty scheduled summary prepared for delivery.
+  lastSummaryNoticeDay String? @db.VarChar(10)
   /// Tehran day of the last card-review reminder, so at most one goes out per day (PG-012).
   lastReviewReminderDay String? @db.VarChar(10)
   /// Version of the reply keyboard this chat last got (MENU_VERSION in the bot); older ones get the new one.

@@ -1,13 +1,11 @@
 import type { Route } from '@angular/router';
+import { authGuard, guestGuard, LoginPage } from '@all-in-one/web/shared';
 import {
   AccountPage,
-  authGuard,
   ForgotPasswordPage,
-  guestGuard,
-  LoginPage,
   ResetPasswordPage,
   VerifyEmailPage,
-} from '@all-in-one/web/shared';
+} from '@all-in-one/web/shared/account';
 
 export const appRoutes: Route[] = [
   {

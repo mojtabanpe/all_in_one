@@ -49,6 +49,9 @@
       ],
       "@all-in-one/shared/schemas": ["./libs/shared/schemas/src/index.ts"],
       "@all-in-one/web/shared": ["./libs/web/shared/src/index.ts"],
+      "@all-in-one/web/shared/account": [
+        "./libs/web/shared/src/lib/auth/account-pages.ts"
+      ],
       "@spartan-ng/helm/drawer": ["./libs/shared/spartan/drawer/src/index.ts"],
       "@spartan-ng/helm/checkbox": [
         "./libs/shared/spartan/checkbox/src/index.ts"

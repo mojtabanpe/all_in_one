@@ -152,6 +152,7 @@ describe('SmsService (Faraz)', () => {
   });
 
   it('marks all four approved informational patterns ready and sends their exact Faraz codes', async () => {
+    expect(smsTemplateReady('COMEBACK')).toBe(false);
     const cases = [
       ['ACCOUNT_READY', 'EkV3od7vUW', {}],
       ['FIRST_STEP', 'F2bVOXrsTw', {}],

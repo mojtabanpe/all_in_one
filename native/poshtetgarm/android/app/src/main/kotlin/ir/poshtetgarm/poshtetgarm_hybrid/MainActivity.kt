@@ -34,6 +34,18 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 else result.notImplemented()
             }
+        MethodChannel(messenger, "ir.poshtetgarm.hybrid/comeback")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "replace") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                ComebackReminder.replace(
+                    this, call.argument("ticket"), call.argument<Number>("at")?.toLong(),
+                    call.argument("title"),
+                )
+                result.success(null)
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ir.poshtetgarm.hybrid/store")
             .setMethodCallHandler { call, result ->
                 val store = billing

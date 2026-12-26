@@ -5,6 +5,7 @@ import {
 } from '../in-app-notifications';
 import { OnboardingController } from './onboarding.controller';
 import { PushModule } from '../push/push.module';
+import { IdleComebackModule } from '../push/idle-comeback.module';
 import { Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
@@ -42,6 +43,7 @@ import { BillingModule } from '../billing/billing.module';
     ConfigModule.forRoot({ isGlobal: true, validationSchema: envSchema }),
     PrismaModule,
     PushModule,
+    IdleComebackModule,
     AuthModule,
     // Managed AI services for every applet
     BillingModule,
