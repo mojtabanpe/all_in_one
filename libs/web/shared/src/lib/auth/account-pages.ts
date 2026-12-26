@@ -408,23 +408,39 @@ export function accountTab(
       <!-- Settings in four tabs instead of one long page (directive 190). -->
       <aio-tabs [tab]="tab()" (tabActivated)="tab.set($any($event))">
         <aio-tabs-list
-          class="grid w-full"
+          class="grid w-full items-stretch group-data-horizontal/tabs:h-auto"
           [class.grid-cols-4]="billing()"
           [class.grid-cols-3]="!billing()"
           [attr.aria-label]="'بخش‌های تنظیمات' | aioTranslate"
         >
-          <button aioTabsTrigger hlmTabsTrigger="profile" class="min-h-11 px-1">
+          <button
+            aioTabsTrigger
+            hlmTabsTrigger="profile"
+            class="min-h-11 min-w-0 px-0 text-xs wrap-anywhere whitespace-normal sm:px-1 sm:text-sm"
+          >
             {{ 'حساب' | aioTranslate }}
           </button>
           @if (billing()) {
-            <button aioTabsTrigger hlmTabsTrigger="plan" class="min-h-11 px-1">
+            <button
+              aioTabsTrigger
+              hlmTabsTrigger="plan"
+              class="min-h-11 min-w-0 px-0 text-xs wrap-anywhere whitespace-normal sm:px-1 sm:text-sm"
+            >
               {{ 'اشتراک' | aioTranslate }}
             </button>
           }
-          <button aioTabsTrigger hlmTabsTrigger="alerts" class="min-h-11 px-1">
+          <button
+            aioTabsTrigger
+            hlmTabsTrigger="alerts"
+            class="min-h-11 min-w-0 px-0 text-xs wrap-anywhere whitespace-normal sm:px-1 sm:text-sm"
+          >
             {{ 'اعلان‌ها' | aioTranslate }}
           </button>
-          <button aioTabsTrigger hlmTabsTrigger="links" class="min-h-11 px-1">
+          <button
+            aioTabsTrigger
+            hlmTabsTrigger="links"
+            class="min-h-11 min-w-0 px-0 text-xs wrap-anywhere whitespace-normal sm:px-1 sm:text-sm"
+          >
             {{ 'اتصال‌ها' | aioTranslate }}
           </button>
         </aio-tabs-list>
@@ -827,6 +843,7 @@ export function accountTab(
                   }}</label>
                   <aio-switch
                     inputId="review-reminder-enabled"
+                    [switchClass]="notificationSwitchClass"
                     [checked]="push.reviewEnabled()"
                     (checkedChange)="push.reviewEnabled.set($event)"
                     [disabled]="push.reviewSaving() || !push.reviewLoaded()"
@@ -928,6 +945,7 @@ export function accountTab(
                     }}</label>
                     <aio-switch
                       [inputId]="'progress-' + option.key"
+                      [switchClass]="notificationSwitchClass"
                       [checked]="progress.value()[option.key]"
                       [disabled]="progressSaving() || progress.isLoading()"
                       (checkedChange)="saveProgress(option.key, $event)"
@@ -946,6 +964,7 @@ export function accountTab(
                   }}</label>
                   <aio-switch
                     inputId="progress-sms"
+                    [switchClass]="notificationSwitchClass"
                     [checked]="progress.value().sms"
                     [disabled]="progressSaving() || progress.isLoading()"
                     (checkedChange)="saveProgress('sms', $event)"
@@ -963,6 +982,7 @@ export function accountTab(
                   }}</label>
                   <aio-switch
                     inputId="progress-dailyTasks"
+                    [switchClass]="notificationSwitchClass"
                     [checked]="progress.value().dailyTasks"
                     [disabled]="progressSaving() || progress.isLoading()"
                     (checkedChange)="saveProgress('dailyTasks', $event)"
@@ -1070,6 +1090,8 @@ export class AccountPage implements OnInit {
     () => `${this.api}/push/progress-settings`,
   );
   protected readonly progressSaving = signal(false);
+  protected readonly notificationSwitchClass =
+    'relative after:absolute after:top-1/2 after:left-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2';
   protected readonly progressOptions = [
     { key: 'firstWeek', label: 'یادآوری روزهای ۱، ۳ و ۵ بعد از ثبت‌نام' },
     { key: 'weekly', label: 'اعلان گزارش هفتگی در شنبه' },
