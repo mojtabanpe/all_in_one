@@ -201,14 +201,15 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex min-w-0 flex-wrap items-center gap-2">
             @for (example of examples; track example) {
+              @let localizedExample = example | aioTranslate;
               <button
                 type="button"
                 class="min-h-11 min-w-11 max-w-full rounded-full border border-border bg-muted/50 px-3 py-1 text-start text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                 data-testid="noche-borderless-example"
                 [disabled]="running()"
-                (click)="useExample(example)"
+                (click)="useExample(localizedExample)"
               >
-                {{ example }}
+                {{ localizedExample }}
               </button>
             }
           </div>

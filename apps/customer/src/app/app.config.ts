@@ -1,4 +1,5 @@
 import { AioTitleStrategy, provideAioLocale } from '@all-in-one/ui';
+import { DOCUMENT, Location } from '@angular/common';
 import {
   provideHttpClient,
   withFetch,
@@ -6,6 +7,7 @@ import {
 } from '@angular/common/http';
 import {
   type ApplicationConfig,
+  inject,
   isDevMode,
   provideBrowserGlobalErrorListeners,
 } from '@angular/core';
@@ -16,11 +18,13 @@ import {
   withPreloading,
   TitleStrategy,
   withInMemoryScrolling,
+  withNavigationErrorHandler,
 } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
 import {
   appVersionInterceptor,
   authInterceptor,
+  isChunkFailure,
   localScheduleInterceptor,
   provideAdtrace,
   provideErrorMonitor,
@@ -43,6 +47,16 @@ export const appConfig: ApplicationConfig = {
       appRoutes,
       withComponentInputBinding(),
       withPreloading(PreloadAllModules),
+      withNavigationErrorHandler(({ error, url }) => {
+        const message = error instanceof Error ? error.message : '';
+        if (!isChunkFailure(message)) return;
+
+        const win = inject(DOCUMENT).defaultView;
+        const path = inject(Location).prepareExternalUrl(url);
+        win?.dispatchEvent(
+          new CustomEvent('customer-route-chunk-error', { detail: path }),
+        );
+      }),
       withInMemoryScrolling({
         scrollPositionRestoration: 'enabled',
         anchorScrolling: 'enabled',

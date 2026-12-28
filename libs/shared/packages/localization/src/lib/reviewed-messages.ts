@@ -400,6 +400,18 @@ export const REVIEWED_MESSAGES: readonly (readonly [string, string])[] = [
     'مثلاً: آخر هفته می‌خوام برم مسافرت؛ پروازها، چند تا اقامتگاه و آب‌وهوا رو بهم بگو…',
     'Example: Find flights, a few places to stay and the weather for a weekend trip…',
   ],
+  [
+    'آخر هفته می‌خوام برم مسافرت؛ پروازها، چند تا اقامتگاه و آب‌وهوا رو تو اون تاریخ بهم بگو.',
+    'I’m traveling this weekend. Find flights, a few places to stay and the weather for those dates.',
+  ],
+  [
+    'برای آخر هفته کیش بهتره یا رامسر؟ آب‌وهوا، پرواز از تهران و چند تا ویلای خوب رو مقایسه کن.',
+    'Kish or Ramsar for the weekend? Compare the weather, flights from Tehran and a few villas.',
+  ],
+  [
+    'یه گوشی تا ۳۰ میلیون تو دیجی‌کالا و دیوار تهران ببین و قیمت دلار امروز رو هم بگو.',
+    'Find a phone under 30 million toman on Digikala and Divar in Tehran, and check today’s dollar rate.',
+  ],
   ['در حال بررسی سرویس‌های ایرانی…', 'Checking Iranian services…'],
   ['پیشنهاد بده', 'Get suggestions'],
   [
