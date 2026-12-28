@@ -325,6 +325,7 @@ export class NocheBorderlessService {
       history: input.history,
       today,
     });
+    if (decision.kind !== 'other') await this.gateway.requireChatAccess(userId);
     if (decision.kind === 'clarify') {
       return this.emptyResponse(now, {
         kind: 'clarify',

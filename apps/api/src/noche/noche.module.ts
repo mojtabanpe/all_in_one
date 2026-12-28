@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PushModule } from '../push/push.module';
 import { NocheAccessGuard, NocheAccessService } from './noche-access';
+import { NocheThrottleGuard } from './noche-throttle.guard';
 import { NocheBorderlessService } from './noche-borderless.service';
 import { NocheCache } from './noche-cache';
 import { NocheDivarClient } from './noche-divar.client';
@@ -23,6 +24,7 @@ import { NocheWeatherClient } from './noche-weather.client';
   providers: [
     NocheAccessService,
     NocheAccessGuard,
+    NocheThrottleGuard,
     NocheCache,
     NocheLocationsService,
     NocheShoppingClient,

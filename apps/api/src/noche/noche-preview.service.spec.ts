@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  type ExecutionContext,
-  ForbiddenException,
-} from '@nestjs/common';
+import { BadRequestException, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { type JwtService } from '@nestjs/jwt';
 import { AuthGuard, IS_PUBLIC, ROLES } from '@all-in-one/api/auth';
@@ -198,14 +194,14 @@ describe('NochePreviewService (PG-053)', () => {
     });
   });
 
-  it('requires an admin in the global guard independently of the Noche access setting', async () => {
+  it('allows signed-in customers to use the allowlisted probe', async () => {
     const { NocheController } = await import('./noche.controller');
     const handler = NocheController.prototype.checkPreview;
     expect(Reflect.getMetadata('__guards__', NocheController)).toContain(
       NocheAccessGuard,
     );
     expect(Reflect.getMetadata(IS_PUBLIC, handler)).toBeUndefined();
-    expect(Reflect.getMetadata(ROLES, handler)).toEqual(['ADMIN']);
+    expect(Reflect.getMetadata(ROLES, handler)).toBeUndefined();
 
     const request = { headers: { cookie: 'aio_session=test' } };
     const context = {
@@ -223,9 +219,7 @@ describe('NochePreviewService (PG-053)', () => {
     const guard = new AuthGuard(jwt as unknown as JwtService, new Reflector(), {
       user: { findUnique },
     } as unknown as PrismaService);
-    await expect(guard.canActivate(context)).rejects.toThrow(
-      ForbiddenException,
-    );
+    await expect(guard.canActivate(context)).resolves.toBe(true);
     await expect(guard.canActivate(context)).resolves.toBe(true);
   });
 });

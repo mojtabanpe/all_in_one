@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AiGateway, parseJsonReply } from '@all-in-one/api/ai';
 import { PrismaService } from '@all-in-one/api/db';
 import type { Prisma } from '@all-in-one/api/db';
-import { isoDateIn } from '@all-in-one/applets/planner/contracts';
+import { addDays, isoDateIn } from '@all-in-one/applets/planner/contracts';
 import {
   MAX_NOCHE_SUGGESTIONS,
   type NocheDivarQuery,
@@ -199,6 +199,7 @@ export interface SuggestionCandidate {
   key: string;
   domain: NocheTab;
   entry: NocheHistoryEntry;
+  searchedOn: string;
   text: string;
   reason: string;
   score: number;
@@ -297,6 +298,7 @@ export function buildCandidates(
       key,
       domain: entry.domain,
       entry,
+      searchedOn: isoDateIn(latest.createdAt),
       text: suggestionText(entry, isoDateIn(latest.createdAt)),
       reason,
       score,
@@ -314,12 +316,47 @@ export function buildCandidates(
     .map((c, i) => ({ ...c, id: `c${i + 1}` }));
 }
 
-const toSuggestion = (c: SuggestionCandidate): NocheSuggestion => ({
-  id: c.id,
-  domain: c.domain,
-  text: c.text,
-  reason: c.reason,
-});
+function toSuggestion(c: SuggestionCandidate, today: string): NocheSuggestion {
+  const { entry, text: summary } = c;
+  const replayDate = (date: string) =>
+    addDays(today, Math.max(0, dayDiff(c.searchedOn, date)));
+  let search: NonNullable<NocheSuggestion['search']>;
+  switch (entry.domain) {
+    case 'shopping':
+      search = { kind: 'shopping', summary, shopping: entry.query };
+      break;
+    case 'divar':
+      search = { kind: 'divar', summary, divar: entry.query };
+      break;
+    case 'travel': {
+      const { date, dateTo, ...route } = entry.query;
+      search = {
+        kind: 'travel',
+        summary,
+        travel: { ...route, date: replayDate(date) },
+        ...(dateTo && { dateTo: replayDate(dateTo) }),
+      };
+      break;
+    }
+    case 'stays': {
+      const { checkIn, checkOut, ...stays } = entry.query;
+      search = {
+        kind: 'stays',
+        summary,
+        stays: {
+          ...stays,
+          ...(checkIn && { checkIn: replayDate(checkIn) }),
+          ...(checkOut && { checkOut: replayDate(checkOut) }),
+        },
+      };
+      break;
+    }
+    case 'prices':
+      search = { kind: 'prices', summary, ...entry.query };
+      break;
+  }
+  return { id: c.id, domain: c.domain, text: c.text, reason: c.reason, search };
+}
 
 /** Keeps a model phrasing only when it still names the same item, route, budget and days. */
 export function acceptPhrasing(
@@ -372,7 +409,7 @@ export function interpretSuggestionReply(
         ? rec['reason'].trim()
         : candidate.reason;
     picked.push({
-      ...toSuggestion(candidate),
+      ...toSuggestion(candidate, today),
       text: acceptPhrasing(candidate, rec['text'], today),
       reason,
     });
@@ -384,7 +421,7 @@ export function interpretSuggestionReply(
     if (picked.length >= want) break;
     if (!used.has(c.id)) {
       used.add(c.id);
-      picked.push(toSuggestion(c));
+      picked.push(toSuggestion(c, today));
     }
   }
   return picked;
@@ -472,7 +509,12 @@ export class NocheHistoryService {
     now = new Date(),
   ): Promise<NocheSuggestionsResult> {
     const cached = this.cache.get(userId);
-    if (cached && now.getTime() - cached.at < CACHE_MS) return cached.result;
+    if (
+      cached &&
+      now.getTime() - cached.at < CACHE_MS &&
+      isoDateIn(new Date(cached.at)) === isoDateIn(now)
+    )
+      return cached.result;
 
     const cutoff = new Date(now.getTime() - NOCHE_HISTORY_KEEP_DAYS * DAY_MS);
     const rows: HistoryRow[] = await this.prisma.nocheSearch.findMany({
@@ -507,7 +549,9 @@ export class NocheHistoryService {
       }),
     );
     const candidates = buildCandidates(rows, watchedKeys, now);
-    const plain = candidates.slice(0, MAX_NOCHE_SUGGESTIONS).map(toSuggestion);
+    const plain = candidates
+      .slice(0, MAX_NOCHE_SUGGESTIONS)
+      .map((candidate) => toSuggestion(candidate, isoDateIn(now)));
     let result: NocheSuggestionsResult = {
       suggestions: plain,
       historyCount: rows.length,

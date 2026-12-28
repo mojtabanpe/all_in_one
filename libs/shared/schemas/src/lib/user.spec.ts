@@ -161,10 +161,16 @@ describe('mobile navigation preferences', () => {
     expect(resolveMobileNavSections(undefined, customer)).toEqual([
       'planner',
       'english',
+      'noche',
     ]);
     expect(resolveMobileNavSections([], customer)).toEqual([]);
     expect(
       resolveMobileNavSections(['noche', 'health', 'expenses'], customer),
-    ).toEqual(['health']);
+    ).toEqual(['noche', 'health']);
+    const suspended = availableMobileNavSections(undefined, 'CUSTOMER', false);
+    expect(resolveMobileNavSections(undefined, suspended)).toEqual([
+      'planner',
+      'english',
+    ]);
   });
 });

@@ -337,7 +337,10 @@ describe('NocheWeatherClient (Open-Meteo)', () => {
 
 describe('NocheBorderlessService («بدون مرز»)', () => {
   it('asks instead of guessing when a trip prompt leaves out destination, transport or party size', async () => {
-    const gateway = { chat: vi.fn() } as unknown as AiGateway;
+    const gateway = {
+      chat: vi.fn(),
+      requireChatAccess: vi.fn(),
+    } as unknown as AiGateway;
     const travel = { search: vi.fn() } as unknown as NocheTravelClient;
     const service = new NocheBorderlessService(
       gateway,
@@ -369,6 +372,7 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
   it('builds three priced trip cards once destination, transport, origin and party are known', async () => {
     let step = 0;
     const gateway = {
+      requireChatAccess: vi.fn(),
       chat: vi.fn(async () => {
         step++;
         if (step === 1) {
@@ -579,7 +583,7 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
       })),
     } as unknown as NocheStaysClient;
     const service = new NocheBorderlessService(
-      { chat: vi.fn() } as unknown as AiGateway,
+      { chat: vi.fn(), requireChatAccess: vi.fn() } as unknown as AiGateway,
       {} as NocheShoppingClient,
       {
         search: vi.fn(async () => ({ items: [], warnings: [] })),
@@ -627,6 +631,7 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
       fetchedAt: '2026-12-12T10:00:00.000Z',
     }));
     const gateway = {
+      requireChatAccess: vi.fn(),
       chat: vi.fn(async () => ({ content: 'نرخ دلار.', toolCalls: [] })),
     };
     const service = new NocheBorderlessService(
@@ -686,7 +691,7 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
       warnings: [],
       fetchedAt: '2026-12-24T10:00:00.000Z',
     }));
-    const gateway = { chat: vi.fn() };
+    const gateway = { chat: vi.fn(), requireChatAccess: vi.fn() };
     const service = new NocheBorderlessService(
       gateway as unknown as AiGateway,
       { search } as unknown as NocheShoppingClient,
@@ -729,6 +734,7 @@ describe('NocheBorderlessService («بدون مرز»)', () => {
   it('isolates tool failures without crashing the rest of the borderless turn', async () => {
     let step = 0;
     const gateway = {
+      requireChatAccess: vi.fn(),
       chat: vi.fn(async () => {
         step++;
         if (step === 1) {
@@ -877,7 +883,7 @@ describe('NocheUnderstandService & preview allowlist & admin tools (PG-063)', ()
   it('throws GatewayTimeoutException when total deadline is exhausted before any tool call', async () => {
     const nowSpy = vi.spyOn(Date, 'now');
     nowSpy.mockReturnValueOnce(1_000).mockReturnValue(100_000);
-    const gateway = { chat: vi.fn() };
+    const gateway = { chat: vi.fn(), requireChatAccess: vi.fn() };
     const service = new NocheBorderlessService(
       gateway as unknown as AiGateway,
       {} as NocheShoppingClient,
@@ -910,6 +916,7 @@ describe('NocheUnderstandService & preview allowlist & admin tools (PG-063)', ()
       fetchedAt: '2026-12-24T09:00:00.000Z',
     };
     const gateway = {
+      requireChatAccess: vi.fn(),
       chat: vi
         .fn()
         .mockResolvedValueOnce({
@@ -1021,7 +1028,7 @@ describe('NocheUnderstandService & preview allowlist & admin tools (PG-063)', ()
       warnings: [],
     }));
     const service = new NocheBorderlessService(
-      { chat: vi.fn() } as unknown as AiGateway,
+      { chat: vi.fn(), requireChatAccess: vi.fn() } as unknown as AiGateway,
       {} as NocheShoppingClient,
       {
         search: travelSearch,

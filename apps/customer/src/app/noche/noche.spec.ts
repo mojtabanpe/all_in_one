@@ -48,7 +48,11 @@ const NO_SUGGESTIONS: NocheSuggestionsResult = {
 };
 let suggestionsReply: NocheSuggestionsResult = NO_SUGGESTIONS;
 const suggestionCalls: string[] = [];
+const billingTier = 'staff';
 const suggestionsStub: HttpInterceptorFn = (req, next) => {
+  if (req.url.endsWith('/billing/access')) {
+    return of(new HttpResponse({ status: 200, body: { tier: billingTier } }));
+  }
   if (
     req.url.endsWith('/noche/suggestions') ||
     req.url.endsWith('/noche/history')
@@ -68,7 +72,9 @@ const suggestionsStub: HttpInterceptorFn = (req, next) => {
 describe('nocheGuard', () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  function runGuard(user: { role: 'ADMIN' | 'CUSTOMER' } | null) {
+  function runGuard(
+    user: { role: 'ADMIN' | 'CUSTOMER'; nocheAvailable?: boolean } | null,
+  ) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -94,11 +100,19 @@ describe('nocheGuard', () => {
     expect(canAccessNocheRole('ADMIN')).toBe(true);
   });
 
-  it('redirects CUSTOMER users to home', async () => {
-    const { res, router } = await runGuard({ role: 'CUSTOMER' });
-    expect(res).toBeInstanceOf(UrlTree);
-    expect(router.serializeUrl(res as UrlTree)).toBe('/');
-    expect(canAccessNocheRole('CUSTOMER')).toBe(false);
+  it('allows customers by default', async () => {
+    expect((await runGuard({ role: 'CUSTOMER' })).res).toBe(true);
+    expect(canAccessNocheRole('CUSTOMER')).toBe(true);
+  });
+
+  it('redirects a customer when the server turns off Noche', async () => {
+    const { res, router } = await runGuard({
+      role: 'CUSTOMER',
+      nocheAvailable: false,
+    });
+    expect(router.serializeUrl(res as UrlTree)).toBe(
+      '/sections?noche=unavailable',
+    );
   });
 
   it('redirects unauthenticated users to login', async () => {
@@ -188,7 +202,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     suggestionsReply = NO_SUGGESTIONS;
   });
 
-  function setup(sources: NocheSearchSource[] = ['digikala', 'torob']) {
+  async function setup(sources: NocheSearchSource[] = ['digikala', 'torob']) {
     TestBed.configureTestingModule({
       imports: [NochePage],
       providers: [
@@ -205,6 +219,8 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
     http.expectOne('/api/noche/watches').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     const settle = async () => {
       await fixture.whenStable();
@@ -232,15 +248,15 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     fetchedAt: new Date().toISOString(),
   });
 
-  it('paints its own section colour and ambient light (applet-noche, PG-048)', () => {
-    const { el } = setup();
+  it('paints its own section colour and ambient light (applet-noche, PG-048)', async () => {
+    const { el } = await setup();
     const root = el.querySelector<HTMLElement>('[data-testid="noche-root"]')!;
     expect(root.classList).toContain('applet-noche');
     expect(root.classList).toContain('lx-stage');
   });
 
-  it('renders the prompt as a wrapping, auto-growing textarea (no horizontal overflow)', () => {
-    const { el } = setup();
+  it('renders the prompt as a wrapping, auto-growing textarea (no horizontal overflow)', async () => {
+    const { el } = await setup();
     const box = el.querySelector<HTMLTextAreaElement>('#noche-prompt')!;
     expect(box.tagName).toBe('TEXTAREA');
     expect(box.getAttribute('wrap')).toBe('soft');
@@ -251,7 +267,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   });
 
   it('asks the AI step first, shows its one question, then searches the clean query only', async () => {
-    const { http, el, settle, typePrompt, ask } = setup();
+    const { http, el, settle, typePrompt, ask } = await setup();
     typePrompt('بیین چی چرت و پرت فرستاده');
     ask();
 
@@ -303,7 +319,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   });
 
   it('selects and deselects sources in a single dropdown, including selecting all (PG-056)', async () => {
-    const { el, fixture, settle } = setup([]);
+    const { el, fixture, settle } = await setup([]);
     const sourceButton = el.querySelector<HTMLButtonElement>(
       '[data-testid="noche-sources"]',
     )!;
@@ -354,7 +370,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   it.each([false, true])(
     'merges source-labelled cards and isolates Divar failure (%s, PG-056)',
     async (fails) => {
-      const { http, el, fixture, settle, typePrompt, ask } = setup([
+      const { http, el, fixture, settle, typePrompt, ask } = await setup([
         'digikala',
         'divar',
       ]);
@@ -423,7 +439,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   );
 
   it('includes Alibaba and rates in the same results without sending a product keyword to either (PG-056)', async () => {
-    const { http, el, fixture, settle } = setup([
+    const { http, el, fixture, settle } = await setup([
       'digikala',
       'alibaba',
       'prices',
@@ -499,7 +515,10 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   });
 
   it('keeps Divar results visible when shopping search fails (PG-056)', async () => {
-    const { http, el, settle, typePrompt, ask } = setup(['digikala', 'divar']);
+    const { http, el, settle, typePrompt, ask } = await setup([
+      'digikala',
+      'divar',
+    ]);
     typePrompt('دوچرخه');
     ask();
     http.expectOne('/api/noche/understand').flush({
@@ -538,7 +557,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   });
 
   it('sends «فقط آگهی‌های شخصی» to Divar, shows how it was applied and turns it off in place (PG-062)', async () => {
-    const { http, el, settle, typePrompt, ask } = setup(['divar']);
+    const { http, el, settle, typePrompt, ask } = await setup(['divar']);
     const divarAnswer = (
       body: NocheDivarResult['query'],
       personalFilter?: NocheDivarResult['personalFilter'],
@@ -600,7 +619,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   });
 
   it('fills the travel fields from the AI step and searches Alibaba with them', async () => {
-    const { http, el, settle, typePrompt, ask } = setup();
+    const { http, el, settle, typePrompt, ask } = await setup();
     typePrompt('فردا با هواپیما برم مشهد از تهران دو نفریم');
     ask();
     http.expectOne('/api/noche/understand').flush({
@@ -657,7 +676,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   });
 
   it('searches every day of a range and shows the results grouped by day (PG-049)', async () => {
-    const { http, el, settle, typePrompt, ask } = setup();
+    const { http, el, settle, typePrompt, ask } = await setup();
     typePrompt(
       'میخوام از تهران برم سیرجون با هواپیما از امروز تا ۴ روز دیگه رو چک کن',
     );
@@ -751,7 +770,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
 
   it('shows no suggestions at all for a user without search history (PG-050)', async () => {
     suggestionsReply = NO_SUGGESTIONS;
-    const { el, settle } = setup();
+    const { el, settle } = await setup();
     await settle();
     expect(
       el.querySelectorAll('[data-testid="noche-suggestion"]'),
@@ -785,7 +804,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
       historyCount: 4,
       source: 'ai',
     };
-    const { http, el, settle } = setup();
+    const { http, el, settle } = await setup();
     await settle();
     const chips = el.querySelectorAll<HTMLButtonElement>(
       '[data-testid="noche-suggestion"]',
@@ -833,7 +852,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
       historyCount: 1,
       source: 'history',
     };
-    const { el, settle } = setup();
+    const { el, settle } = await setup();
     await settle();
     const before = suggestionCalls.filter((c) => c.startsWith('DELETE')).length;
     el.querySelector<HTMLButtonElement>(
@@ -858,7 +877,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   });
 
   it('shows product images (no referrer, lazy) with a placeholder when an image fails', async () => {
-    const { http, el, settle, typePrompt, ask } = setup();
+    const { http, el, settle, typePrompt, ask } = await setup();
     typePrompt('گوشی سامسونگ');
     ask();
     http.expectOne('/api/noche/understand').flush({
@@ -917,7 +936,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   });
 
   it('opens the store page in the in-app preview only on request, and only for known stores', async () => {
-    const { fixture, http, el, settle, typePrompt, ask } = setup();
+    const { fixture, http, el, settle, typePrompt, ask } = await setup();
     typePrompt('گوشی');
     ask();
     http.expectOne('/api/noche/understand').flush({
@@ -970,7 +989,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
   });
 
   it('shows one product per row on phones, closes the preview on back and keeps the search (PG-051)', async () => {
-    const { fixture, http, el, settle, typePrompt, ask } = setup();
+    const { fixture, http, el, settle, typePrompt, ask } = await setup();
     typePrompt('گوشی');
     ask();
     http.expectOne('/api/noche/understand').flush({
@@ -999,7 +1018,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
     expect(grid.classList).toContain('grid-cols-1');
     expect(grid.classList).not.toContain('grid-cols-2');
 
-    const startLength = history.length;
+    const pushState = vi.spyOn(history, 'pushState');
     [
       ...el.querySelectorAll<HTMLButtonElement>(
         '[data-testid="noche-product"] button',
@@ -1018,7 +1037,11 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
       document.querySelector('[data-testid="noche-preview-frame"]'),
     ).not.toBeNull();
     expect(history.state?.nochePreview).toBe(true);
-    expect(history.length).toBe(startLength + 1);
+    expect(pushState).toHaveBeenCalledWith(
+      expect.objectContaining({ nochePreview: true }),
+      '',
+    );
+    pushState.mockRestore();
 
     // The phone's back gesture: only the sheet closes, the page stays.
     window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
@@ -1082,7 +1105,7 @@ describe('NochePage AI step, images and preview (PG-044)', () => {
 describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  function setup(watches: NocheWatchDto[] = []) {
+  async function setup(watches: NocheWatchDto[] = []) {
     TestBed.configureTestingModule({
       imports: [NochePage],
       providers: [
@@ -1098,6 +1121,8 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
     http.expectOne('/api/noche/watches').flush(watches);
+    await fixture.whenStable();
+    fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     const settle = async () => {
       await fixture.whenStable();
@@ -1188,7 +1213,7 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
     }) satisfies NochePricesResult;
 
   it('turns a plain Divar request into a Divar search and shows ads with source links, no phone', async () => {
-    const { http, el, settle, askText } = setup();
+    const { http, el, settle, askText } = await setup();
     askText('پژو ۲۰۷ در سیرجان تا ۷۰۰ میلیون');
     http.expectOne('/api/noche/understand').flush({
       kind: 'divar',
@@ -1226,7 +1251,7 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
   });
 
   it('pins a Divar search with alerts off and labels the card as Divar', async () => {
-    const { http, el, settle, pump, askText } = setup();
+    const { http, el, settle, pump, askText } = await setup();
     askText('پژو ۲۰۷ سیرجان');
     http.expectOne('/api/noche/understand').flush({
       kind: 'divar',
@@ -1291,7 +1316,7 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
   });
 
   it('shows gold and dollar rates with change, source and time, and no advice', async () => {
-    const { http, el, settle, pump, askText } = setup();
+    const { http, el, settle, pump, askText } = await setup();
     askText('قیمت دلار و سکه امروز');
     http.expectOne('/api/noche/understand').flush({
       kind: 'prices',
@@ -1322,7 +1347,7 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
   });
 
   it('labels old numbers as the last received ones and shows the source warning', async () => {
-    const { http, el, settle, pump } = setup();
+    const { http, el, settle, pump } = await setup();
     (
       el.querySelector('[data-testid="noche-tab-prices"]') as HTMLButtonElement
     ).click();
@@ -1414,7 +1439,7 @@ describe('NochePage Divar and gold/dollar prices (PG-047)', () => {
         updatedAt: now,
       },
     ];
-    const { http, el, fixture, settle, pump } = setup(watches);
+    const { http, el, fixture, settle, pump } = await setup(watches);
     await settle();
 
     const comp = fixture.componentInstance as unknown as {
@@ -1480,7 +1505,7 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
     TestBed.resetTestingModule();
   });
 
-  function setup(
+  async function setup(
     role: 'ADMIN' | 'CUSTOMER' = 'ADMIN',
     sources: NocheSearchSource[] = ['torob'],
   ) {
@@ -1507,6 +1532,8 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
     http.expectOne('/api/noche/watches').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     const settle = async () => {
       fixture.detectChanges();
@@ -1533,13 +1560,14 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
   it.each([
     ['ADMIN', 'blocked', 'x-frame-options'],
     ['ADMIN', 'unknown', 'known-frame-block'],
-    ['CUSTOMER', null, 'known-frame-block'],
+    ['CUSTOMER', 'blocked', 'x-frame-options'],
   ] as const)(
     'shows a direct Divar link for %s with probe status %s',
     async (role, probeStatus, failure) => {
-      const { fixture, http, el, reported, settle, askText } = setup(role, [
-        'divar',
-      ]);
+      const { fixture, http, el, reported, settle, askText } = await setup(
+        role,
+        ['divar'],
+      );
       askText('پژو ۲۰۷ سیرجان');
       http.expectOne('/api/noche/understand').flush({
         kind: 'divar',
@@ -1603,7 +1631,8 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
   );
 
   it('opens Torob and the price source and reports frame errors, inconclusive probes and manual failures', async () => {
-    const { fixture, http, el, reported, settle, pump, askText } = setup();
+    const { fixture, http, el, reported, settle, pump, askText } =
+      await setup();
     // 1) Torob item -> iframe error event
     askText('گوشی');
     http.expectOne('/api/noche/understand').flush({
@@ -1724,8 +1753,8 @@ describe('NochePage iframe preview for all sources and GlitchTip reporting (PG-0
   });
 
   it('reports iframe load timeout to GlitchTip when load never fires', async () => {
+    const { fixture, http, el, reported, askText } = await setup();
     vi.useFakeTimers();
-    const { fixture, http, el, reported, askText } = setup();
     askText('پرواز تهران مشهد');
     http.expectOne('/api/noche/understand').flush({
       kind: 'travel',

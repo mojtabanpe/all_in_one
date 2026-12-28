@@ -13,7 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { type AuthUser, CurrentUser, Roles } from '@all-in-one/api/auth';
+import { type AuthUser, CurrentUser } from '@all-in-one/api/auth';
 import {
   type CreateNocheWatchInput,
   createNocheWatchSchema,
@@ -68,9 +68,11 @@ import { NocheTravelClient } from './noche-travel.client';
 import { NocheUnderstandService } from './noche-understand.service';
 import { NocheWatchService } from './noche-watch.service';
 import { NocheWeatherClient } from './noche-weather.client';
+import { NocheThrottleGuard } from './noche-throttle.guard';
 
 @Controller('noche')
-@UseGuards(NocheAccessGuard)
+@UseGuards(NocheAccessGuard, NocheThrottleGuard)
+@Throttle({ default: { limit: 600, ttl: 60_000 } })
 export class NocheController {
   constructor(
     private readonly shopping: NocheShoppingClient,
@@ -90,7 +92,7 @@ export class NocheController {
   /** Our own AI step: plain text in, a clean store query or one short question out (PG-044). */
   @Post('understand')
   @HttpCode(200)
-  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 15, ttl: 60_000 } })
   async understand(
     @CurrentUser() user: AuthUser,
     @Body({ schema: nocheUnderstandSchema }) input: NocheUnderstandInput,
@@ -107,7 +109,7 @@ export class NocheController {
 
   /** Personal suggestions from this user's own saved searches; none without history (PG-050). */
   @Get('suggestions')
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 20, ttl: 60_000 } })
   suggestions(@CurrentUser() user: AuthUser): Promise<NocheSuggestionsResult> {
     return this.history.suggestions(user.id);
   }
@@ -122,7 +124,7 @@ export class NocheController {
 
   @Post('search/shopping')
   @HttpCode(200)
-  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 15, ttl: 60_000 } })
   async searchShopping(
     @CurrentUser() user: AuthUser,
     @Body({ schema: nocheShoppingQuerySchema }) input: NocheShoppingQuery,
@@ -138,7 +140,7 @@ export class NocheController {
 
   @Post('search/travel')
   @HttpCode(200)
-  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 15, ttl: 60_000 } })
   async searchTravel(
     @CurrentUser() user: AuthUser,
     @Body({ schema: nocheTravelQuerySchema }) input: NocheTravelQuery,
@@ -155,7 +157,7 @@ export class NocheController {
   /** Several departure days, one search per day (PG-049). */
   @Post('search/travel/range')
   @HttpCode(200)
-  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 6, ttl: 60_000 } })
   async searchTravelRange(
     @CurrentUser() user: AuthUser,
     @Body({ schema: nocheTravelRangeQuerySchema }) input: NocheTravelRangeQuery,
@@ -172,7 +174,7 @@ export class NocheController {
   /** Divar classifieds, read-only (PG-047). */
   @Post('search/divar')
   @HttpCode(200)
-  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 15, ttl: 60_000 } })
   async searchDivar(
     @CurrentUser() user: AuthUser,
     @Body({ schema: nocheDivarQuerySchema }) input: NocheDivarQuery,
@@ -189,7 +191,7 @@ export class NocheController {
   /** Iranian tourism stays & villas on Jabama and Jajiga, read-only (PG-063). */
   @Post('search/stays')
   @HttpCode(200)
-  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 15, ttl: 60_000 } })
   async searchStays(
     @CurrentUser() user: AuthUser,
     @Body({ schema: nocheStaysQuerySchema }) input: NocheStaysQuery,
@@ -206,7 +208,7 @@ export class NocheController {
   /** Weather forecast for an Iranian city over a date window (PG-063). */
   @Post('search/weather')
   @HttpCode(200)
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 20, ttl: 60_000 } })
   searchWeather(
     @Body({ schema: nocheWeatherQuerySchema }) input: NocheWeatherQuery,
   ): Promise<NocheWeatherResult> {
@@ -216,7 +218,7 @@ export class NocheController {
   /** «بدون مرز» autonomous AI orchestrator: decides which Iranian services to call (PG-063). */
   @Post('borderless')
   @HttpCode(200)
-  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 8, ttl: 60_000 } })
   runBorderless(
     @CurrentUser() user: AuthUser,
     @Body({ schema: nocheBorderlessRequestSchema })
@@ -227,7 +229,7 @@ export class NocheController {
 
   /** Gold, coin and currency rates with per-account cards & sources (PG-047 & PG-057). */
   @Get('prices')
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 20, ttl: 60_000 } })
   async latestPrices(
     @CurrentUser() user: AuthUser,
     @Query('force') force?: string,
@@ -241,8 +243,7 @@ export class NocheController {
 
   /** Saves per-account price cards, per-card sources and custom sources (PG-057). */
   @Put('prices/prefs')
-  @Roles('ADMIN')
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 20, ttl: 60_000 } })
   async savePricePrefs(
     @CurrentUser() user: AuthUser,
     @Body({ schema: updateNochePricePrefsSchema })
@@ -255,8 +256,7 @@ export class NocheController {
 
   /** Resets per-account price cards and sources back to defaults (PG-057). */
   @Delete('prices/prefs')
-  @Roles('ADMIN')
-  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 15, ttl: 60_000 } })
   async resetPricePrefs(
     @CurrentUser() user: AuthUser,
   ): Promise<NochePricesResult> {
@@ -267,9 +267,8 @@ export class NocheController {
 
   /** Checks whether an allowlisted Noocheh store URL blocks iframe embedding (PG-053). */
   @Post('preview-check')
-  @Roles('ADMIN')
   @HttpCode(200)
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 30, ttl: 60_000 } })
   checkPreview(
     @Body({ schema: nochePreviewCheckSchema }) input: NochePreviewCheckInput,
   ): Promise<NochePreviewCheckResult> {
@@ -282,7 +281,7 @@ export class NocheController {
   }
 
   @Post('watches')
-  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 15, ttl: 60_000 } })
   createWatch(
     @CurrentUser() user: AuthUser,
     @Body({ schema: createNocheWatchSchema }) input: CreateNocheWatchInput,
@@ -309,7 +308,7 @@ export class NocheController {
 
   @Post('watches/:id/refresh')
   @HttpCode(200)
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle({ noche: { limit: 10, ttl: 60_000 } })
   refreshWatch(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,

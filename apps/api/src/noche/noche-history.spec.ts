@@ -239,6 +239,18 @@ describe('NocheHistoryService suggestions (PG-050)', () => {
         domain: 'travel',
         text: 'پرواز تهران به سیرجان از امروز تا ۴ روز دیگه',
         reason: 'جست‌وجوی اخیرت',
+        search: {
+          kind: 'travel',
+          summary: 'پرواز تهران به سیرجان از امروز تا ۴ روز دیگه',
+          travel: {
+            mode: 'flight',
+            origin: 'تهران',
+            destination: 'سیرجان',
+            date: '2026-12-10',
+            passengers: 1,
+          },
+          dateTo: '2026-12-14',
+        },
       },
     ]);
     expect(chat).not.toHaveBeenCalled();
@@ -447,8 +459,8 @@ describe('NocheHistoryService suggestions (PG-050)', () => {
   });
 });
 
-describe('NocheController saves searches and keeps the admin lock (PG-050)', () => {
-  it('keeps suggestions and history behind the admin-only guard (non-admin gets 403)', async () => {
+describe('NocheController keeps searches and history account-scoped', () => {
+  it('keeps suggestions and history behind the Noche guard', async () => {
     const { NocheController } = await import('./noche.controller');
     expect(Reflect.getMetadata('__guards__', NocheController)).toContain(
       NocheAccessGuard,
@@ -471,9 +483,8 @@ describe('NocheController saves searches and keeps the admin lock (PG-050)', () 
       ({
         switchToHttp: () => ({ getRequest: () => ({ user }) }),
       }) as unknown as ExecutionContext;
-    expect(() => guard.canActivate(ctx({ id: 'c', role: 'CUSTOMER' }))).toThrow(
-      ForbiddenException,
-    );
+    expect(guard.canActivate(ctx({ id: 'c', role: 'CUSTOMER' }))).toBe(true);
+    expect(() => guard.canActivate(ctx(undefined))).toThrow(ForbiddenException);
     expect(guard.canActivate(ctx({ id: 'a', role: 'ADMIN' }))).toBe(true);
   });
 

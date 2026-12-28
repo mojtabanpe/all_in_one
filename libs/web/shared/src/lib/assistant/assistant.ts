@@ -138,7 +138,7 @@ export class AssistantStore {
         class="aio-floating-assistant z-40 shadow-lg transition-[translate,opacity] duration-200 ease-out motion-reduce:transition-none md:fixed md:end-6 md:bottom-6"
         [class]="
           docked()
-            ? 'h-auto min-h-14 w-14 self-stretch rounded-[1.375rem] md:size-14 md:rounded-full'
+            ? 'h-auto min-h-14 w-14 self-stretch rounded-[1.375rem] md:size-14 md:rounded-full max-[359px]:w-11'
             : 'fixed end-4 bottom-[var(--bottom-nav-space)] size-14 rounded-full'
         "
         [class.translate-y-[calc(100%+6rem)]]="tucked()"

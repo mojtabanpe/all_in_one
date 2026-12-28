@@ -41,6 +41,7 @@ import {
 } from './auth.guard';
 import { hashPassword, isLegacyHash, verifyPassword } from './password';
 import { ContactEvents } from './contact-events';
+import { hasNocheAccess } from './noche-policy';
 
 const RESET_LIFETIME = 60 * 60 * 1000;
 const VERIFY_LIFETIME = 24 * 60 * 60 * 1000;
@@ -103,6 +104,13 @@ export class AuthService {
     private readonly config: ConfigService,
     @Optional() private readonly events?: ContactEvents,
   ) {}
+
+  toSessionUser(user: DbUser): User {
+    return {
+      ...toUser(user),
+      nocheAvailable: hasNocheAccess(this.config, user),
+    };
+  }
 
   /** New accounts confirm their email unless REQUIRE_EMAIL_VERIFICATION=false. */
   get verificationRequired(): boolean {
@@ -535,6 +543,7 @@ export class AuthService {
     const available = availableMobileNavSections(
       user.enabledApplets,
       user.role,
+      hasNocheAccess(this.config, { ...user, id: userId }),
     );
     if (sections.some((section) => !available.includes(section))) {
       throw new ForbiddenException();

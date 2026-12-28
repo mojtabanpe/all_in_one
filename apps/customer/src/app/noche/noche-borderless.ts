@@ -57,6 +57,7 @@ import {
 import {
   API_BASE_URL,
   apiErrorMessage,
+  aiUpgradeReason,
   AuthStore,
 } from '@all-in-one/web/shared';
 import { previewableUrl } from './noche-preview';
@@ -1273,6 +1274,7 @@ export class NocheBorderlessPanel {
       ]);
       this.prompt.set('');
     } catch (error) {
+      if (aiUpgradeReason(error)) return;
       this.reportError(error);
       const fallback =
         error instanceof HttpErrorResponse &&
