@@ -45,7 +45,6 @@ import {
   PushSettings,
 } from '@all-in-one/web/shared';
 import {
-  canAccessNocheRole,
   availableMobileNavSections,
   isLearnkitViewId,
   resolveMobileNavSections,
@@ -286,7 +285,7 @@ export class Layout {
   /** The assistant focuses on the applet the user is in. */
   protected readonly assistantContext = computed<AssistantContext>(() => {
     const first = this.url().split(/[/?#]/)[1];
-    if (first === 'noche' && canAccessNocheRole(this.auth.user()?.role)) {
+    if (first === 'noche' && this.availableSections().includes('noche')) {
       return 'noche';
     }
     return first === 'planner' ||
@@ -305,7 +304,11 @@ export class Layout {
   };
   private readonly availableSections = computed(() => {
     const user = this.auth.user();
-    return availableMobileNavSections(user?.enabledApplets, user?.role);
+    return availableMobileNavSections(
+      user?.enabledApplets,
+      user?.role,
+      user?.nocheAvailable,
+    );
   });
   protected readonly navigation = computed(() => [
     this.homeItem,

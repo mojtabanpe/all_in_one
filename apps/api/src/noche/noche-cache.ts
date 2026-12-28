@@ -41,11 +41,11 @@ export class NocheCache {
       } else if (existing) {
         this.store.delete(key);
       }
+    }
 
-      const pending = this.inFlight.get(key);
-      if (pending) {
-        return { value: (await pending) as T, cached: true };
-      }
+    const pending = this.inFlight.get(key);
+    if (pending) {
+      return { value: (await pending) as T, cached: true };
     }
 
     const promise = (async () => {

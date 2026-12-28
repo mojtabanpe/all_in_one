@@ -68,12 +68,13 @@ export const updateMobileNavSchema = z.object({
 export function availableMobileNavSections(
   enabledApplets: readonly string[] | undefined | null,
   role: Role | undefined | null,
+  nocheAvailable = canAccessNocheRole(role),
 ): MobileNavSection[] {
   const sections: MobileNavSection[] = resolveEnabledApplets(
     enabledApplets,
     role,
   );
-  if (canAccessNocheRole(role)) sections.push('noche');
+  if (nocheAvailable) sections.push('noche');
   sections.push('learnkit');
   return sections;
 }
@@ -102,6 +103,7 @@ export const userSchema = z.object({
   role: roleSchema,
   enabledApplets: z.optional(z.array(appAppletSchema)),
   mobileNavSections: z.optional(mobileNavSectionsSchema),
+  nocheAvailable: z.optional(z.boolean()),
   createdAt: z.iso.datetime(),
 });
 export type User = z.infer<typeof userSchema>;

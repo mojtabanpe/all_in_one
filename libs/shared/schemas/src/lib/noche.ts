@@ -1,14 +1,16 @@
 import * as z from 'zod/mini';
 import type { Role } from './user';
 
-/** Access rollout stages for Noocheh ("نوچه"): starts strictly admin-only, expandable to beta/public later. */
+/** Access modes for Noocheh ("نوچه"). */
 export const NOCHE_ACCESS_MODES = ['admin_only', 'beta', 'public'] as const;
 export type NocheAccessMode = (typeof NOCHE_ACCESS_MODES)[number];
 
-/** Role-based gate for Phase 1 (admin-only by default). */
+export const DEFAULT_NOCHE_ACCESS_MODE: NocheAccessMode = 'public';
+
+/** Role-based access. The server checks the allowlist separately in beta mode. */
 export function canAccessNocheRole(
   role: Role | undefined | null,
-  mode: NocheAccessMode = 'admin_only',
+  mode: NocheAccessMode = DEFAULT_NOCHE_ACCESS_MODE,
 ): boolean {
   if (mode === 'public') return role === 'ADMIN' || role === 'CUSTOMER';
   return role === 'ADMIN';
@@ -739,6 +741,11 @@ export interface NocheSuggestion {
   text: string;
   /** Short Persian line on why, e.g. «سه بار این هفته گشتی». */
   reason: string;
+  /** Original search, with travel dates moved forward when needed, usable without AI. */
+  search?: Extract<
+    NocheUnderstanding,
+    { kind: 'shopping' | 'travel' | 'divar' | 'stays' | 'prices' }
+  >;
 }
 
 export interface NocheSuggestionsResult {

@@ -1,6 +1,10 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { HttpClient, httpResource } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import {
+  HttpClient,
+  HttpErrorResponse,
+  httpResource,
+} from '@angular/common/http';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import {
@@ -15,6 +19,7 @@ import {
   lucideExternalLink,
   lucideEye,
   lucideImageOff,
+  lucideLock,
   lucideMessageCircleQuestion,
   lucidePin,
   lucidePlane,
@@ -46,6 +51,7 @@ import {
   type NocheStaySource,
   type NocheStaysQuery,
   type NocheStaysResult,
+  type NocheSuggestion,
   type NocheSuggestionsResult,
   type NocheTravelQuery,
   type NocheTravelRangeResult,
@@ -55,7 +61,6 @@ import {
   type NocheWeatherResult,
 } from '@all-in-one/shared/schemas';
 import {
-  AioBadge,
   AioButton,
   AioCard,
   AioCheckbox,
@@ -76,6 +81,7 @@ import {
 import {
   API_BASE_URL,
   apiErrorMessage,
+  aiUpgradeReason,
   AssistantStore,
   AuthStore,
 } from '@all-in-one/web/shared';
@@ -89,6 +95,8 @@ import {
   type NocheTripResult,
 } from './noche-search';
 import { NocheSession } from './noche-session';
+import { NocheAiLock, nocheAiAccess } from './noche-ai-lock';
+import { AiPaywall } from '../billing/ai-paywall';
 import { NochePricesPanel } from './noche-prices';
 import {
   NochePreview,
@@ -140,7 +148,6 @@ const SECONDARY_BTN =
 @Component({
   selector: 'customer-noche',
   imports: [
-    AioBadge,
     AioButton,
     AioCard,
     AioCheckbox,
@@ -158,6 +165,7 @@ const SECONDARY_BTN =
     NgTemplateOutlet,
     NochePreview,
     NochePricesPanel,
+    NocheAiLock,
   ],
   providers: [
     provideIcons({
@@ -172,6 +180,7 @@ const SECONDARY_BTN =
       lucideExternalLink,
       lucideEye,
       lucideImageOff,
+      lucideLock,
       lucideMessageCircleQuestion,
       lucidePin,
       lucidePlane,
@@ -204,14 +213,13 @@ const SECONDARY_BTN =
               <h1 class="text-2xl font-bold tracking-tight">
                 {{ 'نوچه' | aioTranslate }}
               </h1>
-              <span aioBadge variant="secondary">
-                {{ 'فقط ادمین (پیش‌نمایش)' | aioTranslate }}
-              </span>
             </div>
             <p class="text-sm text-muted-foreground">
               {{
-                'بگو چی می‌خوای؛ نوچه می‌فهمه، می‌گرده و ارزون‌ترین‌ها رو نشون می‌ده.'
-                  | aioTranslate
+                (canUseAi()
+                  ? 'بگو چی می‌خوای؛ نوچه می‌فهمه، می‌گرده و ارزون‌ترین‌ها رو نشون می‌ده.'
+                  : 'خرید، بلیط، آگهی دیوار و اقامتگاه را جست‌وجو کن.'
+                ) | aioTranslate
               }}
             </p>
           </div>
@@ -222,187 +230,200 @@ const SECONDARY_BTN =
           type="button"
           variant="outline"
           [class]="secondaryBtn"
+          [disabled]="!billing.hasValue()"
           (click)="openAssistant()"
         >
-          <aio-icon name="lucideSparkles" size="sm" />
+          <aio-icon
+            [name]="canUseAi() ? 'lucideSparkles' : 'lucideLock'"
+            size="sm"
+          />
           <span>{{ 'گفت‌وگو با نوچه' | aioTranslate }}</span>
         </button>
       </header>
 
       <!-- AI prompt: plain language in, Noocheh's own step builds the store query or asks one question. -->
-      <section aioCard class="min-w-0 space-y-4 p-4 sm:p-5">
-        <form class="min-w-0 space-y-3" (submit)="askNoocheh($event)">
-          <label aioLabel for="noche-prompt" class="text-base font-semibold">
-            {{ 'چی لازم داری؟' | aioTranslate }}
-          </label>
-          <textarea
-            aioTextarea
-            id="noche-prompt"
-            rows="2"
-            wrap="soft"
-            [attr.maxlength]="maxPrompt"
-            class="block max-h-40 min-h-20 w-full min-w-0 resize-none overflow-x-hidden overflow-y-auto leading-relaxed whitespace-pre-wrap wrap-anywhere [field-sizing:content]"
-            [placeholder]="
-              'چه کالا، بلیط، اقامتگاه، آگهی دیوار، آب‌وهوا یا برنامهٔ سفری می‌خواهی؟'
-                | aioTranslate
-            "
-            [value]="prompt()"
-            [disabled]="thinking()"
-            (input)="prompt.set($any($event.target).value)"
-            (keydown.enter)="submitOnEnter($event)"
-          ></textarea>
+      <section aioCard class="min-w-0 gap-3 p-4 sm:p-5">
+        @if (canUseAi()) {
+          <form class="min-w-0 space-y-3" (submit)="askNoocheh($event)">
+            <label aioLabel for="noche-prompt" class="text-base font-semibold">
+              {{ 'چی لازم داری؟' | aioTranslate }}
+            </label>
+            <textarea
+              aioTextarea
+              id="noche-prompt"
+              rows="2"
+              wrap="soft"
+              [attr.maxlength]="maxPrompt"
+              class="block max-h-40 min-h-20 w-full min-w-0 resize-none overflow-x-hidden overflow-y-auto leading-relaxed whitespace-pre-wrap wrap-anywhere [field-sizing:content]"
+              [placeholder]="
+                'چه کالا، بلیط، اقامتگاه، آگهی دیوار، آب‌وهوا یا برنامهٔ سفری می‌خواهی؟'
+                  | aioTranslate
+              "
+              [value]="prompt()"
+              [disabled]="thinking()"
+              (input)="prompt.set($any($event.target).value)"
+              (keydown.enter)="submitOnEnter($event)"
+            ></textarea>
 
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <!-- Personal suggestions from this user's own searches only; none at all without history (PG-050). -->
-            <div
-              class="flex min-w-0 flex-wrap items-center gap-2"
-              data-testid="noche-suggestions"
-            >
-              @for (suggestion of suggestions(); track suggestion.id) {
-                <button
-                  type="button"
-                  class="min-h-9 max-w-full truncate rounded-full border border-border bg-muted/50 px-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                  data-testid="noche-suggestion"
-                  [title]="suggestion.reason"
-                  [attr.aria-label]="
-                    suggestion.text + ' (' + suggestion.reason + ')'
-                  "
-                  [disabled]="thinking()"
-                  (click)="useSuggestion(suggestion.text)"
-                >
-                  {{ suggestion.text }}
-                </button>
-              }
-              @if (historyCount() > 0) {
-                @if (confirmClear()) {
-                  <span class="text-xs text-muted-foreground">
-                    {{ 'سابقهٔ جست‌وجوهایت پاک شود؟' | aioTranslate }}
-                  </span>
-                  <button
-                    type="button"
-                    class="min-h-9 px-2 text-xs font-medium text-destructive"
-                    data-testid="noche-clear-history-yes"
-                    [disabled]="clearing()"
-                    (click)="clearHistory()"
-                  >
-                    {{ 'بله، پاک کن' | aioTranslate }}
-                  </button>
-                  <button
-                    type="button"
-                    class="min-h-9 px-2 text-xs text-muted-foreground"
-                    (click)="confirmClear.set(false)"
-                  >
-                    {{ 'نه' | aioTranslate }}
-                  </button>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <button
+                aioBtn
+                type="submit"
+                size="lg"
+                class="w-full gap-2 sm:w-auto"
+                data-testid="noche-ask"
+                [disabled]="thinking() || searching() || !prompt().trim()"
+              >
+                @if (thinking()) {
+                  <aio-spinner size="sm" />
+                  <span>{{ 'نوچه داره می‌فهمه…' | aioTranslate }}</span>
                 } @else {
-                  <button
-                    type="button"
-                    class="min-h-9 px-2 text-xs text-muted-foreground underline-offset-4 hover:underline"
-                    data-testid="noche-clear-history"
-                    (click)="confirmClear.set(true)"
-                  >
-                    {{ 'پاک کردن سابقه' | aioTranslate }}
-                  </button>
+                  <aio-icon name="lucideSparkles" size="sm" />
+                  <span>{{ 'بگرد' | aioTranslate }}</span>
                 }
-              }
+              </button>
             </div>
-            <button
-              aioBtn
-              type="submit"
-              size="lg"
-              class="w-full gap-2 sm:w-auto"
-              data-testid="noche-ask"
-              [disabled]="thinking() || searching() || !prompt().trim()"
-            >
-              @if (thinking()) {
-                <aio-spinner size="sm" />
-                <span>{{ 'نوچه داره می‌فهمه…' | aioTranslate }}</span>
-              } @else {
-                <aio-icon name="lucideSparkles" size="sm" />
-                <span>{{ 'بگرد' | aioTranslate }}</span>
-              }
-            </button>
-          </div>
-        </form>
+          </form>
 
-        @if (question(); as q) {
-          <form
-            class="min-w-0 space-y-3 rounded-2xl border border-primary/30 bg-primary/5 p-3.5"
-            data-testid="noche-clarify"
-            (submit)="answerQuestion($event)"
-          >
-            <p class="flex items-start gap-2 text-sm font-medium">
+          @if (question(); as q) {
+            <form
+              class="min-w-0 space-y-3 rounded-2xl border border-primary/30 bg-primary/5 p-3.5"
+              data-testid="noche-clarify"
+              (submit)="answerQuestion($event)"
+            >
+              <p class="flex items-start gap-2 text-sm font-medium">
+                <aio-icon
+                  name="lucideMessageCircleQuestion"
+                  size="sm"
+                  class="mt-0.5 shrink-0 text-primary"
+                />
+                <span class="min-w-0 break-words">{{ q }}</span>
+              </p>
+              <div class="flex min-w-0 flex-col gap-2 sm:flex-row">
+                <input
+                  aioInput
+                  id="noche-answer"
+                  type="text"
+                  maxlength="200"
+                  class="min-h-11 min-w-0 flex-1"
+                  [attr.aria-label]="'جواب به نوچه' | aioTranslate"
+                  [placeholder]="'جوابت رو بنویس…' | aioTranslate"
+                  [value]="answer()"
+                  [disabled]="thinking()"
+                  (input)="answer.set($any($event.target).value)"
+                />
+                <div class="flex gap-2">
+                  <button
+                    aioBtn
+                    type="submit"
+                    class="min-h-11 flex-1 gap-2 sm:flex-none"
+                    [disabled]="thinking() || !answer().trim()"
+                  >
+                    <aio-icon name="lucideSend" size="sm" />
+                    <span>{{ 'جواب بده' | aioTranslate }}</span>
+                  </button>
+                  <button
+                    aioBtn
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    [attr.aria-label]="'شروع دوباره' | aioTranslate"
+                    (click)="resetConversation()"
+                  >
+                    <aio-icon name="lucideX" size="sm" />
+                  </button>
+                </div>
+              </div>
+            </form>
+          }
+
+          @if (notice(); as n) {
+            <p
+              class="rounded-xl border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground"
+            >
+              {{ n }}
+            </p>
+          }
+
+          @if (understood(); as summary) {
+            <p
+              class="flex min-w-0 items-start gap-2 text-sm"
+              data-testid="noche-understood"
+            >
               <aio-icon
-                name="lucideMessageCircleQuestion"
+                name="lucideSparkles"
                 size="sm"
                 class="mt-0.5 shrink-0 text-primary"
               />
-              <span class="min-w-0 break-words">{{ q }}</span>
+              <span class="min-w-0 break-words">
+                <span class="text-muted-foreground">{{
+                  'نوچه فهمید:' | aioTranslate
+                }}</span>
+                {{ summary }}
+              </span>
             </p>
-            <div class="flex min-w-0 flex-col gap-2 sm:flex-row">
-              <input
-                aioInput
-                id="noche-answer"
-                type="text"
-                maxlength="200"
-                class="min-h-11 min-w-0 flex-1"
-                [attr.aria-label]="'جواب به نوچه' | aioTranslate"
-                [placeholder]="'جوابت رو بنویس…' | aioTranslate"
-                [value]="answer()"
+          }
+        } @else {
+          <h2 class="text-base font-semibold">
+            {{ 'جست‌وجوی هوشمند' | aioTranslate }}
+          </h2>
+          <customer-noche-ai-lock [billing]="billing" />
+        }
+        <!-- Personal suggestions from this user's own searches only; none at all without history (PG-050). -->
+        <div
+          class="flex min-w-0 flex-wrap items-center gap-2"
+          data-testid="noche-suggestions"
+        >
+          @for (suggestion of suggestions(); track suggestion.id) {
+            @if (canUseAi() || suggestion.search) {
+              <button
+                type="button"
+                class="min-h-11 max-w-full truncate rounded-full border border-border bg-muted/50 px-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                data-testid="noche-suggestion"
+                [title]="suggestion.reason"
+                [attr.aria-label]="
+                  suggestion.text + ' (' + suggestion.reason + ')'
+                "
                 [disabled]="thinking()"
-                (input)="answer.set($any($event.target).value)"
-              />
-              <div class="flex gap-2">
-                <button
-                  aioBtn
-                  type="submit"
-                  class="min-h-11 flex-1 gap-2 sm:flex-none"
-                  [disabled]="thinking() || !answer().trim()"
-                >
-                  <aio-icon name="lucideSend" size="sm" />
-                  <span>{{ 'جواب بده' | aioTranslate }}</span>
-                </button>
-                <button
-                  aioBtn
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  [attr.aria-label]="'شروع دوباره' | aioTranslate"
-                  (click)="resetConversation()"
-                >
-                  <aio-icon name="lucideX" size="sm" />
-                </button>
-              </div>
-            </div>
-          </form>
-        }
-
-        @if (notice(); as n) {
-          <p
-            class="rounded-xl border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground"
-          >
-            {{ n }}
-          </p>
-        }
-
-        @if (understood(); as summary) {
-          <p
-            class="flex min-w-0 items-start gap-2 text-sm"
-            data-testid="noche-understood"
-          >
-            <aio-icon
-              name="lucideSparkles"
-              size="sm"
-              class="mt-0.5 shrink-0 text-primary"
-            />
-            <span class="min-w-0 break-words">
-              <span class="text-muted-foreground">{{
-                'نوچه فهمید:' | aioTranslate
-              }}</span>
-              {{ summary }}
-            </span>
-          </p>
-        }
+                (click)="useSuggestion(suggestion)"
+              >
+                {{ suggestion.text }}
+              </button>
+            }
+          }
+          @if (historyCount() > 0) {
+            @if (confirmClear()) {
+              <span class="text-xs text-muted-foreground">
+                {{ 'سابقهٔ جست‌وجوهایت پاک شود؟' | aioTranslate }}
+              </span>
+              <button
+                type="button"
+                class="min-h-11 px-2 text-xs font-medium text-destructive"
+                data-testid="noche-clear-history-yes"
+                [disabled]="clearing()"
+                (click)="clearHistory()"
+              >
+                {{ 'بله، پاک کن' | aioTranslate }}
+              </button>
+              <button
+                type="button"
+                class="min-h-11 px-2 text-xs text-muted-foreground"
+                (click)="confirmClear.set(false)"
+              >
+                {{ 'نه' | aioTranslate }}
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="min-h-11 px-2 text-xs text-muted-foreground underline-offset-4 hover:underline"
+                data-testid="noche-clear-history"
+                (click)="confirmClear.set(true)"
+              >
+                {{ 'پاک کردن سابقه' | aioTranslate }}
+              </button>
+            }
+          }
+        </div>
       </section>
 
       <!-- Results and the exact search fields (filled by the AI step, editable by hand). -->
@@ -426,7 +447,14 @@ const SECONDARY_BTN =
                 [attr.data-testid]="'noche-tab-' + tab.id"
                 (click)="activeTab.set(tab.id)"
               >
-                <aio-icon [name]="tab.icon" size="sm" />
+                <aio-icon
+                  [name]="
+                    tab.id === 'borderless' && !canUseAi()
+                      ? 'lucideLock'
+                      : tab.icon
+                  "
+                  size="sm"
+                />
                 <span>{{ tab.label | aioTranslate }}</span>
               </button>
             }
@@ -499,7 +527,10 @@ const SECONDARY_BTN =
                 (click)="showDetails.set(!showDetails())"
               >
                 <aio-icon name="lucideSlidersHorizontal" size="sm" />
-                <span>{{ 'جزئیات جست‌وجو' | aioTranslate }}</span>
+                <span>{{
+                  (canUseAi() ? 'جزئیات جست‌وجو' : 'جست‌وجوی دستی')
+                    | aioTranslate
+                }}</span>
                 <aio-icon
                   name="lucideChevronDown"
                   size="sm"
@@ -1314,49 +1345,53 @@ const SECONDARY_BTN =
               <h2 class="text-base font-semibold">
                 {{ 'نوچه من' | aioTranslate }}
               </h2>
+            </div>
+            @if (canUseAi()) {
               <p class="text-sm leading-6 text-muted-foreground">
                 {{
                   'اولین درخواست را بنویس. گفت‌وگو به صفحهٔ جدا می‌رود و ادامه همان‌جا می‌ماند.'
                     | aioTranslate
                 }}
               </p>
-            </div>
-            <form class="space-y-3" (submit)="openBorderlessDraft($event)">
-              <textarea
-                aioTextarea
-                rows="2"
-                data-testid="noche-borderless-launcher-input"
-                class="block max-h-44 min-h-20 w-full min-w-0 resize-none leading-relaxed"
-                [placeholder]="
-                  'مثلاً: مقصد را خودت پیشنهاد بده؛ با ماشین می‌روم'
-                    | aioTranslate
-                "
-                [value]="borderlessDraft()"
-                (input)="borderlessDraft.set($any($event.target).value)"
-              ></textarea>
-              <div class="flex flex-wrap items-center gap-2">
-                <button
-                  aioBtn
-                  type="submit"
-                  class="min-h-11 gap-2"
-                  data-testid="noche-borderless-launcher-submit"
-                  [disabled]="!borderlessDraft().trim()"
-                >
-                  <aio-icon name="lucideSend" size="sm" />
-                  <span>{{ 'ادامه در صفحهٔ جدا' | aioTranslate }}</span>
-                </button>
-                <button
-                  aioBtn
-                  type="button"
-                  variant="outline"
-                  class="min-h-11"
-                  data-testid="noche-borderless-open"
-                  (click)="openBorderlessPage()"
-                >
-                  {{ 'باز کردن صفحهٔ نوچه من' | aioTranslate }}
-                </button>
-              </div>
-            </form>
+              <form class="space-y-3" (submit)="openBorderlessDraft($event)">
+                <textarea
+                  aioTextarea
+                  rows="2"
+                  data-testid="noche-borderless-launcher-input"
+                  class="block max-h-44 min-h-20 w-full min-w-0 resize-none leading-relaxed"
+                  [placeholder]="
+                    'مثلاً: مقصد را خودت پیشنهاد بده؛ با ماشین می‌روم'
+                      | aioTranslate
+                  "
+                  [value]="borderlessDraft()"
+                  (input)="borderlessDraft.set($any($event.target).value)"
+                ></textarea>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    aioBtn
+                    type="submit"
+                    class="min-h-11 gap-2"
+                    data-testid="noche-borderless-launcher-submit"
+                    [disabled]="!borderlessDraft().trim()"
+                  >
+                    <aio-icon name="lucideSend" size="sm" />
+                    <span>{{ 'ادامه در صفحهٔ جدا' | aioTranslate }}</span>
+                  </button>
+                  <button
+                    aioBtn
+                    type="button"
+                    variant="outline"
+                    class="min-h-11"
+                    data-testid="noche-borderless-open"
+                    (click)="openBorderlessPage()"
+                  >
+                    {{ 'باز کردن صفحهٔ نوچه من' | aioTranslate }}
+                  </button>
+                </div>
+              </form>
+            } @else {
+              <customer-noche-ai-lock [billing]="billing" />
+            }
           </section>
         } @else {
           <customer-noche-prices
@@ -1370,7 +1405,8 @@ const SECONDARY_BTN =
           (activeTab() === 'shopping' || activeTab() === 'travel') &&
           !shownResult() &&
           !searching() &&
-          !showDetails()
+          !showDetails() &&
+          canUseAi()
         ) {
           <p class="py-4 text-center text-sm text-muted-foreground">
             {{
@@ -1845,6 +1881,7 @@ const SECONDARY_BTN =
                       }}</span>
                     </div>
                     <aio-switch
+                      switchClass="min-h-11 min-w-11 border-x-[6px] border-y-[12px] bg-clip-padding shadow-none"
                       [checked]="watch.notifyOnChange"
                       [disabled]="busyWatchId() === watch.id"
                       [aria-label]="'خبرم کن' | aioTranslate"
@@ -1952,6 +1989,11 @@ export class NochePage {
   private readonly api = inject(API_BASE_URL);
   private readonly router = inject(Router);
   private readonly assistant = inject(AssistantStore);
+  private readonly paywall = inject(AiPaywall);
+  protected readonly billing = nocheAiAccess();
+  protected readonly canUseAi = computed(
+    () => this.billing.hasValue() && this.billing.value().tier !== 'free',
+  );
   /** Kept while the user visits other tabs (PG-051). */
   private readonly session = inject(NocheSession).for(
     inject(AuthStore).user()?.id,
@@ -2100,15 +2142,55 @@ export class NochePage {
   protected readonly confirmClear = signal(false);
   protected readonly clearing = signal(false);
 
+  constructor() {
+    effect(() => {
+      const error = this.watches.error();
+      if (
+        error instanceof HttpErrorResponse &&
+        error.error?.code === 'NOCHE_UNAVAILABLE'
+      ) {
+        void this.router.navigate(['/sections'], {
+          queryParams: { noche: 'unavailable' },
+          replaceUrl: true,
+        });
+      }
+    });
+    effect(() => {
+      if (this.billing.hasValue() && this.billing.value().tier === 'free') {
+        this.showDetails.set(true);
+      }
+    });
+  }
+
   protected openAssistant(): void {
+    if (!this.canUseAi()) {
+      this.paywall.show('plan');
+      return;
+    }
     this.assistant.ask(
       'سلام نوچه! می‌خوام برام یه خرید، بلیط یا آگهی دیوار رو بگردی.',
     );
   }
 
-  protected useSuggestion(text: string): void {
-    this.prompt.set(text);
-    void this.askNoocheh();
+  protected useSuggestion(suggestion: NocheSuggestion): void {
+    if (this.canUseAi()) {
+      this.prompt.set(suggestion.text);
+      void this.askNoocheh();
+      return;
+    }
+    const search = suggestion.search;
+    if (!search || this.searching()) return;
+    this.showDetails.set(true);
+    if (search.kind === 'divar') {
+      this.divarPersonalOnly.set(search.divar.personalOnly ?? false);
+    }
+    if (search.kind === 'shopping' || search.kind === 'divar') {
+      this.shopSources.set(
+        search.kind === 'divar' ? ['divar'] : ['digikala', 'torob'],
+      );
+    }
+    this.activeTab.set(search.kind === 'divar' ? 'shopping' : search.kind);
+    void this.apply(search);
   }
 
   /** A finished search changes the history, so the suggestions are asked for again. */
@@ -2141,7 +2223,8 @@ export class NochePage {
   protected async askNoocheh(event?: Event): Promise<void> {
     event?.preventDefault();
     const text = this.prompt().trim();
-    if (!text || this.thinking() || this.searching()) return;
+    if (!this.canUseAi() || !text || this.thinking() || this.searching())
+      return;
     if (this.activeTab() === 'borderless') {
       this.leaveForBorderless(text);
       return;
@@ -2154,7 +2237,7 @@ export class NochePage {
     event.preventDefault();
     const reply = this.answer().trim();
     const asked = this.question();
-    if (!reply || !asked || this.thinking()) return;
+    if (!this.canUseAi() || !reply || !asked || this.thinking()) return;
     const combined =
       `${this.conversation()}\nسؤال نوچه: ${asked}\nجواب من: ${reply}`.slice(
         -MAX_PROMPT,
@@ -2182,6 +2265,11 @@ export class NochePage {
       );
       await this.apply(result);
     } catch (error) {
+      const upgrade = aiUpgradeReason(error);
+      if (upgrade) {
+        if (upgrade === 'plan') this.billing.reload();
+        return;
+      }
       aioToast.error(
         apiErrorMessage(
           error,
@@ -2670,7 +2758,7 @@ export class NochePage {
   protected openBorderlessDraft(event: Event): void {
     event.preventDefault();
     const text = this.borderlessDraft().trim();
-    if (!text) return;
+    if (!this.canUseAi() || !text) return;
     this.leaveForBorderless(text);
   }
 

@@ -263,7 +263,12 @@ export class AiGateway {
     return this.settings.status();
   }
 
-  private async target<K extends AiKind>(userId: AiCaller, kind: K) {
+  /** Checks the plan and quota without contacting an AI provider or recording model units. */
+  async requireChatAccess(userId: string): Promise<void> {
+    await this.allow(userId, await this.requirePlan(userId), 'chat');
+  }
+
+  private async requirePlan(userId: AiCaller) {
     const tier =
       userId === OPERATOR_TEST
         ? 'staff'
@@ -277,6 +282,11 @@ export class AiGateway {
         402,
       );
     }
+    return tier;
+  }
+
+  private async target<K extends AiKind>(userId: AiCaller, kind: K) {
+    const tier = await this.requirePlan(userId);
     if (kind === 'chat') {
       const svc = this.standaloneChatService();
       if (svc?.mode === 'primary') {

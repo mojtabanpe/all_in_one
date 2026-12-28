@@ -57,6 +57,7 @@ import {
 import {
   API_BASE_URL,
   apiErrorMessage,
+  aiUpgradeReason,
   AuthStore,
 } from '@all-in-one/web/shared';
 import { previewableUrl } from './noche-preview';
@@ -202,7 +203,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
             @for (example of examples; track example) {
               <button
                 type="button"
-                class="min-h-9 max-w-full rounded-full border border-border bg-muted/50 px-3 py-1 text-start text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                class="min-h-11 min-w-11 max-w-full rounded-full border border-border bg-muted/50 px-3 py-1 text-start text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                 data-testid="noche-borderless-example"
                 [disabled]="running()"
                 (click)="useExample(example)"
@@ -1273,6 +1274,7 @@ export class NocheBorderlessPanel {
       ]);
       this.prompt.set('');
     } catch (error) {
+      if (aiUpgradeReason(error)) return;
       this.reportError(error);
       const fallback =
         error instanceof HttpErrorResponse &&

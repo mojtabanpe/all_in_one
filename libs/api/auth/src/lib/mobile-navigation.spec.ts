@@ -18,7 +18,7 @@ describe('account mobile navigation', () => {
     createdAt: new Date(),
   } as const;
 
-  const setup = (role: 'ADMIN' | 'CUSTOMER') => {
+  const setup = (role: 'ADMIN' | 'CUSTOMER', mode?: string) => {
     const row = { ...account, role };
     const user = {
       findUnique: vi.fn().mockResolvedValue(row),
@@ -28,7 +28,9 @@ describe('account mobile navigation', () => {
       { user } as unknown as PrismaService,
       {} as JwtService,
       {} as MailService,
-      {} as ConfigService,
+      {
+        get: (key: string) => (key === 'NOCHE_ACCESS_MODE' ? mode : undefined),
+      } as ConfigService,
     );
     return { service, user };
   };
@@ -46,8 +48,22 @@ describe('account mobile navigation', () => {
     expect(toUser(updated).mobileNavSections).toEqual([]);
   });
 
-  it('accepts Noche for admins only and rejects applets excluded from the workspace', async () => {
-    const customer = setup('CUSTOMER');
+  it('accepts a customer shortcut and sends the current access policy with the session', async () => {
+    const { service } = setup('CUSTOMER');
+    const updated = await service.updateMobileNav(account.id, ['noche']);
+    expect(service.toSessionUser(updated)).toMatchObject({
+      nocheAvailable: true,
+      mobileNavSections: ['noche'],
+    });
+    const locked = setup('CUSTOMER', 'admin_only');
+    expect(locked.service.toSessionUser(updated)).toMatchObject({
+      nocheAvailable: false,
+      mobileNavSections: ['noche'],
+    });
+  });
+
+  it('rejects Noche when disabled and applets excluded from the workspace', async () => {
+    const customer = setup('CUSTOMER', 'admin_only');
     await expect(
       customer.service.updateMobileNav(account.id, ['noche']),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -61,8 +77,6 @@ describe('account mobile navigation', () => {
       'english',
     ]);
     expect(toUser(updated).mobileNavSections).toEqual(['noche', 'english']);
-    expect(toUser({ ...updated, role: 'CUSTOMER' }).mobileNavSections).toEqual([
-      'english',
-    ]);
+    expect(admin.service.toSessionUser(updated).nocheAvailable).toBe(true);
   });
 });

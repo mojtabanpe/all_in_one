@@ -57,7 +57,7 @@ import {
 import type { User as DbUser } from '@all-in-one/api/db';
 import { type AuthUser, CurrentUser, Public } from './auth.decorators';
 import { SESSION_COOKIE } from './auth.guard';
-import { AuthService, toUser } from './auth.service';
+import { AuthService } from './auth.service';
 import { PhoneService } from './phone.service';
 
 const SESSION_SECONDS = 60 * 60 * 24 * 7;
@@ -160,7 +160,7 @@ export class AuthController {
       resolveSignupClient(input.client, userAgent, shellHeader),
     );
     await this.startSession(res, user);
-    return { user: toUser(user), created };
+    return { user: this.auth.toSessionUser(user), created };
   }
 
   @Public()
@@ -203,7 +203,7 @@ export class AuthController {
     if (!user.emailVerifiedAt)
       return { status: 'verify-email', email: user.email ?? input.email };
     await this.startSession(res, user);
-    return { status: 'signed-in', user: toUser(user) };
+    return { status: 'signed-in', user: this.auth.toSessionUser(user) };
   }
 
   @Public()
@@ -284,7 +284,7 @@ export class AuthController {
   ): Promise<User> {
     const user = await this.auth.login(input);
     await this.startSession(res, user);
-    return toUser(user);
+    return this.auth.toSessionUser(user);
   }
 
   @Public()
@@ -300,7 +300,7 @@ export class AuthController {
   async me(@CurrentUser() current: AuthUser): Promise<User> {
     const user = await this.auth.findById(current.id);
     if (!user) throw new NotFoundException();
-    return toUser(user);
+    return this.auth.toSessionUser(user);
   }
 
   /** The display name, set or changed from the account page (phone-only accounts start without one). */
@@ -311,7 +311,9 @@ export class AuthController {
     @CurrentUser() current: AuthUser,
     @Body({ schema: updateProfileSchema }) input: UpdateProfileInput,
   ): Promise<User> {
-    return toUser(await this.auth.updateProfile(current.id, input.name));
+    return this.auth.toSessionUser(
+      await this.auth.updateProfile(current.id, input.name),
+    );
   }
 
   /** Saves which app applets the user wants enabled in their workspace. */
@@ -323,7 +325,7 @@ export class AuthController {
     @Body({ schema: updateEnabledAppletsSchema })
     input: UpdateEnabledAppletsInput,
   ): Promise<User> {
-    return toUser(
+    return this.auth.toSessionUser(
       await this.auth.updateEnabledApplets(
         current.id,
         current.role,
@@ -340,7 +342,7 @@ export class AuthController {
     @Body({ schema: updateMobileNavSchema })
     input: { mobileNavSections: MobileNavSection[] },
   ): Promise<User> {
-    return toUser(
+    return this.auth.toSessionUser(
       await this.auth.updateMobileNav(current.id, input.mobileNavSections),
     );
   }

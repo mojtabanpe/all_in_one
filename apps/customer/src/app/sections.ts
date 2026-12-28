@@ -5,7 +5,8 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
 import {
   AioButton,
   AioCard,
@@ -17,7 +18,6 @@ import {
 import { AuthStore } from '@all-in-one/web/shared';
 import {
   availableMobileNavSections,
-  canAccessNocheRole,
   MOBILE_NAV_LIMIT,
   resolveMobileNavSections,
   type MobileNavSection,
@@ -32,6 +32,11 @@ import { sectionIcons, sections } from './section-navigation';
   template: `
     <div class="mx-auto max-w-lg space-y-5">
       <h1 class="aio-page-title">{{ 'همهٔ بخش‌ها' | aioTranslate }}</h1>
+      @if (query()?.get('noche') === 'unavailable') {
+        <p role="status" class="text-sm text-muted-foreground">
+          {{ 'نوچه موقتاً در دسترس نیست.' | aioTranslate }}
+        </p>
+      }
       <ul aioCard class="gap-0 px-3 py-1">
         @for (section of catalog(); track section.key) {
           <li class="not-last:border-border not-last:border-b">
@@ -73,16 +78,18 @@ import { sectionIcons, sections } from './section-navigation';
   `,
 })
 export class SectionsPage {
+  protected readonly query = toSignal(inject(ActivatedRoute).queryParamMap);
   private readonly auth = inject(AuthStore);
   protected readonly catalog = computed(() => {
     const user = this.auth.user();
     const available = availableMobileNavSections(
       user?.enabledApplets,
       user?.role,
+      user?.nocheAvailable,
     );
     return sections
       .filter(
-        (section) => section.key !== 'noche' || canAccessNocheRole(user?.role),
+        (section) => section.key !== 'noche' || available.includes('noche'),
       )
       .map((section) => ({
         ...section,
@@ -171,7 +178,11 @@ export class MobileNavigationSettingsPage {
   private readonly auth = inject(AuthStore);
   private readonly available = computed(() => {
     const user = this.auth.user();
-    return availableMobileNavSections(user?.enabledApplets, user?.role);
+    return availableMobileNavSections(
+      user?.enabledApplets,
+      user?.role,
+      user?.nocheAvailable,
+    );
   });
   private readonly saved = computed(() =>
     resolveMobileNavSections(

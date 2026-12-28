@@ -35,7 +35,7 @@ import {
   AioTranslate,
   provideIcons,
 } from '@all-in-one/ui';
-import { API_BASE_URL, AuthStore } from '@all-in-one/web/shared';
+import { API_BASE_URL } from '@all-in-one/web/shared';
 
 export { nochePreviewUrl as previewableUrl };
 
@@ -190,7 +190,6 @@ export class NochePreview {
   private readonly sanitizer = inject(DomSanitizer);
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
-  private readonly auth = inject(AuthStore);
   private readonly errorHandler = inject(ErrorHandler);
   private readonly win = inject(DOCUMENT).defaultView;
   /** True while our own history entry for the open sheet is on top (PG-051). */
@@ -201,7 +200,6 @@ export class NochePreview {
   readonly target = input<NochePreviewTarget | null>(null);
   protected readonly url = computed(() => nochePreviewUrl(this.target()?.url));
   private readonly host = computed(() => nochePreviewHost(this.target()?.url));
-  private readonly admin = computed(() => this.auth.user()?.role === 'ADMIN');
   private readonly frameAttemptUrl = signal<string | null>(null);
   protected readonly frameResponded = signal(false);
   private readonly blankFrame = signal(false);
@@ -248,11 +246,7 @@ export class NochePreview {
   });
   protected readonly checkingHeaders = computed(
     () =>
-      this.open() &&
-      this.url() &&
-      this.admin() &&
-      !this.frameUrl() &&
-      !this.failureReason(),
+      this.open() && this.url() && !this.frameUrl() && !this.failureReason(),
   );
 
   constructor() {
@@ -263,7 +257,6 @@ export class NochePreview {
       const open = this.open();
       const url = this.url();
       const host = this.host();
-      const isAdmin = this.admin();
       untracked(() => {
         this.clearLoadTimer();
         this.failureReason.set(null);
@@ -286,15 +279,9 @@ export class NochePreview {
           return;
         }
         if (result?.status === 'unknown') this.probeUnknown.set(result.reason);
-        else if (isAdmin && !result) this.probeUnknown.set('unavailable');
+        else if (!result) this.probeUnknown.set('unavailable');
         this.startFrame(url, host);
       };
-
-      if (!isAdmin) {
-        untracked(() => finishCheck());
-        onCleanup(() => this.clearLoadTimer());
-        return;
-      }
 
       const sub = this.http
         .post<NochePreviewCheckResult>(

@@ -159,8 +159,19 @@ describe('NocheAccessService & NocheAccessGuard', () => {
     },
   } as unknown as PrismaService;
 
-  it('allows only ADMIN by default and blocks CUSTOMER with 403 Forbidden', async () => {
+  it('allows signed-in customers by default', async () => {
     const access = new NocheAccessService(mockConfig(), prisma);
+    expect(access.mode()).toBe('public');
+    await expect(
+      access.assertCanAccessUserId('cust-1'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('blocks customers with 403 when the admin-only switch is configured', async () => {
+    const access = new NocheAccessService(
+      mockConfig({ NOCHE_ACCESS_MODE: 'admin_only' }),
+      prisma,
+    );
     const guard = new NocheAccessGuard(access);
 
     expect(access.mode()).toBe('admin_only');
@@ -184,7 +195,7 @@ describe('NocheAccessService & NocheAccessGuard', () => {
     );
   });
 
-  it('supports future beta and public rollout modes cleanly', () => {
+  it('keeps the beta allowlist and explicit public mode available', () => {
     const betaAccess = new NocheAccessService(
       mockConfig({
         NOCHE_ACCESS_MODE: 'beta',
@@ -211,8 +222,11 @@ describe('NocheAccessService & NocheAccessGuard', () => {
     );
   });
 
-  it('registers Noocheh tools only for ADMIN and rejects CUSTOMER calls', async () => {
-    const access = new NocheAccessService(mockConfig(), prisma);
+  it('keeps assistant tools restricted in admin-only mode', async () => {
+    const access = new NocheAccessService(
+      mockConfig({ NOCHE_ACCESS_MODE: 'admin_only' }),
+      prisma,
+    );
     const cache = new NocheCache();
     const shopping = new NocheShoppingClient(
       cache,
@@ -272,14 +286,14 @@ describe('NocheAccessService & NocheAccessGuard', () => {
       JSON.stringify({ query: 'گوشی' }),
     );
     expect(res.ok).toBe(false);
-    expect(res.text).toContain('مدیر');
+    expect(res.text).toContain('موقتاً در دسترس نیست');
     for (const [name, args] of [
       ['noche_search_divar', { query: 'یخچال', city: 'تهران' }],
       ['noche_prices', {}],
     ] as const) {
       const blocked = await forcedCustomer.call(name, JSON.stringify(args));
       expect(blocked.ok).toBe(false);
-      expect(blocked.text).toContain('مدیر');
+      expect(blocked.text).toContain('موقتاً در دسترس نیست');
     }
   });
 });

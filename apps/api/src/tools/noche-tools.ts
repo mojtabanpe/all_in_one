@@ -61,7 +61,7 @@ const divarQueryInput = {
 /**
  * Assistant and MCP tools for Noocheh ("نوچه"): shopping (Digikala & Torob),
  * travel tickets (flight/train/bus via Alibaba), and pinned watch cards.
- * Registered ONLY for users allowed by NocheAccessService (ADMIN only in Phase 1).
+ * Registered ONLY for users allowed by NocheAccessService.
  */
 export function nocheTools(sink: ToolSink, deps: NocheToolDeps): void {
   sink.tool(

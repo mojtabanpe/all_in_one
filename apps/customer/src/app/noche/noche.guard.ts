@@ -3,7 +3,6 @@ import { type CanActivateFn, Router } from '@angular/router';
 import { canAccessNocheRole } from '@all-in-one/shared/schemas';
 import { AuthStore } from '@all-in-one/web/shared';
 
-/** Phase 1 gate: Noocheh ("نوچه") is strictly limited to ADMIN users. */
 export const nocheGuard: CanActivateFn = async (_route, state) => {
   const auth = inject(AuthStore);
   const router = inject(Router);
@@ -13,5 +12,9 @@ export const nocheGuard: CanActivateFn = async (_route, state) => {
       queryParams: { redirect: state.url },
     });
   }
-  return canAccessNocheRole(user.role) ? true : router.createUrlTree(['/']);
+  return (user.nocheAvailable ?? canAccessNocheRole(user.role))
+    ? true
+    : router.createUrlTree(['/sections'], {
+        queryParams: { noche: 'unavailable' },
+      });
 };

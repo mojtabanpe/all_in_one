@@ -1,7 +1,7 @@
 import { HttpAdapterHost } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
-import { AuthService } from './auth.service';
+import { AuthService, toUser } from './auth.service';
 import { PhoneService } from './phone.service';
 
 /** The display-name route both apps use on the account page (a phone-only account starts without one). */
@@ -17,7 +17,13 @@ describe('AuthController.updateProfile', () => {
   };
   const updateProfile = vi.fn().mockResolvedValue(dbUser);
   const controller = new AuthController(
-    { updateProfile } as unknown as AuthService,
+    {
+      updateProfile,
+      toSessionUser: (user: Parameters<typeof toUser>[0]) => ({
+        ...toUser(user),
+        nocheAvailable: true,
+      }),
+    } as unknown as AuthService,
     {} as HttpAdapterHost,
     {} as ConfigService,
     {} as PhoneService,
@@ -35,6 +41,7 @@ describe('AuthController.updateProfile', () => {
       hasPassword: false,
       name: 'مجتبی',
       role: 'CUSTOMER',
+      nocheAvailable: true,
       enabledApplets: ['planner', 'english', 'health'],
       createdAt: '2026-11-08T10:00:00.000Z',
     });

@@ -1,6 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AioTranslate } from '@all-in-one/ui';
+import { NocheAiLock, nocheAiAccess } from './noche-ai-lock';
 import { NocheBorderlessPanel } from './noche-borderless';
 import {
   NochePreview,
@@ -11,7 +12,13 @@ import {
 /** The borderless thread lives here, off the Noche home (PG-066). */
 @Component({
   selector: 'customer-noche-borderless-page',
-  imports: [AioTranslate, NocheBorderlessPanel, NochePreview, RouterLink],
+  imports: [
+    AioTranslate,
+    NocheAiLock,
+    NocheBorderlessPanel,
+    NochePreview,
+    RouterLink,
+  ],
   template: `
     <div
       class="applet-noche lx-stage aio-applet-layout mx-auto min-w-0 max-w-5xl space-y-4 pb-24"
@@ -25,13 +32,19 @@ import {
       </a>
       <header class="min-w-0 space-y-1">
         <h1 class="text-xl font-bold">{{ 'نوچه من' | aioTranslate }}</h1>
-        <p class="text-sm leading-6 text-muted-foreground">
-          {{ 'گفت‌وگوی نوچه من همین‌جا ادامه پیدا می‌کند.' | aioTranslate }}
-        </p>
+        @if (billing.hasValue() && billing.value().tier !== 'free') {
+          <p class="text-sm leading-6 text-muted-foreground">
+            {{ 'گفت‌وگوی نوچه من همین‌جا ادامه پیدا می‌کند.' | aioTranslate }}
+          </p>
+        }
       </header>
-      <customer-noche-borderless
-        (preview)="openPreview($event.title, $event.url)"
-      />
+      @if (billing.hasValue() && billing.value().tier !== 'free') {
+        <customer-noche-borderless
+          (preview)="openPreview($event.title, $event.url)"
+        />
+      } @else {
+        <customer-noche-ai-lock [billing]="billing" />
+      }
       <customer-noche-preview
         [(open)]="previewOpen"
         [target]="previewTarget()"
@@ -40,6 +53,7 @@ import {
   `,
 })
 export class NocheBorderlessPage {
+  protected readonly billing = nocheAiAccess();
   protected readonly previewOpen = signal(false);
   protected readonly previewTarget = signal<NochePreviewTarget | null>(null);
 
