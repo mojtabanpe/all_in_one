@@ -30,8 +30,81 @@
     />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <link rel="manifest" href="manifest.webmanifest" />
+    <script id="customer-release-recovery">
+      (() => {
+        // A missing entry dependency can prevent main.ts from running at all.
+        const key = 'poshtetgarm:release-recovery';
+        const prefix = 'customer-recovery-';
+        const cooldown = 30_000;
+        const current = new URL(location.href);
+        const marker = current.searchParams.get('ngsw-bypass');
+        const retriedAt = marker?.startsWith(prefix)
+          ? Number(marker.slice(prefix.length))
+          : 0;
+        if (retriedAt) {
+          current.searchParams.delete('ngsw-bypass');
+          history.replaceState(history.state, '', current.href);
+        }
+
+        let navigating = false;
+        function recover(path) {
+          if (navigating) return;
+          const target = new URL(path, location.href);
+          if (target.origin !== location.origin) return;
+
+          const now = Date.now();
+          let recent = now - retriedAt < cooldown;
+          try {
+            recent ||= now - Number(sessionStorage.getItem(key)) < cooldown;
+            if (!recent && navigator.onLine) {
+              sessionStorage.setItem(key, String(now));
+            }
+          } catch {
+            // The navigation marker also bounds retries when storage is disabled.
+          }
+          if (recent || !navigator.onLine) {
+            const notice = document.getElementById('customer-startup-failed');
+            if (
+              notice &&
+              !document.querySelector('customer-root')?.childElementCount
+            ) {
+              notice.hidden = false;
+            }
+            return;
+          }
+
+          navigating = true;
+          target.searchParams.set('ngsw-bypass', prefix + now);
+          location.replace(target.href);
+        }
+
+        window.addEventListener(
+          'error',
+          (event) => {
+            const script = event.target;
+            if (
+              script instanceof HTMLScriptElement &&
+              script.type === 'module' &&
+              script.src.startsWith(document.baseURI)
+            ) {
+              recover(location.href);
+            }
+          },
+          true,
+        );
+        window.addEventListener('customer-route-chunk-error', (event) =>
+          recover(event.detail),
+        );
+      })();
+    </script>
   </head>
   <body>
     <customer-root></customer-root>
+    <div id="customer-startup-failed" hidden role="status">
+      <p lang="fa" dir="rtl">برنامه باز نشد. صفحه را دوباره بارگیری کنید.</p>
+      <p lang="en" dir="ltr">
+        The app could not open. Reload the page to try again.
+      </p>
+    </div>
   </body>
 </html>

@@ -667,6 +667,7 @@ const SECONDARY_BTN =
                   <aio-switch
                     inputId="noche-divar-personal"
                     data-testid="noche-divar-personal"
+                    switchClass="min-h-11 min-w-11 border-x-[6px] border-y-[12px] bg-clip-padding shadow-none"
                     [checked]="divarPersonalOnly()"
                     [aria-label]="'فقط آگهی‌های شخصی' | aioTranslate"
                     (checkedChange)="divarPersonalOnly.set($event)"
@@ -785,6 +786,7 @@ const SECONDARY_BTN =
                   </div>
                   <aio-switch
                     data-testid="noche-divar-personal-toggle"
+                    switchClass="min-h-11 min-w-11 border-x-[6px] border-y-[12px] bg-clip-padding shadow-none"
                     [checked]="divarPersonalOnly()"
                     [disabled]="searching() || thinking()"
                     [aria-label]="'فقط آگهی‌های شخصی' | aioTranslate"
