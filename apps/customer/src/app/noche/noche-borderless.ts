@@ -203,7 +203,7 @@ const WEATHER_ICONS: Record<NocheWeatherKind, string> = {
             @for (example of examples; track example) {
               <button
                 type="button"
-                class="min-h-9 max-w-full rounded-full border border-border bg-muted/50 px-3 py-1 text-start text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                class="min-h-11 min-w-11 max-w-full rounded-full border border-border bg-muted/50 px-3 py-1 text-start text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                 data-testid="noche-borderless-example"
                 [disabled]="running()"
                 (click)="useExample(example)"

@@ -1881,6 +1881,7 @@ const SECONDARY_BTN =
                       }}</span>
                     </div>
                     <aio-switch
+                      switchClass="min-h-11 min-w-11 border-x-[6px] border-y-[12px] bg-clip-padding shadow-none"
                       [checked]="watch.notifyOnChange"
                       [disabled]="busyWatchId() === watch.id"
                       [aria-label]="'خبرم کن' | aioTranslate"
