@@ -48,7 +48,11 @@ export interface AioNavItem {
             [attr.aria-current]="rla.isActive ? 'page' : null"
             [attr.data-active]="rla.isActive"
             class="text-muted-foreground data-[active=true]:bg-accent data-[active=true]:text-accent-foreground h-auto min-h-12 min-w-0 flex-1 flex-col gap-0.5 rounded-xl py-1.5 text-[0.6875rem] font-medium"
-            [class]="compact() ? 'px-0.5 max-[359px]:text-[0.625rem]' : 'px-1'"
+            [class]="
+              compact()
+                ? 'px-0.5 max-[359px]:px-0 max-[359px]:text-[0.625rem]'
+                : 'px-1'
+            "
           >
             <aio-icon [name]="item.icon" />
             <span class="max-w-full truncate">{{
