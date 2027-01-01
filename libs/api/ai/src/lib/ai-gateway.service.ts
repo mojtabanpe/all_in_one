@@ -73,6 +73,14 @@ export const RECORDING_TYPES: Record<string, string> = {
 };
 
 export const AI_ACCESS = Symbol('AI_ACCESS');
+
+/**
+ * Default per-attempt timeout for the zero-cost AI health probe (`HEAD` request).
+ * Overridable with the `AI_HEALTH_PROBE_TIMEOUT_MS` env var. 20 s: the real user path allows
+ * 30 s per attempt, and some providers (e.g. Deepgram EU from the production server) answer
+ * unauthenticated HEAD requests in ~9–10 s, which an 8 s budget misreported as unreachable (PG-096).
+ */
+export const AI_HEALTH_PROBE_TIMEOUT_DEFAULT_MS = 20_000;
 const OPERATOR_TEST = Symbol('OPERATOR_TEST');
 type AiCaller = string | typeof OPERATOR_TEST;
 
@@ -102,7 +110,16 @@ export class AiGateway {
     @Inject(AI_ACCESS) private readonly access: AiAccess,
     @Optional() private readonly usage?: AiUsageService,
     @Optional() private readonly health?: AiHealthService,
-  ) {}
+  ) {
+    const configured = Number(this.config.get('AI_HEALTH_PROBE_TIMEOUT_MS'));
+    this.probeTimeoutMs =
+      Number.isFinite(configured) && configured > 0
+        ? configured
+        : AI_HEALTH_PROBE_TIMEOUT_DEFAULT_MS;
+  }
+
+  /** Per-attempt timeout for the health probe (`AI_HEALTH_PROBE_TIMEOUT_MS`, default 20 s). */
+  private readonly probeTimeoutMs: number;
 
   /** Requests running per account (AI_USER_CONCURRENCY). */
   private readonly running = new Map<string, number>();
@@ -632,6 +649,7 @@ export class AiGateway {
    * Zero-cost reachability check (`HEAD`, no auth or payload) for a configured AI service endpoint.
    * Any HTTP status < 500 (including 401/403/404/405) proves DNS, proxy/network, TLS and the provider
    * gateway are reachable without consuming tokens or characters; retries once before reporting a failure.
+   * Each attempt waits up to `probeTimeoutMs` (default 20 s, `AI_HEALTH_PROBE_TIMEOUT_MS` to override).
    */
   async probeService(kind: AiKind): Promise<AiProbeOutcome> {
     const targets = await this.settings.targets();
@@ -648,7 +666,7 @@ export class AiGateway {
     let lastError = 'unreachable';
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        const response = await this.probeEndpoint(target, 8_000);
+        const response = await this.probeEndpoint(target, this.probeTimeoutMs);
         const status = response.status;
         await response.body?.cancel().catch(() => undefined);
         if (status < 500) return { configured: true, ok: true };
