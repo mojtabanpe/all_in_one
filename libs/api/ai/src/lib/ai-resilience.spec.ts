@@ -351,6 +351,50 @@ describe('AI health alerts', () => {
     expect(report(health).lastError.tts?.message).toBe('probe: unreachable');
     expect(report(health).hour.tts.calls).toBe(0);
   });
+
+  it('probes with a 20 s per-attempt timeout by default, overridable via AI_HEALTH_PROBE_TIMEOUT_MS (PG-097)', async () => {
+    const { gateway } = setup({ fallback: false });
+    const probeSpy = vi
+      .spyOn(gateway as never, 'probeEndpoint' as never)
+      .mockImplementation(
+        (async () => new Response(null, { status: 401 })) as never,
+      );
+    await gateway.probeAll();
+    expect(probeSpy).toHaveBeenCalledWith(expect.anything(), 20_000);
+
+    const custom = setup({
+      fallback: false,
+      env: { AI_HEALTH_PROBE_TIMEOUT_MS: '15000' },
+    });
+    const customSpy = vi
+      .spyOn(custom.gateway as never, 'probeEndpoint' as never)
+      .mockImplementation(
+        (async () => new Response(null, { status: 401 })) as never,
+      );
+    await custom.gateway.probeAll();
+    expect(customSpy).toHaveBeenCalledWith(expect.anything(), 15_000);
+
+    for (const bad of [
+      'not-a-number',
+      '20000.5', // decimal: AbortSignal.timeout throws before the request
+      '2147483648', // > 2^31-1: Node clamps the timer to 1 ms
+      '0',
+      '-5',
+      '',
+    ]) {
+      const invalid = setup({
+        fallback: false,
+        env: { AI_HEALTH_PROBE_TIMEOUT_MS: bad },
+      });
+      const invalidSpy = vi
+        .spyOn(invalid.gateway as never, 'probeEndpoint' as never)
+        .mockImplementation(
+          (async () => new Response(null, { status: 401 })) as never,
+        );
+      await invalid.gateway.probeAll();
+      expect(invalidSpy).toHaveBeenCalledWith(expect.anything(), 20_000);
+    }
+  });
 });
 
 describe('fallback and price settings', () => {
