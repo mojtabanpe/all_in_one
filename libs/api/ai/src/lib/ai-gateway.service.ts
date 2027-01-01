@@ -81,6 +81,23 @@ export const AI_ACCESS = Symbol('AI_ACCESS');
  * unauthenticated HEAD requests in ~9–10 s, which an 8 s budget misreported as unreachable (PG-096).
  */
 export const AI_HEALTH_PROBE_TIMEOUT_DEFAULT_MS = 20_000;
+
+/** Node timers clamp/throw outside 1..2_147_483_647 ms; anything else falls back to the default. */
+const AI_HEALTH_PROBE_TIMEOUT_MAX_MS = 2_147_483_647;
+
+/**
+ * Parses `AI_HEALTH_PROBE_TIMEOUT_MS`: only a positive integer within the Node timer range is
+ * accepted; decimals, overflows, non-numbers and non-positive values fall back to the default,
+ * so a misconfiguration can never shrink the budget below a slow-but-healthy upstream.
+ */
+export function parseProbeTimeoutMs(raw: string | undefined): number {
+  const value = Number(raw);
+  return Number.isInteger(value) &&
+    value >= 1 &&
+    value <= AI_HEALTH_PROBE_TIMEOUT_MAX_MS
+    ? value
+    : AI_HEALTH_PROBE_TIMEOUT_DEFAULT_MS;
+}
 const OPERATOR_TEST = Symbol('OPERATOR_TEST');
 type AiCaller = string | typeof OPERATOR_TEST;
 
@@ -111,11 +128,9 @@ export class AiGateway {
     @Optional() private readonly usage?: AiUsageService,
     @Optional() private readonly health?: AiHealthService,
   ) {
-    const configured = Number(this.config.get('AI_HEALTH_PROBE_TIMEOUT_MS'));
-    this.probeTimeoutMs =
-      Number.isFinite(configured) && configured > 0
-        ? configured
-        : AI_HEALTH_PROBE_TIMEOUT_DEFAULT_MS;
+    this.probeTimeoutMs = parseProbeTimeoutMs(
+      this.config.get('AI_HEALTH_PROBE_TIMEOUT_MS'),
+    );
   }
 
   /** Per-attempt timeout for the health probe (`AI_HEALTH_PROBE_TIMEOUT_MS`, default 20 s). */

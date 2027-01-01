@@ -374,17 +374,26 @@ describe('AI health alerts', () => {
     await custom.gateway.probeAll();
     expect(customSpy).toHaveBeenCalledWith(expect.anything(), 15_000);
 
-    const invalid = setup({
-      fallback: false,
-      env: { AI_HEALTH_PROBE_TIMEOUT_MS: 'not-a-number' },
-    });
-    const invalidSpy = vi
-      .spyOn(invalid.gateway as never, 'probeEndpoint' as never)
-      .mockImplementation(
-        (async () => new Response(null, { status: 401 })) as never,
-      );
-    await invalid.gateway.probeAll();
-    expect(invalidSpy).toHaveBeenCalledWith(expect.anything(), 20_000);
+    for (const bad of [
+      'not-a-number',
+      '20000.5', // decimal: AbortSignal.timeout throws before the request
+      '2147483648', // > 2^31-1: Node clamps the timer to 1 ms
+      '0',
+      '-5',
+      '',
+    ]) {
+      const invalid = setup({
+        fallback: false,
+        env: { AI_HEALTH_PROBE_TIMEOUT_MS: bad },
+      });
+      const invalidSpy = vi
+        .spyOn(invalid.gateway as never, 'probeEndpoint' as never)
+        .mockImplementation(
+          (async () => new Response(null, { status: 401 })) as never,
+        );
+      await invalid.gateway.probeAll();
+      expect(invalidSpy).toHaveBeenCalledWith(expect.anything(), 20_000);
+    }
   });
 });
 
